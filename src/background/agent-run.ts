@@ -104,6 +104,7 @@ export async function runAgent(msg: RunMessage, { toolsFor, signal, send, questi
   const run: RunScope = {
     msg, settings, all, agents, allSkills, allTemplates, allMemory, listedUrl, askAccess, signal, send, questions, interact, dismissedPlans, phases,
     logMode: settings.logs?.actions ?? DEFAULT_LOG_MODE,
+    conversationId: msg.conversationId ?? crypto.randomUUID(),
     // What the user allowed for this conversation comes before the site policies.
     inConversation: msg.conversationId === undefined ? undefined : conversationPolicies(msg.conversationId),
     runSubAgent: (sub) => runSubAgent(run, sub),
@@ -138,7 +139,7 @@ export async function runAgent(msg: RunMessage, { toolsFor, signal, send, questi
       : skipped === 'unreadable' || tabId === undefined ? text('context.no_page_unreadable')
       : !agentGetsPage ? text('context.no_page_agent', { agent: agent.name })
       : undefined;
-    const thisTurn = {}; // the message's vector is asked once for memory and the tool groups
+    const thisTurn = { conversationId: run.conversationId }; // the message's vector is asked once for memory and the tool groups, for this conversation
     const preparing = phases.start({ kind: 'context', label: 'Preparing your message' });
     const turn = await turnContext(
       { history, tabId, url: listedUrl, includePage: msg.includePage && agentGetsPage, noSelection: msg.noSelection, noPage: noPageReason(), userTab: msg.userTab, conversationId: msg.conversationId, skip: msg.skip, turn: thisTurn },

@@ -28,6 +28,21 @@ describe('runAgentLoop', () => {
     expect(provider.requests.map((r) => r.toolChoice)).toEqual(['browser__find', undefined]);
   });
 
+  it("sends every request of the run with the conversation's id, and none without one", async () => {
+    const tools = new ToolRegistry();
+    tools.register({ name: 'browser.find', description: 'find', inputSchema: {}, source: 'browser', effect: 'read', run: async () => ({ type: 'text', text: 'found' }) });
+    const steps = (): Parameters<typeof scripted>[0] => [
+      [{ type: 'tool-call', id: 'c1', name: 'browser__find', args: {} }, { type: 'done', stopReason: 'tool_calls' }],
+      [{ type: 'text-delta', text: 'Done' }, { type: 'done', stopReason: 'stop' }],
+    ];
+    const provider = scripted(steps());
+    await collect(runAgentLoop(user, loop(provider, tools, { model: { conversationId: 'conv-1' } }), new AbortController().signal));
+    expect(provider.requests.map((r) => r.conversationId)).toEqual(['conv-1', 'conv-1']);
+    const none = scripted(steps());
+    await collect(runAgentLoop(user, loop(none, tools), new AbortController().signal));
+    expect(none.requests.every((r) => !('conversationId' in r))).toBe(true);
+  });
+
   it('adds what the step reply matches after its last tool result, also in its content', async () => {
     const tools = new ToolRegistry();
     tools.register({ name: 'browser.find', description: 'find', inputSchema: {}, source: 'browser', effect: 'read', run: async () => ({ type: 'text', text: 'found' }) });

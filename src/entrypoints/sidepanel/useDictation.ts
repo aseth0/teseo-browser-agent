@@ -147,7 +147,7 @@ export function useDictation({ composer, setInput, conversationId }: { composer:
       peak: meter.peak,
       send: (audio, tail) => {
         out(1);
-        return transcribe(provider, audio, dictationOptions({ ...target, model }, tail), requests.signal).finally(() => out(-1));
+        return transcribe(provider, audio, { ...dictationOptions({ ...target, model }, tail), conversationId }, requests.signal).finally(() => out(-1));
       },
       silenceLevel: target.silenceLevel,
       silenceStopMs: target.silenceStopMs,
@@ -178,6 +178,7 @@ export function useDictation({ composer, setInput, conversationId }: { composer:
         ...(target.temperature !== undefined && { temperature: target.temperature }),
         silenceLevel: target.silenceLevel,
         ...(Number.isFinite(target.silenceStopMs) && { silenceStopMs: target.silenceStopMs }),
+        conversationId,
       }, { insert: heardNow, onEnd, level: (l) => void (heardLevel = l), pending: (n) => mounted.current && setPending(n), stopping });
     } catch (e) {
       const problem = micProblem(e);

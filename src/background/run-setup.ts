@@ -74,6 +74,9 @@ export interface RunScope extends Omit<RunContext, 'toolsFor' | 'startedAt'> {
   // The turn's phases (core/phases): its own, and under each agents.ask call those of the agent asked.
   // Other parts of a run add theirs here (with a label, a detail and a duration).
   phases: PhaseRecorder;
+  // What "{{conversationId}}" is in its model requests, the sub-agents' too: the conversation's id (the
+  // run message's), else one of its own for the run.
+  conversationId: string;
 }
 
 // The tab an agent works on: the panel's, or a sub-agent's own (background/sub-agent), and the page
@@ -180,7 +183,7 @@ export const learnFrom = (target: Target) => (evt: LoopEvent) => {
 // The agent loop's options any agent runs with: its model, prompt and tools (without `excluded`),
 // its policy and log, the tab (`page`; none: the panel's) and the conversation.
 export const loopOptions = (run: RunScope, who: AgentProfile | undefined, setup: AgentSetup, target: Target, excluded: string[], source: ActionSource, page = panelPage(run)): LoopOptions => ({
-  model: { provider: run.blacklist.provider(createProvider(target.cfg), target.cfg.id), name: target.model, system: setup.system, contextWindow: target.window, windowSource: target.windowSource, tokenRatio: target.ratio, overflowed: isContextOverflow },
+  model: { provider: run.blacklist.provider(createProvider(target.cfg), target.cfg.id), name: target.model, conversationId: run.conversationId, system: setup.system, contextWindow: target.window, windowSource: target.windowSource, tokenRatio: target.ratio, overflowed: isContextOverflow },
   context: {
     view: runView(run.settings, setup.registry),
     measure: measureCall,
@@ -188,7 +191,7 @@ export const loopOptions = (run: RunScope, who: AgentProfile | undefined, setup:
   },
   tools: {
     registry: setup.registry.without(excluded),
-    context: { tabId: page.tabId, settings: run.settings, interact: run.interact, conversationId: run.msg.conversationId, skills: who?.skills, templates: who?.templates, agentId: who?.id },
+    context: { tabId: page.tabId, settings: run.settings, interact: run.interact, conversationId: run.msg.conversationId, idForRequests: run.conversationId, skills: who?.skills, templates: who?.templates, agentId: who?.id },
     refresh: followPage(run, who, excluded, page),
     stepTools: run.all,
     authorize: setup.authorizing,

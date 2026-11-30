@@ -101,6 +101,7 @@ export interface ActionModel {
   provider: LLMProvider;
   model: string;
   thinking?: ThinkingLevel; // none: the server's default
+  conversationId?: string; // "{{conversationId}}" in its requests (ChatRequest): the run's own, none being a conversation's
   onDelta(kind: 'text' | 'reasoning', text: string): void;
   // The request and its answer as a conversation, to go on with it in the chat ("Open in the chat").
   onExchange?(messages: Message[]): void;
@@ -214,7 +215,7 @@ async function streamAnswer(model: ActionModel, request: { system: string; messa
   let reasoning = '';
   const calls: ModelCall[] = [];
   try {
-    for await (const evt of model.provider.chat({ model: model.model, ...request, thinking: model.thinking }, signal)) {
+    for await (const evt of model.provider.chat({ model: model.model, ...request, thinking: model.thinking, ...(model.conversationId && { conversationId: model.conversationId }) }, signal)) {
       if (evt.type === 'tool-call') calls.push({ id: evt.id, name: evt.name, args: evt.args });
       if (evt.type === 'text-delta') answer += evt.text;
       if (evt.type === 'reasoning-delta') reasoning += evt.text;

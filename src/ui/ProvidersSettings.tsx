@@ -146,11 +146,11 @@ export function ProvidersSection({ settings, onChange }: Props) {
                 </select>
               </li>
               <li className="stack">
-                <JsonField label="Extra headers (JSON, optional)" about="{{apiKey}} is the key above" placeholder='{"api-key": "{{apiKey}}"}' value={p.extraHeaders}
+                <JsonField label="Extra headers (JSON, optional)" about="{{apiKey}} is the key above; {{conversationId}} is the conversation's id (left out where a request has none)" placeholder='{"api-key": "{{apiKey}}"}' value={p.extraHeaders}
                   onChange={(v) => patch(p.id, { extraHeaders: v && headerValues(v) })} />
               </li>
               <li className="stack">
-                <JsonField label="Extra request body (JSON, optional)" about="Sent with every request: some servers need a flag here to send their reasoning" placeholder='{"temperature": 0.7, "max_tokens": 4096}'
+                <JsonField label="Extra request body (JSON, optional)" about="Sent with every request: some servers need a flag here to send their reasoning. {{conversationId}} in a text is the conversation's id" placeholder='{"temperature": 0.7, "max_tokens": 4096}'
                   value={p.extraBody} onChange={(v) => patch(p.id, { extraBody: v })} />
               </li>
             </ul>

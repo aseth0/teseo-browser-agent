@@ -28,7 +28,7 @@ const summarize = async (msg: SummarizeRequest): Promise<SummarizeReply> => {
   const blocked = await unreachable(cfg);
   if (blocked) return { error: blocked };
   let summary = '';
-  const request = { model: msg.model, system: summaryRequestSystem(msg.maxWords, msg.instructions), messages: [{ role: 'user' as const, parts: [{ type: 'text' as const, text: keepLatest(msg.transcript, limit('summaryText')) }] }] };
+  const request = { model: msg.model, system: summaryRequestSystem(msg.maxWords, msg.instructions), messages: [{ role: 'user' as const, parts: [{ type: 'text' as const, text: keepLatest(msg.transcript, limit('summaryText')) }] }], ...(typeof msg.conversationId === 'string' && msg.conversationId && { conversationId: msg.conversationId }) };
   const provider = await gatedProvider(cfg, { sticky: msg.masked });
   for await (const e of provider.chat(request, AbortSignal.timeout(SUMMARY_MS))) if (e.type === 'text-delta') summary += e.text;
   return summary.trim() ? { summary: summary.trim() } : { error: 'The model returned no summary.' };

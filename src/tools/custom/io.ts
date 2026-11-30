@@ -43,6 +43,7 @@ export function importCustomTools(json: string, existing: CustomTool[], catalog:
         params: item?.params ?? {},
         ...(item?.inputs && { inputs: item.inputs }),
         ...(typeof item?.script === 'string' && { script: item.script }),
+        ...(item?.timeLimit !== undefined && item.timeLimit !== null && { timeLimit: item.timeLimit }), // checked below
         ...(Array.isArray(item?.labels) && { labels: item.labels.map(String) }),
         ...(typeof item?.group === 'string' && item.group.trim() && { group: item.group.trim() }),
         ...(item?.http && { http: { ...withoutUserChoices(item.http), ...userChoices(item.http, old?.http) } }),

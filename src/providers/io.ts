@@ -1,11 +1,12 @@
 // Providers as JSON (Settings → Export and import): { "providers": [...] }, without their keys and the
-// values of their extra headers (a header naming the key, "{{apiKey}}", stays: it holds none). The
+// values of their extra headers (a header naming the key, "{{apiKey}}", or the conversation's id,
+// "{{conversationId}}", stays: it holds none). The
 // build's own provider stays out (its key comes with the build). Imported by name: one of a name
 // already here replaces it, keeping its id, its key and its headers' values; any other is added, under
 // the file's id while no provider here has it (so what points at it, a voice model say, still does),
 // without a key. Its registered models (models in the picker) are the file's; a file without the list
 // keeps those of the one it replaces.
-import { API_KEY_PLACEHOLDER, isObject } from '../core/util';
+import { API_KEY_PLACEHOLDER, CONVERSATION_ID_PLACEHOLDER, isObject } from '../core/util';
 import { sameName, type ImportRow } from '../storage/import';
 import type { ProviderConfig } from '../storage/settings-types';
 import { ENV_PROVIDER_ID } from '../storage/settings-migrate';
@@ -13,7 +14,7 @@ import { THINKING_PARAMS } from './thinking';
 
 type Shared = Omit<ProviderConfig, 'apiKey'>;
 
-const keptHeader = (v: string) => (v.includes(API_KEY_PLACEHOLDER) ? v : '');
+const keptHeader = (v: string) => (v.includes(API_KEY_PLACEHOLDER) || v.includes(CONVERSATION_ID_PLACEHOLDER) ? v : '');
 
 export const exportableProviders = (providers: ProviderConfig[]) => providers.filter((p) => p.id !== ENV_PROVIDER_ID);
 

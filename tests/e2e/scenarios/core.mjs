@@ -1,6 +1,7 @@
 // Chat basics: thinking, site access, the selection, another tab, skills and memory, signing in, the context meter; and removing the last provider.
-import { HELLO, PORT, T, waitFor } from '../lib.mjs';
-import { AFTER, BEFORE, EXPECT, MEMORY, RUN, SKILLS } from './tables.mjs';
+import { HELLO, PORT, T, turnEnded, waitFor } from '../lib.mjs';
+import { AFTER, BEFORE, EXPECT, MEMORY, RUN, SKILLS, TURNS } from './tables.mjs';
+import { mock } from '../mock/state.mjs';
 
 Object.assign(EXPECT, {
   error500: 'chat 500: upstream exploded', // the server's own error, as the chat shows it
@@ -156,4 +157,20 @@ RUN['no-provider'] = async ({ page, errors, sw }) => {
     await chrome.storage.local.set({ settings: { ...settings, providers } });
   }, providers);
   await page.getByPlaceholder(/Ask something/).waitFor({ timeout: T.short }).catch(() => errors.push('no-provider: the chat did not come back'));
+};
+
+// {{conversationId}} in the provider's extra headers and body (seed): two turns of one conversation send
+// the same id, in the header and in the nested body field alike; a new conversation sends another one.
+TURNS['conversation-id'] = 2;
+AFTER['conversation-id'] = async (page) => {
+  await page.getByRole('button', { name: 'New conversation' }).click();
+  await page.getByPlaceholder(/Ask something/).fill('hello again');
+  await page.keyboard.press('Enter');
+  if (!(await turnEnded(page, 0))) throw new Error('the turn of the new conversation did not end');
+  const ids = mock.conversationIds;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  if (ids.length !== 3) throw new Error(`chat requests: ${JSON.stringify(ids)}`);
+  if (!ids.every((r) => r.header === r.body && uuid.test(r.header ?? '') && r.tag === 'e2e')) throw new Error(`not filled: ${JSON.stringify(ids)}`);
+  if (ids[0].header !== ids[1].header) throw new Error('the two turns of one conversation sent different ids');
+  if (ids[2].header === ids[0].header) throw new Error('a new conversation sent the same id');
 };

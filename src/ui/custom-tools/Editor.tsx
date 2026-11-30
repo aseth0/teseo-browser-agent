@@ -43,7 +43,7 @@ const STEPS: Record<Kind | 'none', StepId[]> = {
 const stepOf = (kind: Kind | undefined) => (field: IssueField): StepId => {
   if (field === 'name' || field === 'description') return 'model';
   if (field === 'base') return 'start';
-  if (field === 'code') return 'code';
+  if (field === 'code' || field === 'time') return 'code';
   if (field.startsWith('input:') || field.startsWith('param:')) return 'params';
   return kind === 'script' ? 'reaches' : 'request';
 };

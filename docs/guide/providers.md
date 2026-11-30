@@ -37,7 +37,7 @@ Each provider has:
 | **Models in the picker** | The models the model picker lists for it (below); none ticked, all of them |
 | **Context window, tokens** | Optional, for servers that do not report one |
 | **Thinking parameter** | How the chat's thinking level is sent (below) |
-| **Extra headers** | A JSON object of headers sent with every request |
+| **Extra headers** | A JSON object of headers sent with every request (`{{apiKey}}`, `{{conversationId}}`: below) |
 | **Extra request body** | A JSON object merged into every request |
 
 **Test connection** asks the browser for permission to reach the server, then lists its models ("OK · N
@@ -73,6 +73,53 @@ settings or server flags:
 ```
 
 Some servers only return their reasoning when asked to, for example `{"reasoning_effort": "high"}`.
+
+### The conversation's id
+
+Some servers take an id of the conversation, to send its requests to the same machine so their prompt cache
+hits, or to group them in their logs. Nothing is sent by default: put `{{conversationId}}` where a server
+wants it, in **Extra headers** or in a text of **Extra request body** (at any depth):
+
+```json
+{"metadata": {"session_id": "{{conversationId}}"}}
+```
+
+Each request then has the id of the conversation it belongs to in its place. The id is random, made once per
+conversation, and stays the same for all its turns, after the browser restarts and when you open the
+conversation again from the history; it says nothing about you or what you wrote.
+
+The provider's other requests made for the conversation send its **Extra headers** with the same id (the
+Extra request body goes only with the chat requests):
+
+| Request | Id sent |
+|---|---|
+| The chat's requests, and those of the [agents](agents.md) it asks | the conversation's |
+| Its compaction summary | the conversation's |
+| [Memory](memory.md) and tool matching by meaning (embeddings) for your message | the conversation's |
+| [Dictation](voice.md) into the chat | the conversation it is typed in |
+| The calls of an [MCP server](mcp.md) whose headers name it | the conversation's |
+| A [page widget action](page-widget.md): its model steps and the MCP tools it calls | one of its own for each run |
+
+A request that belongs to no conversation leaves out a header or body field that holds `{{conversationId}}`,
+rather than sending it empty or as written; in an item of a list, it leaves that item out. Those are
+**Test connection**, the list of models, indexing for semantic search, reading aloud, a tab's audio
+transcript and connecting to an MCP server or listing its tools. Exported providers keep `{{conversationId}}`
+as written.
+
+Where some servers take it, as their documentation says:
+
+| Server | Where | What for |
+|---|---|---|
+| OpenAI, Azure OpenAI | body `{"prompt_cache_key": "{{conversationId}}"}` | prompt cache routing |
+| xAI | header `{"x-grok-conv-id": "{{conversationId}}"}` (or body `prompt_cache_key`) | prompt cache routing |
+| Fireworks AI | header `{"x-session-affinity": "{{conversationId}}"}` | prompt cache routing |
+| OpenRouter | body `{"session_id": "{{conversationId}}"}` (or header `x-session-id`) | sessions in its logs; cache routing |
+| LiteLLM proxy | header `{"x-litellm-session-id": "{{conversationId}}"}` (or `x-litellm-trace-id`; or body `litellm_session_id`, chat only) | sessions in its logs |
+| Helicone | header `{"Helicone-Session-Id": "{{conversationId}}"}` | sessions |
+| Portkey | header `{"x-portkey-trace-id": "{{conversationId}}"}` | traces |
+
+A server that does not know the field usually ignores it; one that refuses unknown fields answers with an
+error, and the field is then to be taken out.
 
 ## Choosing a model
 

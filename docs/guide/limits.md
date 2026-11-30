@@ -54,9 +54,10 @@ Only the limits with a range can be changed or reset; the three fixed ones say *
 | **Waiting for a model's answer to start** | 120 seconds | 30–900 | The request is given up with an error | Raise it for a slow local model, or a long prompt it reads before answering |
 | **Silence in the middle of a model's answer** | 60 seconds | 15–600 | The request is given up with an error | Raise it for a model that thinks a long time between parts of its answer |
 | **Text read aloud at a time (Speak)** | 20,000 characters | 500–200,000 | The rest is not read, and the pill says so | Raise it to have [Speak](speak.md) read longer texts in one go: each piece is a request to the voice's server |
-| **Time of a script tool** | 30 seconds | 5–300 | The script stops with an error | Raise it for a [script](custom-tools.md#a-script) whose requests are slow |
+| **Time of a script tool** | 30 seconds | 5–1,800 | The script stops with an error | Raise it for a [script](custom-tools.md#a-script) whose requests are slow; a script's own **Time limit** replaces it for that tool |
+| **Requests of a script tool** | 50 requests | 10–1,000 | The script stops with an error | Raise it for a [script](custom-tools.md#a-script) that pages through many results, or checks a slow job often |
 | **Steps of a script tool (tool())** | 30 steps | 1–100 | The script stops with an error | Raise it for a [script](custom-tools.md#a-script) that calls many tools |
-| **Time of a script tool that calls tools** | 300 seconds | 30–1,800 | The script stops with an error | Raise it for a slow script |
+| **Time of a script tool that calls tools** | 300 seconds | 30–1,800 | The script stops with an error | Raise it for a slow script; a script's own **Time limit** replaces it for that tool |
 | **Screenshot (browser__screenshot), longest side** · ctx | 1,568 pixels | 512–4,096 | Made smaller before it goes | Lower it to save context; raise it when the model cannot read small text |
 | **Page text a call may ask for (browser__get_page_text maxChars)** · ctx | 50,000 characters | 5,000–500,000 | A larger `maxChars` comes to this | Raise it to let the model read long pages at once; also bounds `web.read` |
 | **Conversation sent to be summarized (Compaction)** · ctx | 60,000 characters | 5,000–500,000 | Its oldest part is left out | Raise it when the summarizing model has a large window |

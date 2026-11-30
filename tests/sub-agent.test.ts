@@ -17,6 +17,7 @@ let reachable = true;
 vi.mock('../src/providers/provider-access', () => ({ reachOrAsk: async () => reachable }));
 // The provider each run gets, by the model it runs on.
 const used: string[] = [];
+const conversations: (string | undefined)[] = []; // each request's conversation id
 const offered: string[][] = []; // the tools each request offered
 let script: ChatEvent[] | Error = [];
 const queued: ChatEvent[][] = []; // replies before `script`, one per request
@@ -25,6 +26,7 @@ vi.mock('../src/providers/registry', () => ({
     listModels: async () => [],
     async *chat(req) {
       used.push(`${cfg.id}/${req.model}`);
+      conversations.push(req.conversationId);
       offered.push((req.tools ?? []).map((t) => t.name));
       if (script instanceof Error) throw script;
       yield* queued.shift() ?? script;
@@ -55,7 +57,7 @@ const asks: unknown[] = [];
 let reply: (q: unknown) => boolean = () => false;
 const questions = { ask: async (q: (id: string) => unknown) => { const asked = q('q1'); asks.push(asked); return reply(asked); } };
 const run = (all = new ToolRegistry(), tabId = 5): RunScope => ({
-  msg: { type: 'run', history: [], providerId: 'main', model: 'big', tabId },
+  msg: { type: 'run', history: [], providerId: 'main', model: 'big', tabId, conversationId: 'conv-1' }, conversationId: 'conv-1',
   settings, all, agents: [], allSkills: [], allTemplates: [], allMemory: [], logMode: 'off', listedUrl: undefined,
   inConversation: undefined, askAccess: async () => true, runSubAgent: async () => ({ type: 'text', text: '' }), blacklist: blacklistGate(undefined), phases: noPhases,
   signal: new AbortController().signal, send: () => undefined, questions: questions as never, interact: async () => ({}) as never,
@@ -82,6 +84,13 @@ describe('an agent asked by another', () => {
     expect(r1.type === 'text' && r1.text).toContain('Found it');
     await ask({ ...asked, providerId: 'own', model: 'small' });
     expect(used.at(-1)).toBe('own/small');
+  });
+
+  it("makes its requests for the conversation that asked it, on its own model too", async () => {
+    script = answer('Found it');
+    await ask();
+    await ask({ ...asked, providerId: 'own', model: 'small' });
+    expect(conversations.slice(-2)).toEqual(['conv-1', 'conv-1']);
   });
 
   it('says after its answer, outside the untrusted block, how many tool calls it made and how many failed', async () => {

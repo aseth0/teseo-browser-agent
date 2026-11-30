@@ -1,7 +1,7 @@
 // What makes a custom tool valid, for the options editor, custom_tools.save (the model) and an import.
 import type { Tool } from '../../core/types';
 import { PLACEHOLDER, placeholdersOf } from './values';
-import { SCRIPT_BASE } from './script-tool';
+import { SCRIPT_BASE, scriptTimeLimit, scriptTimeRange } from './script-tool';
 import { cookiesIn, hasFixedHost, headerNameProblem, HTTP_BASE, HTTP_METHODS, type HttpRequest } from '../http';
 import { VALUE, type CustomTool, type ObjectSchema } from './types';
 
@@ -16,7 +16,7 @@ export const customProblems = (custom: CustomTool, customs: CustomTool[], catalo
 // The part of the tool a problem is about, so the editor shows it beside that field: an input by its
 // position, a base's parameter by its name.
 export type IssueField =
-  | 'name' | 'description' | 'base' | 'method' | 'url' | 'body' | 'headers' | 'site' | 'uses' | 'code'
+  | 'name' | 'description' | 'base' | 'method' | 'url' | 'body' | 'headers' | 'site' | 'uses' | 'code' | 'time'
   | `input:${number}` | `param:${string}`;
 export interface Issue {
   field: IssueField;
@@ -117,7 +117,20 @@ function scriptProblems(custom: CustomTool, hints: boolean): Issue[] {
   if (site && !calls && callsTool) problems.push({ field: 'uses', text: 'The code calls tool() but has no "uses": list the tools it calls in "script.uses", like ["browser.find", "browser.type"].' });
   for (const name of custom.uses ?? []) if (!NAME.test(name)) problems.push({ field: 'uses', text: `"${name}" in uses is not a tool's name (dotted, like "browser.find").` });
   if (!code && !neither) problems.push({ field: 'code', text: `Write the script: the steps, with ${calls ? 'tool(name, args)' : 'request(method, path, body)'}, and what it returns.` });
+  const time = timeProblem(custom);
+  if (time) problems.push({ field: 'time', text: time });
   return [...problems, ...headerProblems(access)];
+}
+
+// A script's own time limit, if it has one: whole seconds within the range of the limit it replaces
+// (Settings → Limits).
+function timeProblem(custom: CustomTool): string | undefined {
+  const seconds = custom.timeLimit;
+  if (seconds === undefined) return undefined;
+  const [min, max] = scriptTimeRange(custom);
+  if (typeof seconds === 'number' && Number.isInteger(seconds) && seconds >= min && seconds <= max) return undefined;
+  const what = scriptTimeLimit(custom) === 'scriptStepsTime' ? 'A script that calls tools' : 'A script';
+  return `${what} may take from ${min} to ${max} seconds (whole seconds), not ${JSON.stringify(seconds)}; leave the time empty for the one in Settings → Limits.`;
 }
 
 // An HTTP request: a known method, an http(s) URL, a body that is JSON (only to send one), and

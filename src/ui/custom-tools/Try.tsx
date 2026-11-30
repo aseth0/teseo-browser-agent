@@ -5,11 +5,11 @@ import { writeClip } from '../icons';
 import { useMemo, useState } from 'react';
 import { AnswerPicker, charsText, cutAnswer, parseAnswer } from './AnswerPicker';
 import { cutForReadMore } from '../../core/kept-results';
-import { wrappedResultMax } from '../../core/limits';
+import { limit, wrappedResultMax } from '../../core/limits';
 import { originRuns, stripMarks, withMarkedValues } from '../../core/model-texts';
 import { scriptRequest } from '../../script/request';
 import { runScript } from '../../script/quickjs';
-import { scriptInput, scriptResult } from '../../tools/custom/script-tool';
+import { scriptInput, scriptResult, scriptTimeMs } from '../../tools/custom/script-tool';
 import { parseValue } from './parse-value';
 import { defaultText, type SetTyped } from './ParamEditors';
 import type { CustomInput, CustomTool } from '../../tools/custom/types';
@@ -17,7 +17,6 @@ import { answerText, hasFixedHost, httpResult, sendRequest } from '../../tools/h
 import { MarkedCode } from '../CodeView';
 import { ORIGIN_INFO, originClass } from '../origins';
 import { errorText } from '../../core/errors';
-import { limit } from '../../core/limits';
 import { askSite } from '../ask-permission';
 import type { ToolInfo } from '../../core/protocol';
 import { toWireName } from '../../core/tool-registry';
@@ -196,9 +195,9 @@ function TryScriptHere({ draft, onTried }: { draft: CustomTool; onTried?: (line:
     try {
       const args = typedArgs(inputs, typed);
       await askSite(http.url.trim());
-      // As long as it may take in a chat (Settings → Limits); its requests are cut a little later, so
-      // that the engine's own message says why it stopped.
-      const timeMs = limit('scriptTime') * 1000;
+      // As long as it may take in a chat (its own time, or Settings → Limits); its requests are cut a
+      // little later, so that the engine's own message says why it stopped.
+      const timeMs = scriptTimeMs(draft);
       const signal = AbortSignal.timeout(timeMs + 5000);
       const request = async (method: string, path: string, body: unknown) => {
         const line = `${method.toUpperCase()} ${path}`;
@@ -212,7 +211,7 @@ function TryScriptHere({ draft, onTried }: { draft: CustomTool; onTried?: (line:
         }
       };
       const started = performance.now();
-      const run = await runScript({ timeMs, code: draft.script ?? '', input: scriptInput(draft, args), request, signal });
+      const run = await runScript({ timeMs, maxRequests: limit('scriptRequests'), code: draft.script ?? '', input: scriptInput(draft, args), request, signal });
       setResult({ requests: run.requests, text: withMarkedValues(() => scriptResult(draft.name || 'the tool', run)), isError: false, of });
       onTried?.(`✓ ${run.requests} ${run.requests === 1 ? 'request' : 'requests'} · ${Math.round(performance.now() - started)} ms`);
     } catch (e) {

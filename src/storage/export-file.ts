@@ -6,7 +6,7 @@
 // Secrets never go: the sections' exports leave them out, and every part but the conversations is
 // scrubbed again before it is written (scrubSecrets). An import also takes one section's file alone,
 // as its one part.
-import { API_KEY_PLACEHOLDER, isObject } from '../core/util';
+import { API_KEY_PLACEHOLDER, CONVERSATION_ID_PLACEHOLDER, isObject } from '../core/util';
 import { otherKind } from './transfer';
 
 export const EXPORT_TYPE = 'teseo-export';
@@ -52,7 +52,8 @@ export interface ExportMeta {
 // so the import can say what to fill in).
 const SECRET_KEYS = new Set(['apiKey', 'clientSecret', 'secrets', 'accessToken', 'refreshToken', 'token', 'password']);
 const HEADER_KEYS = new Set(['headers', 'extraHeaders']);
-const keptValue = (v: unknown) => (typeof v === 'string' && v.includes(API_KEY_PLACEHOLDER) ? v : ''); // "{{apiKey}}" names the key, it is not one
+// "{{apiKey}}" names the key, it is not one; "{{conversationId}}" names a conversation's id (a provider's headers).
+const keptValue = (v: unknown) => (typeof v === 'string' && (v.includes(API_KEY_PLACEHOLDER) || v.includes(CONVERSATION_ID_PLACEHOLDER)) ? v : '');
 
 // A part without anything secret in it, at any depth: those keys dropped, headers' values emptied
 // (as an object {name: value}, or a list of {name, value}).

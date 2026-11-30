@@ -2,16 +2,18 @@
 // in the background itself (script/away) or in the page that tries it (ui/custom-tools/Try), without an
 // offscreen document, a sandboxed frame or eval, so in every browser. The engine is a world of its own:
 // no browser API, no network, no timers. The script's only ways out are request() to the tool's site,
-// and tool() and note() for a script that calls tools, done here by the caller; each request is counted
-// (at most MAX_REQUESTS), and it stops at its time limit, at its memory limit, or when the signal says so.
+// sleep() to wait (to poll a job until it is ready), and tool() and note() for a script that calls
+// tools, done here by the caller; each request is counted
+// (at most its maxRequests), and it stops at its time limit, at its memory limit, or when the signal says so.
 // The engine runs in the caller's thread (the background's, for the chat): code that runs on without
-// waiting for anything (an endless loop) is stopped after BUSY_MS, so that it never holds the extension.
+// waiting for anything (an endless loop) is stopped after BUSY_MS, so that it never holds the extension;
+// a sleep() is waiting, so it does not count there, only against its time limit.
 import { newQuickJSWASMModuleFromVariant, newVariant, type QuickJSHandle, type QuickJSWASMModule } from 'quickjs-emscripten-core';
 import RELEASE_SYNC from '@jitl/quickjs-wasmfile-release-sync';
 import { errorText } from '../core/errors';
 
 const SCRIPT_TIME_MS = 30_000; // when the caller sets none (Settings → Limits: scriptTime, scriptStepsTime)
-export const MAX_REQUESTS = 50;
+export const MAX_REQUESTS = 50; // when the caller sets none (Settings → Limits: scriptRequests)
 // How long the script may run on without awaiting anything, each time the engine runs it.
 export const BUSY_MS = 1500;
 const MEMORY_BYTES = 64 * 1024 * 1024;
@@ -55,6 +57,7 @@ export interface ScriptJob {
   request: ScriptRequest;
   signal?: AbortSignal;
   timeMs?: number; // all it may take (a script that calls tools: its steps' timeMs)
+  maxRequests?: number; // the request() calls it may make (MAX_REQUESTS when none)
   steps?: ScriptSteps;
 }
 
@@ -73,11 +76,11 @@ const extensionWasm = async (): Promise<ArrayBuffer> => (await fetch(new URL(QUI
 // The parameters go as names of their own too (query besides input.query), but not those that cannot be.
 const RESERVED = new Set(('await break case catch class const continue debugger default delete do else enum export extends false finally for ' +
   'function if implements import in instanceof interface let new null package private protected public return static super switch this throw ' +
-  'true try typeof var void while with yield input request tool note arguments eval').split(' '));
+  'true try typeof var void while with yield input request tool note sleep arguments eval').split(' '));
 const asName = (key: string) => /^[A-Za-z_$][\w$]*$/.test(key) && !RESERVED.has(key);
 
 const SCOPE = '\nA script has input and its inputs by name, request(method, path, body), tool(name, args) for the tools in uses ' +
-  '(the browser\'s go as tool("browser.navigate", { url })) and note(text); nothing else.';
+  '(the browser\'s go as tool("browser.navigate", { url })), note(text) and sleep(seconds); nothing else.';
 const BODY = 'The code is the body of an async function: no import or export.';
 const SHOWN = 160; // of a line, around the column
 
@@ -106,7 +109,7 @@ globalThis.URLSearchParams = class URLSearchParams {
   toString() { return this.pairs.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&'); }
 };`;
 
-export async function runScript({ code, input, request, signal, timeMs: total, steps }: ScriptJob, load: () => Promise<QuickJSWASMModule> = loadQuickJS): Promise<ScriptRun> {
+export async function runScript({ code, input, request, signal, timeMs: total, maxRequests = MAX_REQUESTS, steps }: ScriptJob, load: () => Promise<QuickJSWASMModule> = loadQuickJS): Promise<ScriptRun> {
   signal?.throwIfAborted();
   const engine = await load();
   const timeMs = steps?.timeMs ?? total ?? SCRIPT_TIME_MS;
@@ -138,6 +141,7 @@ export async function runScript({ code, input, request, signal, timeMs: total, s
     }
   };
   const pending = new Set<{ dispose(): void; alive: boolean }>();
+  const sleeping = new Set<ReturnType<typeof setTimeout>>(); // sleep()s under way, cleared at the end
   const owned: QuickJSHandle[] = []; // host functions the engine holds until the end
 
   return new Promise<ScriptRun>((resolve, reject) => {
@@ -150,6 +154,7 @@ export async function runScript({ code, input, request, signal, timeMs: total, s
       }
       ended = true;
       clearTimeout(timer);
+      for (const t of sleeping) clearTimeout(t);
       signal?.removeEventListener('abort', onAbort);
       for (const d of pending) if (d.alive) d.dispose();
       for (const h of owned) if (h.alive) h.dispose();
@@ -229,8 +234,8 @@ export async function runScript({ code, input, request, signal, timeMs: total, s
     // An argument the script left out comes as no handle at all.
     const given = (h: QuickJSHandle | undefined): unknown => (h === undefined ? undefined : vm.dump(h));
     const requestFn = vm.newFunction('request', (method, path, body) => {
-      if (++requests > MAX_REQUESTS) {
-        end(new Error(`The script made more than ${MAX_REQUESTS} requests.`));
+      if (++requests > maxRequests) {
+        end(new Error(`The script made more than ${maxRequests} requests (Settings → Limits).`));
         return vm.undefined;
       }
       const args = [given(method), given(path), given(body)] as const;
@@ -247,12 +252,28 @@ export async function runScript({ code, input, request, signal, timeMs: total, s
       }
       return awaited(() => steps.tool(asked.name, asked.args, report));
     });
+    // sleep(seconds): waits that long (fractions too), then resolves to nothing. One that would end past
+    // the time limit fails at once, so that the script can say so instead of being cut off.
+    const sleepFn = vm.newFunction('sleep', (seconds) => {
+      const asked = given(seconds);
+      const ms = typeof asked === 'number' ? asked * 1000 : NaN;
+      if (!Number.isFinite(ms) || ms < 0) return awaited(() => Promise.reject(new Error(`sleep(seconds) takes a number of seconds, 0 or more, not ${JSON.stringify(asked) ?? 'nothing'}.`)));
+      const left = deadline - Date.now();
+      if (ms > left) return awaited(() => Promise.reject(new Error(`sleep(${asked as number}) would end past the script's time limit (${timeMs / 1000} s, ${Math.max(0, Math.floor(left / 1000))} s left).`)));
+      return awaited(() => new Promise<undefined>((resolve) => {
+        const t = setTimeout(() => {
+          sleeping.delete(t);
+          resolve(undefined);
+        }, ms);
+        sleeping.add(t);
+      }));
+    });
     const noteFn = vm.newFunction('note', (text) => {
       steps?.note(String(given(text)));
       return vm.undefined;
     });
-    owned.push(requestFn, toolFn, noteFn);
-    for (const [name, fn] of [['request', requestFn], ['tool', toolFn], ['note', noteFn]] as const) vm.setProp(vm.global, name, fn);
+    owned.push(requestFn, toolFn, noteFn, sleepFn);
+    for (const [name, fn] of [['request', requestFn], ['tool', toolFn], ['note', noteFn], ['sleep', sleepFn]] as const) vm.setProp(vm.global, name, fn);
     const prelude = vm.evalCode(PRELUDE, 'prelude.js');
     if (prelude.error) prelude.error.dispose();
     else prelude.value.dispose();

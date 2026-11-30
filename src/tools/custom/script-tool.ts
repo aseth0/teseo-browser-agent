@@ -5,7 +5,7 @@
 // session (in `http`, as an HTTP request's: its url is the site). What it returns goes to the model as
 // untrusted. It changes things unless the user ticked that it only reads, as an HTTP request.
 import { neutralizeSecrets } from '../secrets';
-import { limit, wrappedResultMax } from '../../core/limits';
+import { limit, LIMIT_DEFS, limitFrom, wrappedResultMax, type LimitId } from '../../core/limits';
 import { cutAndKeep } from '../../core/kept-results';
 import { markValue, stripMarks, text } from '../../core/model-texts';
 import { toWireName } from '../../core/tool-registry';
@@ -19,7 +19,19 @@ import type { ScriptRun, ScriptSteps } from '../../script/quickjs';
 export const SCRIPT_BASE = 'script';
 
 // Where a script runs: the background (script/away), or the page that tries it (Try).
-export type ScriptRunner = (access: ScriptAccess, code: string, input: Record<string, unknown>, signal: AbortSignal, steps?: ScriptSteps) => Promise<ScriptRun>;
+// `timeMs`: all it may take (scriptTimeMs); one that calls tools takes its steps' instead.
+export type ScriptRunner = (access: ScriptAccess, code: string, input: Record<string, unknown>, signal: AbortSignal, steps?: ScriptSteps, timeMs?: number) => Promise<ScriptRun>;
+
+// The limit of Settings → Limits a script's time is: scriptStepsTime when it calls tools, else scriptTime.
+export const scriptTimeLimit = (custom: Pick<CustomTool, 'uses'>): LimitId => (custom.uses?.length ? 'scriptStepsTime' : 'scriptTime');
+const ownTimeLimit = (seconds: unknown): seconds is number => typeof seconds === 'number' && Number.isFinite(seconds);
+// Its own (timeLimit), within that limit's range, or else the one in force.
+export function scriptTimeMs(custom: Pick<CustomTool, 'uses' | 'timeLimit'>): number {
+  const id = scriptTimeLimit(custom);
+  return (ownTimeLimit(custom.timeLimit) ? limitFrom(id, custom.timeLimit) : limit(id)) * 1000;
+}
+// What a script's own time may be: the range of the limit it replaces.
+export const scriptTimeRange = (custom: Pick<CustomTool, 'uses'>): [number, number] => LIMIT_DEFS[scriptTimeLimit(custom)].range!;
 
 // What a script returned, as text.
 const answerOf = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value, null, 1));
@@ -65,7 +77,7 @@ export function scriptTool(custom: CustomTool, inputSchema: Tool['inputSchema'],
     run: async (args, ctx: ToolContext) => {
       const steps = calls ? scriptSteps(custom, ctx) : undefined;
       const input = neutralizeSecrets(scriptInput(custom, args)); // the model's values cannot name a saved value
-      const run = await (steps ? runner(access, custom.script ?? '', input, ctx.signal, steps.handlers) : runner(access, custom.script ?? '', input, ctx.signal));
+      const run = await (steps ? runner(access, custom.script ?? '', input, ctx.signal, steps.handlers) : runner(access, custom.script ?? '', input, ctx.signal, undefined, scriptTimeMs(custom)));
       const data = run.value !== null ? { data: run.value } : {};
       if (!steps) return { type: 'text', text: scriptResult(custom.name, run, ctx.conversationId), ...data };
       return { type: 'text', text: stepsResult(custom.name, run, steps, ctx.conversationId), ...data, trace: { agent: custom.name, messages: steps.messages, steps: true } };
@@ -88,7 +100,7 @@ function scriptSteps(custom: CustomTool, ctx: ToolContext) {
   };
   const handlers: ScriptSteps = {
     maxSteps: limit('scriptSteps'),
-    timeMs: limit('scriptStepsTime') * 1000,
+    timeMs: scriptTimeMs(custom),
     tool: async (name, args, report) => {
       if (!uses.has(toWireName(name))) throw new Error(`"${name}" is not among the tools this script calls (its uses: ${custom.uses!.join(', ')}).`);
       if (!ctx.callTool) throw new Error('This script calls tools: it runs only from a chat, not from another tool.');

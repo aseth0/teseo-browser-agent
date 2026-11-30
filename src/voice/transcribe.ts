@@ -34,6 +34,7 @@ export interface TranscribeOptions {
   prompt?: string;
   temperature?: number; // none: not sent (the server's default)
   format?: 'verbose_json'; // its segments, with their times (none: the server's default, its text)
+  conversationId?: string; // a dictation's: the conversation it is typed in ("{{conversationId}}" in the headers); none: left out
 }
 
 export function transcriptionRequest(p: ProviderConfig, audio: Blob, o: TranscribeOptions): { url: string; init: RequestInit } {
@@ -45,7 +46,7 @@ export function transcriptionRequest(p: ProviderConfig, audio: Blob, o: Transcri
   if (o.temperature !== undefined && Number.isFinite(o.temperature)) form.append('temperature', String(o.temperature));
   if (o.format) form.append('response_format', o.format);
   // Without Content-Type: fetch sets the multipart one, with its boundary.
-  const { 'Content-Type': _json, ...headers } = buildHeaders(p.apiKey, p.extraHeaders);
+  const { 'Content-Type': _json, ...headers } = buildHeaders(p.apiKey, p.extraHeaders, o.conversationId);
   return { url: `${p.baseURL.replace(/\/+$/, '')}/audio/transcriptions`, init: { method: 'POST', headers, body: form } };
 }
 

@@ -2,6 +2,7 @@
 // the message matches by words, and by meaning when Memory's Semantic search is on and the conversation
 // did not leave it out; what was decided (kept in the message), the recommendation that goes with it
 // (Recommended) and the groups held for tools.load (Only matching). Nothing with the default, 'all'.
+import type { QueryTurn } from '../memory/query-meaning';
 import type { ContextItem } from '../core/messages';
 import type { Message, Tool, ToolMatch } from '../core/types';
 import type { Settings } from '../storage/settings-types';
@@ -24,7 +25,7 @@ export async function turnToolMatch(input: {
   mentioned: string[];
   onDemand: { id: string }[]; // the groups already on demand (tools/load): left as they are
   meaningOn: () => Promise<boolean>; // asked only when a mode matches
-  turn?: object; // the run's object for this turn (memory/query-meaning embedQuery)
+  turn?: QueryTurn; // the run's object for this turn (memory/query-meaning embedQuery)
 }): Promise<TurnToolMatch> {
   if (!matchesAny(input.settings)) return { held: [] };
   // Not the groups already on demand, nor those whose mode is All tools (the setting's, or a server's own

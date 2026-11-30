@@ -10,7 +10,7 @@ const run = (code: string, more: Partial<ScriptJob> = {}) => runScript({ code, i
 const failure = (code: string, more: Partial<ScriptJob> = {}) => run(code, more).then(() => '', (e: Error) => e.message);
 
 const SCOPE = '\nA script has input and its inputs by name, request(method, path, body), tool(name, args) for the tools in uses ' +
-  '(the browser\'s go as tool("browser.navigate", { url })) and note(text); nothing else.';
+  '(the browser\'s go as tool("browser.navigate", { url })), note(text) and sleep(seconds); nothing else.';
 
 describe('the script engine', () => {
   it('returns what the script returned, as JSON, and the requests it made', async () => {
@@ -35,8 +35,13 @@ describe('the script engine', () => {
   });
   it(`stops the script at its request number ${MAX_REQUESTS + 1}, without making it`, async () => {
     const request = vi.fn(async () => ok(1));
-    expect(await failure('for (;;) await request("GET", "/x");', { request })).toBe(`The script made more than ${MAX_REQUESTS} requests.`);
+    expect(await failure('for (;;) await request("GET", "/x");', { request })).toBe(`The script made more than ${MAX_REQUESTS} requests (Settings → Limits).`);
     expect(request).toHaveBeenCalledTimes(MAX_REQUESTS);
+  });
+  it('takes the number of requests the caller sets', async () => {
+    const request = vi.fn(async () => ok(1));
+    expect(await failure('for (;;) await request("GET", "/x");', { request, maxRequests: 120 })).toBe('The script made more than 120 requests (Settings → Limits).');
+    expect(request).toHaveBeenCalledTimes(120);
   });
   it('stops an endless loop at its time limit', async () => {
     const steps = { tool: vi.fn(), note: vi.fn(), maxSteps: 5, timeMs: 300 };
@@ -67,6 +72,46 @@ describe('the script engine', () => {
     const stopped = failure('await request("GET", "/slow");', { request: never, signal: stop.signal });
     stop.abort();
     expect(await stopped).toBe('Stopped.');
+  });
+  it('sleeps for the seconds given, fractions too, and goes on', async () => {
+    const started = Date.now();
+    const r = await run('await sleep(0.2);\nawait sleep(0);\nreturn "awake";');
+    expect(r.value).toBe('awake');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(190);
+  });
+  it('polls a job: starts it, sleeps, checks until it is ready', async () => {
+    let checks = 0;
+    const request = vi.fn(async (method: string) => (method === 'POST' ? ok({ id: 'j1' }) : ok(++checks < 3 ? { state: 'running' } : { state: 'done', rows: [1, 2] })));
+    const code = 'const { data: job } = await request("POST", "/jobs", {});\nfor (;;) {\n  const { data } = await request("GET", `/jobs/${job.id}`);\n  if (data.state === "done") return data.rows;\n  await sleep(0.05);\n}';
+    expect(await run(code, { request })).toEqual({ value: [1, 2], requests: 4 });
+  });
+  it(`does not count sleeping as running on without waiting (${BUSY_MS / 1000} s)`, async () => {
+    const r = await run(`await sleep(${(BUSY_MS + 300) / 1000});\nreturn "slept";`, { timeMs: 60_000 });
+    expect(r.value).toBe('slept');
+  });
+  it('counts sleeping against the time limit: one past it fails at once, and the script may catch that', async () => {
+    const started = Date.now();
+    expect(await failure('await sleep(5);', { timeMs: 1000 })).toMatch(/^The script failed: sleep\(5\) would end past the script's time limit \(1 s, \d s left\)\.$/);
+    expect(Date.now() - started).toBeLessThan(500);
+    expect((await run('try { await sleep(5); } catch (e) { return "late"; }', { timeMs: 1000 })).value).toBe('late');
+    // Sleeps that each fit, but not all together: the one that no longer fits fails.
+    expect(await failure('for (;;) await sleep(0.1);', { timeMs: 350 })).toMatch(/^The script failed: sleep\(0\.1\) would end past the script's time limit \(0\.35 s, 0 s left\)\.$/);
+    // Waiting on something else, it still ends at the limit.
+    expect(await failure('await sleep(0.1);\nawait request("GET", "/slow");', { timeMs: 300, request: () => new Promise(() => undefined) })).toBe('The script did not finish in 0.3 s.');
+  });
+  it('refuses a sleep that is not a number of seconds, 0 or more', async () => {
+    expect(await failure('await sleep(-1);')).toBe('The script failed: sleep(seconds) takes a number of seconds, 0 or more, not -1.');
+    expect(await failure('await sleep("2");')).toBe('The script failed: sleep(seconds) takes a number of seconds, 0 or more, not "2".');
+    expect(await failure('await sleep();')).toBe('The script failed: sleep(seconds) takes a number of seconds, 0 or more, not nothing.');
+    expect(await failure('await sleep(Infinity);')).toBe('The script failed: sleep(seconds) takes a number of seconds, 0 or more, not null.');
+  });
+  it('ends a sleep at once when the signal says so', async () => {
+    const stop = new AbortController();
+    const started = Date.now();
+    const ending = failure('await sleep(20);', { signal: stop.signal, timeMs: 60_000 });
+    setTimeout(() => stop.abort(), 50);
+    expect(await ending).toBe('Stopped.');
+    expect(Date.now() - started).toBeLessThan(1000);
   });
   it('calls tools and notes for a script that calls tools, and refuses them for one that does not', async () => {
     const tool = vi.fn(async (name: string, args: unknown) => ({ ok: true, text: `${name} ${JSON.stringify(args)}` }));

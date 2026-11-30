@@ -1,7 +1,8 @@
 // MCP servers as configured in Settings → MCP servers: remote ones (Streamable HTTP, SSE as a
 // fallback), by URL with their headers, or offered by a provider (e.g. a LiteLLM gateway) and using
 // its API key. Imported and exported in the mcpServers format of Claude Desktop and Cursor.
-import { API_KEY_PLACEHOLDER, fillApiKey, isObject } from '../core/util';
+import { API_KEY_PLACEHOLDER, CONVERSATION_ID_PLACEHOLDER, fillApiKey, isObject } from '../core/util';
+import { headerValues } from '../providers/headers';
 import type { ProviderConfig } from '../storage/settings';
 
 export interface McpServerConfig {
@@ -71,11 +72,30 @@ export function serverProblems(draft: McpServerConfig, servers: McpServerConfig[
   ].filter((p): p is string => Boolean(p));
 }
 
-// The headers sent, with the provider's key in place of "{{apiKey}}".
+const originOf = (url: string) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+};
+
+// The headers sent, with the provider's key in place of "{{apiKey}}". A server on its provider's own
+// site (a gateway's) also gets the provider's extra headers, under its own. "{{conversationId}}" stays
+// as written: filled for each call made in a conversation (mcp/connect callFetch), left out otherwise.
 export function serverHeaders(server: McpServerConfig, providers: ProviderConfig[]): Record<string, string> {
-  const key = providers.find((p) => p.id === server.providerId)?.apiKey ?? '';
-  return Object.fromEntries(Object.entries(server.headers ?? {}).map(([k, v]) => [k, fillApiKey(String(v), key)]));
+  const provider = providers.find((p) => p.id === server.providerId);
+  const key = provider?.apiKey ?? '';
+  const sameSite = !!provider && originOf(provider.baseURL) !== undefined && originOf(provider.baseURL) === originOf(server.url);
+  const all = { ...(sameSite && headerValues(provider.extraHeaders ?? {})), ...server.headers };
+  return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, fillApiKey(String(v), key)]));
 }
+
+// Of those headers, the ones that name the conversation's id (sent with a call made in a conversation),
+// and the others (sent always: the connection's).
+export const namesConversation = (value: string) => value.includes(CONVERSATION_ID_PLACEHOLDER);
+export const connectionHeaders = (headers: Record<string, string>) => Object.fromEntries(Object.entries(headers).filter(([, v]) => !namesConversation(v)));
+export const conversationHeaders = (headers: Record<string, string>) => Object.fromEntries(Object.entries(headers).filter(([, v]) => namesConversation(v)));
 
 // Headers typed as JSON (Settings → MCP servers): an object of texts, or why not.
 export function parseHeaders(json: string): { headers: Record<string, string> } | { problem: string } {
@@ -122,9 +142,9 @@ export function importServers(json: string, existing: McpServerConfig[] = []): {
 
 // The servers as mcpServers JSON; a provider's key is left as "{{apiKey}}", never exported. The
 // headers' values (they hold keys) are left empty unless asked, except those that only name the
-// provider's key.
+// provider's key or the conversation's id.
 export function exportServers(servers: McpServerConfig[], withKeys = false): string {
-  const shared = (headers: Record<string, string>) => (withKeys ? headers : Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, v.includes(API_KEY_PLACEHOLDER) ? v : ''])));
+  const shared = (headers: Record<string, string>) => (withKeys ? headers : Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, v.includes(API_KEY_PLACEHOLDER) || v.includes(CONVERSATION_ID_PLACEHOLDER) ? v : ''])));
   const mcpServers = Object.fromEntries(servers.map((s) => [s.name, { type: 'http', url: s.url, ...(s.headers && Object.keys(s.headers).length && { headers: shared(s.headers) }) }]));
   return JSON.stringify({ mcpServers }, null, 2);
 }

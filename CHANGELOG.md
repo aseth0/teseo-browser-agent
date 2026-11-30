@@ -3,6 +3,33 @@
 What changed in each version of Teseo. Versions before 0.61.0 are not listed here; see
 the git tags and their commits.
 
+## 0.81.0
+
+### Added
+- `{{conversationId}}` in a provider's **Extra headers** and **Extra request body**: each model request puts there
+  the id of the conversation it belongs to, for servers that route their prompt cache by it or group a
+  conversation in their logs (`prompt_cache_key`, `x-grok-conv-id`, `session_id`…). The id is random, one per
+  conversation, the same for all its turns; agents it asks and its compaction send the same, and so do the
+  provider's other requests made for it with its Extra headers (embeddings for your message, dictation). Nothing
+  is sent unless you write it, and a request of no conversation (Test connection, the model list) leaves it out.
+- `{{conversationId}}` in an MCP server's headers too: sent with each tool call made in a conversation, left out
+  when connecting. A server on its provider's own site (a gateway's) also gets the provider's Extra headers.
+- A script tool can wait: `sleep(seconds)` in its code, to start a job on an API, then check it every few seconds
+  until it is ready, all in one call. Sleeping counts toward the script's time, not as running on without waiting.
+- A script tool can have a time limit of its own (**Time limit**, under **The script** in its editor), in place of
+  the one in Settings → Limits for that tool only; empty, it takes Settings' as before. It goes with the tool when
+  exported or shared, and stays when the model saves the tool again.
+- **Requests of a script tool** in Settings → Limits: how many requests a script may make in one call, 50 as
+  before, up to 1,000 (it was fixed at 50).
+
+### Changed
+- **Time of a script tool** in Settings → Limits goes up to 1,800 seconds (it was 300), for a job that takes a
+  while; it is still 30 seconds unless you change it.
+
+### Fixed
+- A script's editor says how long it may really run (its own time limit, or the one in Settings → Limits), not a
+  fixed 30 seconds.
+
 ## 0.80.0
 
 ### Added

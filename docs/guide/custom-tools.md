@@ -99,13 +99,42 @@ A script has these, and nothing else:
 - `input`: the tool's parameters (`null` when not given). Each one is also a variable by its name: `term` is
   `input.term`, so `const term = …` fails; use it as it is, or another name.
 - `request(method, path, body)` reaches **only the tool's site**, and returns `{ status, ok, data }`. At most 50
-  requests per call, and 30 seconds (**Time of a script tool** in [Limits](limits.md)).
+  requests per call (**Requests of a script tool** in [Limits](limits.md), up to 1,000).
 - `tool(name, args)` calls one of the tools the script lists in `uses`; each step is confirmed as a model's call
   would be. The browser's tools go through it too: `await tool('browser.navigate', { url })`.
 - `note(text)`: a line for the model, and for you as it runs.
+- `sleep(seconds)`: waits that long (`sleep(2.5)` too), for an API that answers a job's id at once and its result
+  later. Sleeping counts toward the script's time, not as running on; a `sleep` that would end past its time
+  fails at once (the script can catch it), and a number below 0, or no number, fails too.
+
+A call may take as long as its **Time limit**, under **The script**: empty, the one in [Limits](limits.md) (**Time of
+a script tool**, 30 seconds; **Time of a script tool that calls tools**, 300 seconds, for one with `uses`); set, that
+tool's own, within the same range (5–1,800 seconds; 30–1,800 for one that calls tools). Past it the script stops with
+an error. **Try it** gives the script as long.
+
+A job that takes a while: start it, then check it every few seconds until it is ready, all in one call.
+
+```js
+const started = await request('POST', '/api/jobs', { query: input.query });
+if (!started.ok) throw new Error('start: ' + started.status);
+const id = started.data.id;
+for (;;) {
+  await sleep(5);
+  const job = await request('GET', '/api/jobs/' + id);
+  if (!job.ok) throw new Error('check: ' + job.status);
+  if (job.data.state === 'done') break;
+  if (job.data.state === 'failed') throw new Error('the job failed: ' + job.data.message);
+}
+const results = await request('GET', '/api/jobs/' + id + '/results?count=50');
+return results.data.rows;
+```
+
+Each check is a request, and a call makes at most 50 unless you raise **Requests of a script tool**: sleep long
+enough that the job is done before they run out (5 seconds × 45 checks is under 4 minutes; for a job of up to 20
+minutes, 10 seconds × 120 checks, with that limit at 130), and set its time limit above how long the job may take.
 
 The script runs in a **sandbox** of its own, a small JavaScript engine (QuickJS) inside the extension, apart from
-any page: no other site, no browser API, no timers, and it never sees your headers' values or cookies. It stops at
+any page: no other site, no browser API, no timers but `sleep`, and it never sees your headers' values or cookies. It stops at
 its time limit and at a memory limit; code that runs on for 1.5 seconds without waiting for anything (an endless
 loop) is stopped at once, so that it never holds the extension. Its `document` is not the page's: it reads and acts on pages only through `tool()`
 (`browser.find_in_dom`, `browser.type`…). When it uses a name it does not have, its error lists what it has.

@@ -24,7 +24,7 @@ import { autoInjectOn, type AutoInjectKind } from './auto-inject';
 import type { MemoryPromptOptions } from '../memory/prompt';
 import type { MemoryItem } from '../memory/store';
 import { meaningOffFor } from './meaning-off';
-import { MEANING_FAILED_NOTICE, meaningCandidates, queryMeaning } from '../memory/query-meaning';
+import { MEANING_FAILED_NOTICE, meaningCandidates, queryMeaning, type QueryTurn } from '../memory/query-meaning';
 import { siteContextItems } from './site-context';
 import { buildPageContext, readPageValues } from './pipeline';
 import { runPageTemplates } from '../templates/run';
@@ -42,7 +42,7 @@ interface TurnInput {
   userTab?: { tabId: number; title?: string; url?: string }; // the tab the user is on, another than tabId (context.user_elsewhere)
   conversationId?: string;
   skip?: AutoInjectKind[]; // left out of this conversation (the chat's menu; context/auto-inject)
-  turn?: object; // this turn, as an object: the message's vector is asked once for it, for memory and the tool groups (memory/query-meaning embedQuery)
+  turn?: QueryTurn; // this turn, as an object: the message's vector is asked once for it, for memory and the tool groups (memory/query-meaning embedQuery)
 }
 
 interface TurnDeps {
