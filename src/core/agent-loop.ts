@@ -30,6 +30,7 @@ export interface LoopModel {
   system?: string;
   thinking?: ThinkingLevel; // none: the server's default
   toolChoice?: ChatRequest['toolChoice']; // for the first call only
+  conversationId?: string; // the conversation its requests are made for (ChatRequest)
   // The model's window in tokens (context/window runWindow): a request estimated over FULL of it goes
   // shortened more (RunSeen.squeeze); none: never.
   contextWindow?: number;
@@ -60,7 +61,7 @@ export interface LoopContext {
 }
 
 // What every call of the run gets in its ToolContext.
-export type RunToolContext = Pick<ToolContext, 'tabId' | 'settings' | 'interact' | 'conversationId' | 'skills' | 'templates' | 'agentId'>;
+export type RunToolContext = Pick<ToolContext, 'tabId' | 'settings' | 'interact' | 'conversationId' | 'idForRequests' | 'skills' | 'templates' | 'agentId'>;
 
 // The tools offered, and how a call is allowed and run.
 export interface LoopTools {
@@ -169,7 +170,7 @@ export async function* runAgentLoop(history: Message[], opts: LoopOptions, signa
         yield { type: 'notice', text: nearlyFull(full) };
       }
       const toolChoice = !specs.length ? undefined : callsBlocked ? 'none' : step === 0 ? model.toolChoice : undefined;
-      const request: ChatRequest = { model: model.name, system: view.system, messages: view.messages, tools: specs.length ? specs : undefined, thinking: model.thinking, toolChoice };
+      const request: ChatRequest = { model: model.name, system: view.system, messages: view.messages, tools: specs.length ? specs : undefined, thinking: model.thinking, toolChoice, ...(model.conversationId && { conversationId: model.conversationId }) };
       const callPhase = phases.start({ kind: 'call', label: `Model call ${++modelCalls}`, detail: model.name });
       let answer: StepAnswer;
       try {

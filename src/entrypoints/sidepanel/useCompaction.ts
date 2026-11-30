@@ -65,7 +65,7 @@ export function useCompaction(agent: Agent, settings: Settings, window: ContextW
         setStatus(`Compacting ${what}: summarizing with ${by.model}…`);
         // The model's replies go whole to the summary: they are much of what it keeps.
         const transcript = stripMarks(transcriptOf({ history: trimmedAt(agent.history, step.at, { ...cfg.trim, replies: false }).trimmed }, true));
-        const request: SummarizeRequest = { type: SUMMARIZE, ...by, transcript, maxWords: cfg.maxWords, masked: wentMasked(agent.history), ...(instructions && { instructions }) };
+        const request: SummarizeRequest = { type: SUMMARIZE, ...by, transcript, maxWords: cfg.maxWords, masked: wentMasked(agent.history), conversationId: agent.conversationId, ...(instructions && { instructions }) };
         const reply = (await sendRuntime(request).catch((e: unknown): SummarizeReply => ({ error: errorText(e) }))) ?? { error: 'No answer from the extension.' };
         if ('summary' in reply) compaction.summary = reply.summary;
         else setNote(`Not summarized (${reply.error}): the earlier turns go trimmed only.`);

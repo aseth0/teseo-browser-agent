@@ -30,7 +30,7 @@ export const SECTION_TOPS: Record<string, SectionTopDef> = {
     limits: ['toolResult', 'imagesPerMessage', 'imageSize', 'attachedFile'],
     more: ['readPageElements', 'pageText', 'pageTextMax', 'structuredData', 'findInDomMatches', 'screenshotSize', 'waitFor', 'watches', 'watchMinutes', 'panelAgents', 'panelNotices', 'modelFirstByte', 'modelIdle', 'webmcpTools', 'webmcpDescription', 'webmcpSchema', 'webmcpResult', 'planReminder', 'planReminderAlways'],
   },
-  'custom-tools': { title: 'Custom tools', limits: ['scriptTime', 'scriptSteps', 'scriptStepsTime'] },
+  'custom-tools': { title: 'Custom tools', limits: ['scriptTime', 'scriptRequests', 'scriptSteps', 'scriptStepsTime'] },
   recording: { title: 'Recording', shortcuts: [RECORDING_COMMAND], limits: ['recording'] },
   actions: { title: 'Actions', limits: ['actionPageText'] },
   bubble: { title: 'Bubble', shortcuts: [WIDGET_COMMAND, FLOAT_COMMAND, PANEL_COMMAND] },

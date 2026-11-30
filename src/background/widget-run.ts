@@ -110,6 +110,7 @@ async function actionModel(
   url: string | undefined,
   send: (e: WidgetRunEvent) => void,
   onExchange: (messages: Message[]) => void,
+  runId: string,
 ): Promise<{ model?: ActionModel; stop: () => void } | { error: string }> {
   const { provider: cfg, model: name } = activeTarget(settings, action.model ? action : owner);
   if (!((action.prompt?.trim() || hasModelStep(action)) && cfg && name)) return { stop: () => undefined };
@@ -126,7 +127,7 @@ async function actionModel(
     timer ??= setTimeout(sendMarkdown, MARKDOWN_MS);
   };
   const provider = await gatedProvider(cfg, { pageUrl: async () => url });
-  return { model: { provider, model: name, thinking, onDelta, onExchange }, stop: () => clearTimeout(timer) };
+  return { model: { provider, model: name, thinking, conversationId: runId, onDelta, onExchange }, stop: () => clearTimeout(timer) };
 }
 
 // From Try (`tabId`: the tab it was given), what an action with steps reads, read on its tab here; none
@@ -162,7 +163,10 @@ export function listenWidgetRuns(toolsFor: ToolsFor) {
     const access = actionAccess(owner, settings, confirm);
     let exchange: Message[] | undefined; // the request and its answer, for "Open in the chat"
     const onExchange = (messages: Message[]) => (exchange = messages);
-    const asked = await actionModel(action, owner, settings, pageUrl(sender), send, onExchange);
+    // "{{conversationId}}": an action's run is no conversation's, so one of its own, for its model steps
+    // and the MCP tools it calls alike.
+    const runId = crypto.randomUUID();
+    const asked = await actionModel(action, owner, settings, pageUrl(sender), send, onExchange, runId);
     if ('error' in asked) return asked;
     const read = await triedReads(action, fromExtension ? tabId : undefined);
     if (read && 'error' in read) return read;
@@ -176,7 +180,7 @@ export function listenWidgetRuns(toolsFor: ToolsFor) {
     if (cached) return cached;
     let reply: WidgetRunReply;
     try {
-      reply = withMarkdown(await runWidgetAction(action, values, registry.list(), { tabId, signal, settings }, access, asked.model, { onStep: (step) => send({ type: 'step', step }), onExchange }));
+      reply = withMarkdown(await runWidgetAction(action, values, registry.list(), { tabId, signal, settings, idForRequests: runId }, access, asked.model, { onStep: (step) => send({ type: 'step', step }), onExchange }));
     } finally {
       asked.stop(); // the reply carries it whole (none when it failed)
     }

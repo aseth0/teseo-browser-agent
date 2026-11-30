@@ -18,13 +18,17 @@ export const MEANING_FAILED_NOTICE = 'Matched by words only: the embeddings prov
 
 // A message's vector, asked once for memory and the tool groups (tools/match-meaning): asked again in
 // the same `turn` (an object the run makes for it) for the same text to the same model, the first ask's
-// promise, so the second one sends nothing. Without a turn, always asked.
-const asked = new WeakMap<object, { key: string; vector: Promise<number[]> }>();
-export function embedQuery(provider: Parameters<typeof embedTexts>[0] & { id: string }, model: string, input: string, turn?: object): Promise<number[]> {
+// promise, so the second one sends nothing. Without a turn, always asked. The turn's conversation goes in
+// the request's headers ("{{conversationId}}"); without one, a header naming it is left out.
+export interface QueryTurn {
+  conversationId?: string;
+}
+const asked = new WeakMap<QueryTurn, { key: string; vector: Promise<number[]> }>();
+export function embedQuery(provider: Parameters<typeof embedTexts>[0] & { id: string }, model: string, input: string, turn?: QueryTurn): Promise<number[]> {
   const key = JSON.stringify([provider.id, provider.baseURL, model, input]);
   const before = turn && asked.get(turn);
   if (before?.key === key) return before.vector;
-  const vector = embedTexts(provider, model, [input], AbortSignal.timeout(QUERY_TIMEOUT_MS)).then(([v]) => v!);
+  const vector = embedTexts(provider, model, [input], AbortSignal.timeout(QUERY_TIMEOUT_MS), turn?.conversationId).then(([v]) => v!);
   if (turn) asked.set(turn, { key, vector });
   return vector;
 }
@@ -36,7 +40,7 @@ export function meaningCandidates(items: MemoryItem[], host: string | undefined,
   return items.filter((m) => indexable(m) && ((auto && autoAttachable(m)) || (site && onDomain(m, host))));
 }
 
-export async function queryMeaning(settings: Settings, text: string, candidates: MemoryItem[], turn?: object): Promise<{ meaning?: MeaningMatch; failed?: boolean }> {
+export async function queryMeaning(settings: Settings, text: string, candidates: MemoryItem[], turn?: QueryTurn): Promise<{ meaning?: MeaningMatch; failed?: boolean }> {
   const target = semanticTarget(settings);
   if (!target || !text.trim() || !candidates.length) return {};
   const { provider, model, threshold, semantic } = target;

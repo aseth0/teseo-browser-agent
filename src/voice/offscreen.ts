@@ -51,7 +51,7 @@ export function listenDictation(ask: (c: MediaStreamConstraints) => Promise<Medi
         peak: meter.peak,
         send: (audio, tail) => {
           sending(1);
-          return transcribe(o.provider, audio, dictationOptions(o, tail), requests.signal).finally(() => sending(-1));
+          return transcribe(o.provider, audio, { ...dictationOptions(o, tail), ...(typeof o.conversationId === 'string' && o.conversationId && { conversationId: o.conversationId }) }, requests.signal).finally(() => sending(-1));
         },
         silenceLevel: o.silenceLevel,
         silenceStopMs: o.silenceStopMs ?? Infinity,

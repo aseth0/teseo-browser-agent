@@ -140,6 +140,7 @@ export function ServerEditor(props: { server: McpServerConfig; servers: McpServe
                 : 'Other headers (JSON, optional)'}
               <textarea rows={4} className="mono" value={headers} onChange={(e) => setHeaders(e.target.value)} />
             </label>
+            <p className="hint"><code>{'{{conversationId}}'}</code> is the conversation's id (sent with tool calls only).</p>
           </NumberedStep>
           <NumberedStep n={3} title="How its tools are offered">
             <ul className="switch-rows" aria-label="How its tools are offered">

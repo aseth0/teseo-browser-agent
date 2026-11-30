@@ -1,6 +1,7 @@
 // A provider's embeddings endpoint (POST {baseURL}/embeddings, as OpenAI-compatible servers have it):
 // texts in, their vectors out, in the same order. With the provider's key and extra headers, never its
-// extra body: that one holds fields for a chat request. An answer that cannot be used throws: who asked
+// extra body: that one holds fields for a chat request. `conversationId`: the conversation it is made for
+// ("{{conversationId}}" in the headers, providers/headers); none: a header naming it is left out. An answer that cannot be used throws: who asked
 // decides what to do without it (memory/query-meaning, memory/indexer).
 import type { ProviderConfig } from '../storage/settings-types';
 import { buildHeaders } from './headers';
@@ -14,10 +15,10 @@ export const rankEmbeddingModels = (ids: string[]): string[] => [...ids.filter(l
 
 const isVector = (v: unknown): v is number[] => Array.isArray(v) && v.length > 0 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
-export async function embedTexts(cfg: Pick<ProviderConfig, 'baseURL' | 'apiKey' | 'extraHeaders'>, model: string, input: string[], signal?: AbortSignal): Promise<number[][]> {
+export async function embedTexts(cfg: Pick<ProviderConfig, 'baseURL' | 'apiKey' | 'extraHeaders'>, model: string, input: string[], signal?: AbortSignal, conversationId?: string): Promise<number[][]> {
   const res = await fetch(`${cfg.baseURL.replace(/\/+$/, '')}/embeddings`, {
     method: 'POST',
-    headers: buildHeaders(cfg.apiKey, cfg.extraHeaders),
+    headers: buildHeaders(cfg.apiKey, cfg.extraHeaders, conversationId),
     body: JSON.stringify({ model, input }),
     signal,
   });

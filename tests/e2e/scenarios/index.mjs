@@ -37,7 +37,7 @@ export const ALL = [
   'template-save', 'template-edit', 'custom-save', 'custom-try', 'custom-edit', 'action-save', 'action-save-prompt', 'custom-http-post', 'agent-save',
   'memory-save', 'memory-delete', 'widget-turn-reload', 'widget-floating', 'agent-manager', 'panel-tools', 'panel-notice', 'fullscreen-chat', 'skill-edit-full', 'voice-dictate', 'voice-send', 'voice-floating', 'speak-command', 'speak-stop', 'speak-settings', 'speak-offscreen', 'action-popup', 'page-keys', 'secrets-isolated',
   'devtools-settings', 'engine-click', 'engine-type', 'engine-tab', 'engine-hover', 'engine-editor', 'engine-unfocused', 'engine-ignored', 'synthetic-editor', 'engine-rail', 'act-rail', 'engine-rail-still', 'act-rail-still', 'engine-rail-look', 'act-rail-look', 'rec-worker', 'rec-tabs', 'rec-hide-secret',
-  'rec-gzip'
+  'rec-gzip', 'conversation-id'
 ];
 
 // Run only by name, with E2E_LIVE=1.

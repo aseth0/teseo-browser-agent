@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToolsUnsupportedError, type ChatEvent, type Message } from '../src/core/types';
 import { originPattern } from '../src/page/permissions';
 import { humanizeError, testConnection } from '../src/providers/connection-test';
-import { buildHeaders, headerValues } from '../src/providers/headers';
+import { buildExtraBody, buildHeaders, headerValues } from '../src/providers/headers';
 import { OpenAICompatProvider } from '../src/providers/openai-compat';
 import { toOpenAIMessages } from '../src/providers/wire';
 import { reasoningFromFields, ThinkTagSplitter } from '../src/providers/reasoning';
@@ -114,6 +114,37 @@ describe('OpenAICompatProvider.chat', () => {
     await collect(p.chat({ model: 'm', messages: history }, signal));
     const body = JSON.parse(fetchMock.mock.calls[0]![1].body);
     expect(body).toMatchObject({ model: 'm', stream: true, reasoning_effort: 'high', include_reasoning: true });
+  });
+
+  it("puts the request's conversation id in place of {{conversationId}} in the extra headers and body", async () => {
+    const extraHeaders = { 'x-session': '{{conversationId}}', 'x-tag': 'run {{conversationId}}', 'x-team': 'a' };
+    const extraBody = { user_tag: 'fixed', metadata: { session_id: '{{conversationId}}', list: ['{{conversationId}}', 1] } };
+    const { p, fetchMock } = provider([delta({ content: 'ok' }, 'stop')], { extraHeaders, extraBody });
+    await collect(p.chat({ model: 'm', messages: history, conversationId: 'c-123' }, signal));
+    const init = fetchMock.mock.calls[0]![1];
+    expect(init.headers).toMatchObject({ 'x-session': 'c-123', 'x-tag': 'run c-123', 'x-team': 'a', Authorization: 'Bearer k' });
+    expect(JSON.parse(init.body)).toMatchObject({ user_tag: 'fixed', metadata: { session_id: 'c-123', list: ['c-123', 1] } });
+    expect(init.body).not.toContain('{{conversationId}}');
+  });
+
+  it('leaves out what names {{conversationId}} from a request of no conversation, never sent empty or as written', async () => {
+    const extraHeaders = { 'x-session': '{{conversationId}}', 'x-team': 'a' };
+    const extraBody = { prompt_cache_key: '{{conversationId}}', metadata: { session_id: '{{conversationId}}', app: 'x' }, temperature: 0.2 };
+    const { p, fetchMock } = provider([delta({ content: 'ok' }, 'stop')], { extraHeaders, extraBody });
+    await collect(p.chat({ model: 'm', messages: history }, signal));
+    const init = fetchMock.mock.calls[0]![1];
+    expect(init.headers).not.toHaveProperty('x-session');
+    expect(init.headers['x-team']).toBe('a');
+    const body = JSON.parse(init.body);
+    expect(body).not.toHaveProperty('prompt_cache_key');
+    expect(body).toMatchObject({ metadata: { app: 'x' }, temperature: 0.2 });
+    expect(body.metadata).not.toHaveProperty('session_id');
+  });
+
+  it('lists models without the headers that name {{conversationId}}', async () => {
+    const { p, fetchMock } = provider(new Response(JSON.stringify({ data: [{ id: 'a' }] })), { extraHeaders: { 'x-session': '{{conversationId}}', 'api-key': '{{apiKey}}' } });
+    await p.listModels();
+    expect(fetchMock.mock.calls[0]![1].headers).toEqual({ 'Content-Type': 'application/json', 'api-key': 'k' });
   });
 
   it('surfaces HTTP errors and in-stream errors', async () => {
@@ -251,6 +282,19 @@ describe('connection helpers', () => {
     expect(buildHeaders('k1', undefined)).toEqual({ ...json, Authorization: 'Bearer k1' });
     expect(buildHeaders('k1', { 'api-key': '{{apiKey}}' })).toEqual({ ...json, 'api-key': 'k1' });
     expect(buildHeaders(undefined, { 'X-Team': 'a' })).toEqual({ ...json, 'X-Team': 'a' });
+  });
+
+  it('fills {{conversationId}} beside {{apiKey}} in one header, and keeps the key rule as it was', () => {
+    const json = { 'Content-Type': 'application/json' };
+    expect(buildHeaders('k1', { 'api-key': '{{apiKey}}', 'x-c': '{{conversationId}}' }, 'c1')).toEqual({ ...json, 'api-key': 'k1', 'x-c': 'c1' });
+    expect(buildHeaders('k1', { 'x-c': '{{apiKey}}/{{conversationId}}' }, 'c1')).toEqual({ ...json, 'x-c': 'k1/c1' });
+    expect(buildHeaders('k1', { 'x-c': '{{conversationId}}' })).toEqual({ ...json, Authorization: 'Bearer k1' });
+  });
+
+  it('fills the extra body at any depth, leaving numbers, yes/no and null as they are', () => {
+    expect(buildExtraBody(undefined, 'c1')).toEqual({});
+    expect(buildExtraBody({ a: { b: [{ c: 'id={{conversationId}}' }, null, true] }, n: 3 }, 'c1')).toEqual({ a: { b: [{ c: 'id=c1' }, null, true] }, n: 3 });
+    expect(buildExtraBody({ a: { b: [{ c: '{{conversationId}}' }, 'x', '{{conversationId}}'] }, n: 3 })).toEqual({ a: { b: [{}, 'x'] }, n: 3 });
   });
 
   it('coerces non-string header values instead of crashing every request', () => {

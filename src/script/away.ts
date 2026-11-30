@@ -4,11 +4,11 @@ import { limit } from '../core/limits';
 import { scriptRequest, type ScriptAccess } from './request';
 import { runScript, type ScriptRun, type ScriptSteps } from './quickjs';
 
-export function runScriptAway(access: ScriptAccess, code: string, input: Record<string, unknown>, signal: AbortSignal, steps?: ScriptSteps): Promise<ScriptRun> {
+export function runScriptAway(access: ScriptAccess, code: string, input: Record<string, unknown>, signal: AbortSignal, steps?: ScriptSteps, timeMs?: number): Promise<ScriptRun> {
   const request = (method: string, path: string, body: unknown) => {
     if (!access.url) return Promise.reject(new Error('This script has no site: it can only call its tools.'));
     return scriptRequest(access, method, path, body, signal);
   };
-  // Its time: Settings → Limits (one that calls tools, its steps' own).
-  return runScript({ code, input, request, signal, timeMs: limit('scriptTime') * 1000, ...(steps && { steps }) });
+  // Its time: the tool's own, else Settings → Limits (one that calls tools, its steps' own).
+  return runScript({ code, input, request, signal, timeMs: timeMs ?? limit('scriptTime') * 1000, maxRequests: limit('scriptRequests'), ...(steps && { steps }) });
 }

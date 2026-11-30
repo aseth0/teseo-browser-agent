@@ -3,7 +3,7 @@
 import { limit } from '../core/limits';
 import { ToolsUnsupportedError, type ChatEvent, type ChatRequest, type FoundContextWindow, type LLMProvider, type ModelInfo } from '../core/types';
 import { contextWindowOf, ollamaWindow } from './context-window';
-import { buildHeaders } from './headers';
+import { buildExtraBody, buildHeaders } from './headers';
 import { ReasoningDecoder } from './reasoning';
 import { parseSSE } from './sse';
 import { namesField, resolveThinkingParam, thinkingBody, thinkingRejected, type ThinkingParam } from './thinking';
@@ -50,8 +50,10 @@ const TOOLS_UNSUPPORTED = /does not support (tools|function calling)|(tools?|fun
 export class OpenAICompatProvider implements LLMProvider {
   constructor(private cfg: OpenAICompatConfig) {}
 
-  private headers(): Record<string, string> {
-    return buildHeaders(this.cfg.apiKey, this.cfg.extraHeaders);
+  // `conversationId`: the conversation the request belongs to ("{{conversationId}}"); none: a header
+  // that names it is left out.
+  private headers(conversationId?: string): Record<string, string> {
+    return buildHeaders(this.cfg.apiKey, this.cfg.extraHeaders, conversationId);
   }
 
   private url(path: string) {
@@ -98,7 +100,7 @@ export class OpenAICompatProvider implements LLMProvider {
     wd.arm(wait * 1000, `chat: no answer from the model in ${wait} s`);
     const res = await wd.guard(fetch(this.url('/chat/completions'), {
       method: 'POST',
-      headers: this.headers(),
+      headers: this.headers(req.conversationId),
       signal: wd.signal,
       body: JSON.stringify({
         model: req.model,
@@ -109,7 +111,7 @@ export class OpenAICompatProvider implements LLMProvider {
         ...(tools && { tools: toOpenAITools(tools) }),
         ...(choice && { tool_choice: choice }),
         ...(json && { response_format: { type: 'json_object' } }),
-        ...this.cfg.extraBody,
+        ...buildExtraBody(this.cfg.extraBody, req.conversationId),
         ...thinking,
       }),
     }));

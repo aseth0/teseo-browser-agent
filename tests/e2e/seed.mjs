@@ -22,7 +22,8 @@ export async function seedStorage({ actionParts, compaction, appearance, chatWin
   const ACCESS = ['sites', 'onlyItsSites', 'tools', 'canAsk', 'canBeAsked', 'enabled'];
   const kept = {
     sitePolicies: { browser: SITE_POLICIES[scenario] ?? {} }, // the browser agent's under "browser" (policy/store)
-    settings: { providers: { env: { baseURL: providerURL, apiKey: 'x' } } },
+    // conversation-id: a header naming the conversation's id (extra headers are kept here, storage/settings-secrets).
+    settings: { providers: { env: { baseURL: providerURL, apiKey: 'x', ...(scenario === 'conversation-id' && { extraHeaders: { 'x-conv': '{{conversationId}}' } }) } } },
     agentAccess: Object.fromEntries(agents.map((a) => [a.id, Object.fromEntries(ACCESS.map((f) => [f, a[f]]))])),
     customToolSecrets: Object.fromEntries(customTools.map((c) => [c.id, { enabled: c.enabled, ...(c.http && { headers: c.http.headers, session: c.http.session, readOnly: c.http.readOnly }), boundTo: boundTo(c) }])),
     widgetActions: actionParts, // widget/store, as lib's actionPart
@@ -64,7 +65,7 @@ export async function seedStorage({ actionParts, compaction, appearance, chatWin
       mentions: { forceTool: model === 'inline-mentions' },
       history: { resume: model === 'history' ? 'recent' : 'never', autoAttach: { enabled: model === 'history-auto' } },
       webSearch,
-      providers: [{ id: 'env', name: 'Mock', baseURL: providerURL, apiKey: '', defaultModel: model }],
+      providers: [{ id: 'env', name: 'Mock', baseURL: providerURL, apiKey: '', defaultModel: model, ...(scenario === 'conversation-id' && { extraBody: { metadata: { session_id: '{{conversationId}}', app: 'e2e' } } }) }],
       activeProviderId: 'env',
       systemPrompt: 'test',
       disabledTools,

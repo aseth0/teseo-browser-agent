@@ -18,9 +18,14 @@ connection logs. Escape or ✕ closes it.
    and **URL** (Streamable HTTP, with a fallback to SSE).
 2. **How it lets you in**, one of three:
    - **Headers**: its key, as `Authorization` or the header it asks for (JSON);
-   - **A provider's key**: the provider chosen, its key filling `{{apiKey}}` in the headers;
+   - **A provider's key**: the provider chosen, its key filling `{{apiKey}}` in the headers. A server on the
+     provider's own site (a gateway's) also gets the provider's **Extra headers**, under its own;
    - **Sign in, if it asks**: OAuth when the server wants it; an optional Client ID, Client secret and Scope for one
      that does not register the extension itself, and other headers if it needs them.
+
+   In the headers, `{{conversationId}}` is the id of the conversation a tool call is made for
+   ([Providers](providers.md#the-conversations-id)): the header goes only with those calls, and not when the
+   extension connects or lists the tools. Exported servers keep it as written.
 3. **How its tools are offered**: when they reach the model, one of five:
    - **Same as Tools → Matching** (the default; with the mode set, e.g. *Same as Tools → Matching (All tools)*): as
      [Settings → Tools → Matching](tools.md#matching-which-tools-reach-the-model) is set. With *All tools*, in every

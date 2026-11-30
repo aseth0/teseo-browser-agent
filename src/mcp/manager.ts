@@ -14,8 +14,8 @@ import type { Tool, ToolResult } from '../core/types';
 import type { ProviderConfig } from '../storage/settings';
 import { argumentDetails } from '../core/argument-details';
 import { mcpGroup, serverPolicyHost } from '../core/mcp-keys';
-import { serverHeaders, type McpServerConfig } from './config';
-import { connectMcp } from './connect';
+import { connectionHeaders, conversationHeaders, serverHeaders, type McpServerConfig } from './config';
+import { CALL_CONVERSATION, connectMcp } from './connect';
 import { oauthProvider, signInFlag, usesOAuth } from './oauth';
 import { logMcp } from './logs';
 import { fields } from '../tools/define';
@@ -37,9 +37,10 @@ interface Connected {
 
 // Connects and lists the tools: what Settings' "Test" shows, and what the manager keeps. Signed in
 // with OAuth when the server wants it and has no key of its own (never opening the sign-in page:
-// SignInNeeded says so).
+// SignInNeeded says so). `headers` as serverHeaders gives them: those naming "{{conversationId}}" go only
+// with the calls made in a conversation (mcp/connect callFetch).
 export async function connectAndList(server: McpServerConfig, headers: Record<string, string>): Promise<Connected> {
-  const { client, transport } = await connectMcp(server.url, headers, usesOAuth(server) ? oauthProvider(server, false) : undefined);
+  const { client, transport } = await connectMcp(server.url, connectionHeaders(headers), usesOAuth(server) ? oauthProvider(server, false) : undefined, conversationHeaders(headers));
   const { tools } = await client.listTools();
   return { client, transport, tools: tools.filter((t) => TOOL_NAME.test(t.name)) };
 }
@@ -292,6 +293,7 @@ export class McpManager {
   }
 
   private tool(server: McpServerConfig, t: McpToolInfo, headers: Record<string, string>): Tool {
+    const namesConversation = Object.keys(conversationHeaders(headers)).length > 0;
     const title = (t.title ?? t.annotations?.title ?? '').slice(0, TITLE_SHOWN).trim();
     return {
       name: `mcp.${server.name}.${t.name}`,
@@ -311,7 +313,9 @@ export class McpManager {
         const call = async (): Promise<McpCallResult> => {
           used = this.connection(server, headers);
           const { client } = await used;
-          const r = await client.callTool({ name: t.name, arguments: fields(args) }, undefined, { signal: ctx.signal, ...(server.toolTimeoutSeconds && { timeout: server.toolTimeoutSeconds * 1000 }) });
+          // The conversation it is made for, for the headers that name it (taken out before it goes).
+          const meta = namesConversation && ctx.idForRequests ? { _meta: { [CALL_CONVERSATION]: ctx.idForRequests } } : {};
+          const r = await client.callTool({ name: t.name, arguments: fields(args), ...meta }, undefined, { signal: ctx.signal, ...(server.toolTimeoutSeconds && { timeout: server.toolTimeoutSeconds * 1000 }) });
           // A server of the first protocol version answers { toolResult }: shown as structured content.
           return 'toolResult' in r ? { structuredContent: r.toolResult } : r;
         };

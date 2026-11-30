@@ -20,7 +20,7 @@ const GROUPS = [
   { id: 'message', label: 'With your message', ids: ['pageBudget', 'pageElements', 'selection', 'imagesPerMessage', 'imageSize', 'attachedFile', 'mentions', 'recording', 'tabAudio', 'tabAudioMinutes', 'historyAttach'] },
   { id: 'reads', label: 'What the model reads', ids: ['toolResult', 'readPageElements', 'pageText', 'pageTextMax', 'actionPageText', 'structuredData', 'findInDomMatches', 'screenshotSize', 'webmcpTools', 'webmcpDescription', 'webmcpSchema', 'webmcpResult'] },
   { id: 'memory', label: 'Memory, skills and texts', ids: ['memory', 'pinnedMemory', 'siteMemoryItems', 'aboutUser', 'skillValue', 'skillItems', 'templateOutput', 'renderDepth', 'summaryText'] },
-  { id: 'time', label: 'Time and runs', ids: ['waitFor', 'watches', 'watchMinutes', 'panelAgents', 'panelNotices', 'modelFirstByte', 'modelIdle', 'speakText', 'scriptTime', 'scriptSteps', 'scriptStepsTime', 'planReminder', 'planReminderAlways'] },
+  { id: 'time', label: 'Time and runs', ids: ['waitFor', 'watches', 'watchMinutes', 'panelAgents', 'panelNotices', 'modelFirstByte', 'modelIdle', 'speakText', 'scriptTime', 'scriptRequests', 'scriptSteps', 'scriptStepsTime', 'planReminder', 'planReminderAlways'] },
 ] as const satisfies readonly { id: string; label: string; ids: readonly LimitId[] }[];
 // Every limit is in a group: the typecheck fails on one left out, naming it.
 type None<T extends never> = T;

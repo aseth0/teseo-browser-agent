@@ -6,7 +6,7 @@
 // indexed yet goes by words only. All of it within the query's 2 seconds, the vectors database too: a
 // failure is never the message's: it goes by words, and the user gets a notice.
 import { stripMarks } from '../core/model-texts';
-import { QUERY_TIMEOUT_MS, embedQuery } from '../memory/query-meaning';
+import { QUERY_TIMEOUT_MS, embedQuery, type QueryTurn } from '../memory/query-meaning';
 import { cosine, semanticTarget } from '../memory/semantic';
 import { hasAccess } from '../page/access';
 import type { Settings } from '../storage/settings-types';
@@ -18,13 +18,13 @@ const DEADLINE_SLACK_MS = 200; // past the request's own timeout, which says why
 type Meaning = { meaning?: GroupMeaning; failed?: boolean; unindexed?: number };
 
 // `turn`: the run's object for this turn, so the message's vector is asked once (embedQuery).
-export function toolMeaning(settings: Settings, typed: string, groups: MatchGroup[], turn?: object): Promise<Meaning> {
+export function toolMeaning(settings: Settings, typed: string, groups: MatchGroup[], turn?: QueryTurn): Promise<Meaning> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<Meaning>((resolve) => (timer = setTimeout(() => resolve({ failed: true }), QUERY_TIMEOUT_MS + DEADLINE_SLACK_MS)));
   return Promise.race([groupMeaning(settings, typed, groups, turn), late]).finally(() => clearTimeout(timer));
 }
 
-async function groupMeaning(settings: Settings, typed: string, groups: MatchGroup[], turn?: object): Promise<Meaning> {
+async function groupMeaning(settings: Settings, typed: string, groups: MatchGroup[], turn?: QueryTurn): Promise<Meaning> {
   const target = semanticTarget(settings);
   if (!target || !typed.trim() || !groups.length) return {};
   try {

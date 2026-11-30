@@ -255,7 +255,9 @@ export const server = http.createServer((req, res) => {
     if (/[\uE000-\uE015]/.test(body)) mock.markedRequests++;
     mock.lastAuthorization = req.headers.authorization;
     mock.chatRequests++;
-    respond(JSON.parse(body), res);
+    const parsed = JSON.parse(body);
+    mock.conversationIds.push({ header: req.headers['x-conv'], body: parsed.metadata?.session_id, tag: parsed.metadata?.app });
+    respond(parsed, res);
   });
 });
 

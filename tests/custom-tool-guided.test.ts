@@ -229,6 +229,21 @@ describe('a custom tool that exists', () => {
     });
   }
 
+  it("edits a script's own time limit, and says how long a call may take and where that is set", async () => {
+    const api: CustomTool = { ...script, id: 'four', name: 'jobs.run', uses: undefined, http: { method: 'GET', url: 'https://api.example.com', readOnly: true }, script: 'await sleep(1);\nreturn 1;' };
+    await customToolStore.save(api);
+    editor(api, [api]);
+    openStep('The script');
+    const hint = () => page().querySelector('.script-can')?.textContent ?? '';
+    expect(hint()).toContain('sleep(seconds): waits that long (fractions too)');
+    expect(hint()).toContain('a request to its site, with its access. At most 50.');
+    expect(hint()).toContain('At most 30 s a call (Settings → Limits: Time of a script tool; or set its own Time limit above).');
+    type(byLabel<HTMLInputElement>('Time limit, seconds')!, '120');
+    expect(hint()).toContain('At most 120 s a call (its Time limit above).');
+    await act(async () => button('Save').click());
+    expect((await customToolStore.load()).find((c) => c.id === 'four')?.timeLimit).toBe(120);
+  });
+
   it('shows its answer cut, untried, and edits it', () => {
     editor(request, [request]);
     expect(summary('Try it')).toContain('answer cut to items[].title');

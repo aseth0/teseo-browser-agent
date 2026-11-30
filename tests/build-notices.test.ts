@@ -9,6 +9,9 @@ import type { Settings } from '../src/storage/settings';
 // of custom tools) and Firefox's (no debugger, offscreen, tts, tabCapture nor sidePanel; __FIREFOX__: no floating chat,
 // and no sources of custom tools, by its choice).
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// Each build is its own load of the modules (vi.resetModules), the whole of Settings among them, several
+// times in one test: a second locally, over the default 5 s on a busy runner.
+vi.setConfig({ testTimeout: 30_000 });
 
 const REPO = 'https://github.com/example/teseo';
 const fake = vi.hoisted(() => ({ browser: {} as Record<string, unknown> }));

@@ -177,6 +177,9 @@ export interface ChatRequest {
   thinking?: ThinkingLevel; // none: the server's default
   toolChoice?: string; // a tool's wire name, or 'required' (any tool): the model must call it; 'none': it may call none
   json?: boolean; // the answer must be a JSON object (response_format), where the server supports it
+  // The conversation it is made for, in place of "{{conversationId}}" in the provider's extra headers
+  // and body (providers/headers); none: what names it is left out.
+  conversationId?: string;
 }
 
 export type ChatEvent =
@@ -305,6 +308,9 @@ export interface ToolContext {
   signal: AbortSignal;
   settings: RunSettings; // as the run started with them (background/settings settingsNow), read once for it
   conversationId?: string; // the panel's conversation (history tools leave it out)
+  // What "{{conversationId}}" is in what the call sends (an MCP server's headers): the conversation's id,
+  // else the run's own (a widget action's); none: a header naming it is left out.
+  idForRequests?: string;
   skills?: string[]; // the skills an agent (Settings → Agents) was given; none: the enabled ones
   templates?: string[]; // the site templates an agent was given, for the templates tools; none: every one
   agentId?: string; // the agent running (Settings → Agents); none: Browser

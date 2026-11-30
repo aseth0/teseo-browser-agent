@@ -36,6 +36,7 @@ export interface DictationStart {
   temperature?: number;
   silenceLevel: number;
   silenceStopMs?: number;
+  conversationId?: string; // the conversation it is typed in ("{{conversationId}}" in the provider's headers)
 }
 
 export type DictationToOffscreen = DictationStart | { type: 'stop' };

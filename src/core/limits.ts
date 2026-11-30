@@ -43,6 +43,7 @@ export type LimitId =
   | 'speakText'
   | 'scriptTime'
   | 'scriptSteps'
+  | 'scriptRequests'
   | 'scriptStepsTime'
   | 'screenshotSize'
   | 'pageTextMax'
@@ -58,7 +59,7 @@ interface LimitDef {
   value: number; // the default
   // 'tokens': as estimated (context/budget), not corrected for the model (context/token-ratio), so a
   // limit cuts the same text whatever the model and does not move as a ratio is learned.
-  unit: 'tokens' | 'characters' | 'elements' | 'levels' | 'records' | 'mentions' | 'tools' | 'images' | 'pixels' | 'seconds' | 'watches' | 'minutes' | 'steps' | 'items' | 'agents' | 'notices' | 'tool calls';
+  unit: 'tokens' | 'characters' | 'elements' | 'levels' | 'records' | 'mentions' | 'tools' | 'images' | 'pixels' | 'seconds' | 'watches' | 'minutes' | 'steps' | 'items' | 'agents' | 'notices' | 'tool calls' | 'requests';
   over: string; // what happens past it
   range?: [min: number, max: number]; // can be changed in Settings → Limits, within these
 }
@@ -126,7 +127,8 @@ export const LIMIT_DEFS: Record<LimitId, LimitDef> = {
   modelIdle: { label: "Silence in the middle of a model's answer", value: 60, unit: 'seconds', over: 'the request is given up with an error', range: [15, 600] },
   // Each piece of a text read aloud is a request to the voice's server: a whole page selected would be hundreds.
   speakText: { label: 'Text read aloud at a time (Speak)', value: 20000, unit: 'characters', over: 'the rest is not read, and the pill says so', range: [500, 200000] },
-  scriptTime: { label: 'Time of a script tool', value: 30, unit: 'seconds', over: 'the script stops with an error', range: [5, 300] },
+  scriptTime: { label: 'Time of a script tool', value: 30, unit: 'seconds', over: 'the script stops with an error', range: [5, 1800] },
+  scriptRequests: { label: 'Requests of a script tool', value: 50, unit: 'requests', over: 'the script stops with an error', range: [10, 1000] },
   scriptSteps: { label: 'Steps of a script tool (tool())', value: 30, unit: 'steps', over: 'the script stops with an error', range: [1, 100] },
   scriptStepsTime: { label: 'Time of a script tool that calls tools', value: 300, unit: 'seconds', over: 'the script stops with an error', range: [30, 1800] },
   screenshotSize: { label: 'Screenshot (browser__screenshot), longest side', value: 1568, unit: 'pixels', over: 'made smaller before it goes', range: [512, 4096] },

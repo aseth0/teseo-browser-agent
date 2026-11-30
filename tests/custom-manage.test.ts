@@ -138,7 +138,7 @@ describe('custom_tools.try', () => {
   it('runs a script with its input', async () => {
     const script = { name: 'shop.items', description: 'Lists items.', base: 'script', inputs: [{ name: 'q', type: 'string', description: 'Words', required: true }], script: { host: 'https://shop.example.com', code: 'return input;' } };
     expect(textOf(await trying.run({ ...script, sample: { q: 'lamp' } }, ctx))).toContain('"q": "lamp"');
-    expect(runner).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://shop.example.com' }), 'return input;', { q: 'lamp' }, ctx.signal);
+    expect(runner).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://shop.example.com' }), 'return input;', { q: 'lamp' }, ctx.signal, undefined, 30_000);
   });
   it('says why it cannot be tried: what keeps it from being saved, a required value left out', async () => {
     const http = { name: 'api.find', description: 'Finds.', base: 'http', inputs: [{ name: 'q', type: 'string', description: 'Words', required: true }], http: { method: 'GET', url: 'https://api.example.com/find?q={q}&p={page}' } };

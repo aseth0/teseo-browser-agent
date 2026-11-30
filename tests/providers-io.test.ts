@@ -13,6 +13,17 @@ describe('providers as JSON', () => {
     expect(providers).toEqual([{ id: 'p1', name: 'Example Cloud', baseURL: 'https://api.example.com/v1', defaultModel: 'small', extraHeaders: { 'X-Org': '', 'api-key': '{{apiKey}}' } }]);
   });
 
+  it('keeps {{conversationId}} as written in the extra headers and body, through export and import', () => {
+    const withId: ProviderConfig = { ...mine, extraHeaders: { 'x-session': '{{conversationId}}', 'X-Org': 'org-1' }, extraBody: { metadata: { session_id: '{{conversationId}}' } } };
+    const json = exportProviders([withId]);
+    const [p] = JSON.parse(json).providers;
+    expect(p.extraHeaders).toEqual({ 'x-session': '{{conversationId}}', 'X-Org': '' });
+    expect(p.extraBody).toEqual({ metadata: { session_id: '{{conversationId}}' } });
+    const row = importProviders(json, []).find((r) => r.item);
+    expect(row?.item?.extraHeaders?.['x-session']).toBe('{{conversationId}}');
+    expect(row?.item?.extraBody).toEqual({ metadata: { session_id: '{{conversationId}}' } });
+  });
+
   it('imports by name: one here keeps its id, key and header values; a new one comes without a key', () => {
     const json = JSON.stringify({ providers: [
       { id: 'other', name: 'example cloud', baseURL: 'https://api.example.com/v2', defaultModel: 'big', apiKey: 'sk-file', extraHeaders: { 'X-Org': '' } },

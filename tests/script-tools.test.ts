@@ -19,6 +19,8 @@ const { runtimeCustomTools } = await import('../src/tools/custom/runtime');
 const { customProblems } = await import('../src/tools/custom/validate');
 const { manageCustomTools } = await import('../src/tools/custom/manage');
 const { customToolStore } = await import('../src/tools/custom/store');
+const { exportCustomTools, importCustomTools } = await import('../src/tools/custom/io');
+const { setLimitOverrides } = await import('../src/core/limits');
 
 const access = { url: 'https://chat.example.com', session: true, headers: [{ name: 'X-CSRF-Token', value: '{{cookie:MMCSRF}}' }] };
 const ctx = { settings: TOOL_SETTINGS, tabId: 1, signal: new AbortController().signal };
@@ -74,10 +76,10 @@ describe('a script tool', () => {
     expect(scriptTool({ ...find, http: { ...find.http, readOnly: true } }, {}, runner).effect).toBe('read');
     expect(await tool.describe!({ term: 'inc' }, ctx)).toMatchObject({ summary: 'Run the script of mm.find on chat.example.com', url: 'https://chat.example.com' });
     const result = await tool.run({ term: 'inc' }, ctx);
-    expect(runner).toHaveBeenCalledWith(find.http, find.script, { term: 'inc' }, ctx.signal);
+    expect(runner).toHaveBeenCalledWith(find.http, find.script, { term: 'inc' }, ctx.signal, undefined, 30_000); // Settings → Limits' scriptTime
     // Every parameter is there, null when not given (each a variable of its own in the script too).
     await scriptTool({ ...find, inputs: [...find.inputs, { name: 'team', type: 'string', description: 'A team' }] }, {}, runner).run({ term: 'inc' }, ctx);
-    expect(runner).toHaveBeenLastCalledWith(find.http, find.script, { term: 'inc', team: null }, ctx.signal);
+    expect(runner).toHaveBeenLastCalledWith(find.http, find.script, { term: 'inc', team: null }, ctx.signal, undefined, 30_000);
     // Wrapped as untrusted, with the tool's name and its request count; inside, what the script returned.
     const [, inner] = stripMarks((result as { text: string }).text).match(/^<untrusted_script_result tool="mm\.find" requests="3">\n([\s\S]*)\n<\/untrusted_script_result>$/) ?? [];
     expect(JSON.parse(inner!)).toEqual({ channels: ['incident-42'] });
@@ -114,6 +116,56 @@ describe('a script tool', () => {
     const save = manageCustomTools(async () => [])[0]!;
     await save.run({ name: 'mm.find', description: 'Finds channels, better.', base: 'script', inputs: find.inputs, script: { host: 'https://chat.example.com', code: find.script } }, ctx);
     expect((await customToolStore.load())[0]).toMatchObject({ description: 'Finds channels, better.', group: 'Chat', labels: ['work'] });
+  });
+});
+
+describe("a script tool's own time limit", () => {
+  afterEach(() => setLimitOverrides(undefined));
+  const runner = () => vi.fn(async () => ({ value: 1, requests: 0 }));
+  const timeOf = (r: ReturnType<typeof runner>) => (r.mock.calls.at(-1) as unknown[])[5];
+  const stepsOf = (r: ReturnType<typeof runner>) => ((r.mock.calls.at(-1) as unknown[])[4] as { timeMs: number } | undefined)?.timeMs;
+
+  it("replaces Settings → Limits' for that tool only; none, or emptied, takes Settings' again", async () => {
+    setLimitOverrides({ scriptTime: 60, scriptStepsTime: 600 });
+    const r = runner();
+    await scriptTool(find, {}, r).run({ term: 'x' }, ctx);
+    expect(timeOf(r)).toBe(60_000);
+    await scriptTool({ ...find, timeLimit: 240 }, {}, r).run({ term: 'x' }, ctx);
+    expect(timeOf(r)).toBe(240_000);
+    await scriptTool({ ...find, timeLimit: undefined }, {}, r).run({ term: 'x' }, ctx);
+    expect(timeOf(r)).toBe(60_000);
+  });
+  it("is the steps' time for a script that calls tools", async () => {
+    const r = runner();
+    const calling = { ...find, http: { ...find.http, url: '' }, uses: ['browser.find'] };
+    await scriptTool(calling, {}, r).run({ term: 'x' }, { ...ctx, callTool: vi.fn() });
+    expect(stepsOf(r)).toBe(300_000);
+    await scriptTool({ ...calling, timeLimit: 900 }, {}, r).run({ term: 'x' }, { ...ctx, callTool: vi.fn() });
+    expect(stepsOf(r)).toBe(900_000);
+  });
+  it('is whole seconds within the range of the limit it replaces', () => {
+    expect(customProblems({ ...find, timeLimit: 1800 }, [], [])).toEqual([]);
+    for (const bad of [4, 1801, 12.5, '60' as unknown as number]) {
+      expect(customProblems({ ...find, timeLimit: bad }, [], [])).toEqual([`A script may take from 5 to 1800 seconds (whole seconds), not ${JSON.stringify(bad)}; leave the time empty for the one in Settings → Limits.`]);
+    }
+    const calling = { ...find, http: { ...find.http, url: '' }, uses: ['browser.find'] };
+    expect(customProblems({ ...calling, timeLimit: 1800 }, [], [])).toEqual([]);
+    expect(customProblems({ ...calling, timeLimit: 10 }, [], [])).toEqual(['A script that calls tools may take from 30 to 1800 seconds (whole seconds), not 10; leave the time empty for the one in Settings → Limits.']);
+  });
+  it('a stored value out of range (an edited file) runs clamped to the range', async () => {
+    const r = runner();
+    await scriptTool({ ...find, timeLimit: 5000 }, {}, r).run({ term: 'x' }, ctx);
+    expect(timeOf(r)).toBe(1_800_000);
+  });
+  it('goes out and comes back with export and import, and stays when the model saves the tool again', async () => {
+    const json = exportCustomTools([{ ...find, timeLimit: 120 }]);
+    expect(JSON.parse(json).customTools[0].timeLimit).toBe(120);
+    expect(importCustomTools(json, [], []).tools[0]).toMatchObject({ name: 'mm.find', timeLimit: 120 });
+    expect(importCustomTools(json.replace('"timeLimit": 120', '"timeLimit": 2'), [], []).skipped.join()).toContain('from 5 to 1800 seconds');
+    await customToolStore.save({ ...find, timeLimit: 120 });
+    const save = manageCustomTools(async () => [])[0]!;
+    await save.run({ name: 'mm.find', description: 'Finds channels, again.', base: 'script', inputs: find.inputs, script: { host: 'https://chat.example.com', code: find.script } }, ctx);
+    expect((await customToolStore.load()).find((c) => c.name === 'mm.find')).toMatchObject({ description: 'Finds channels, again.', timeLimit: 120 });
   });
 });
 

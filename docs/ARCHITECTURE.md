@@ -314,7 +314,16 @@ extended with an optional `matches` list (Chrome match patterns, `src/skills/typ
   `src/providers/openai-compat.ts`, built by `createProvider` in `src/providers/registry.ts`.
 - Per-provider settings: Base URL, API key, default model, **extra headers** (JSON, supports the
   `{{apiKey}}` placeholder for non-`Authorization` auth) and **extra request body** (JSON merged into
-  every request, e.g. `{"reasoning_effort": "high"}`).
+  every request, e.g. `{"reasoning_effort": "high"}`). Both take `{{conversationId}}` (in the body, in
+  texts at any depth): `ChatRequest.conversationId`, filled by `src/providers/headers.ts`. It is the
+  panel's conversation id (random, the history's key), carried by the run message to the run's
+  `RunScope.conversationId` and `LoopModel.conversationId`, so sub-agents send it too; compaction's
+  `SummarizeRequest` carries it; a widget action's run gets its own. The same id fills the provider's
+  extra headers on the turn's embeddings (`QueryTurn`), on dictation (`TranscribeOptions`) and on MCP tool
+  calls (`ToolContext.idForRequests`): an MCP connection is shared by every conversation, so it connects
+  without the headers that name the id, and each call carries it in `params._meta`, which the connection's
+  fetch (`mcp/connect` `callFetch`) takes out while it fills those headers. A request without one (model
+  list, connection test, indexing, reading aloud, tab audio) leaves out the header or field that names it.
 - **Model lists:** `src/providers/model-list.ts` asks a server's `/models` once per page and endpoint.
   `src/providers/registered-models.ts` decides what the pickers offer: a provider's registered models
   (`ProviderConfig.models`, none: all it lists) and the last ones picked (`Settings.recentModels`,

@@ -21,6 +21,9 @@ export function hostOf(url: string | undefined): string {
 // A header value with the key in place of "{{apiKey}}" (a provider's headers, an MCP server's).
 export const API_KEY_PLACEHOLDER = '{{apiKey}}';
 export const fillApiKey = (value: string, apiKey: string | undefined) => value.replaceAll(API_KEY_PLACEHOLDER, apiKey ?? '');
+// In a provider's extra headers and extra body: the id of the conversation a model request belongs to
+// (random, one per conversation; providers/placeholders). A request of no conversation leaves out what holds it.
+export const CONVERSATION_ID_PLACEHOLDER = '{{conversationId}}';
 
 // Whitespace runs as one space, trimmed (none for no text).
 export const collapseSpaces = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();

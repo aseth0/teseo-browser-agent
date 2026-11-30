@@ -30,6 +30,7 @@ export interface SummarizeRequest {
   transcript: string;
   maxWords: number;
   masked?: boolean; // the conversation went through the word blacklist (word-blacklist/gate): the summary does too
+  conversationId?: string; // the conversation summarized: "{{conversationId}}" in its request (ChatRequest)
   instructions?: string; // for this summary (chat.compact): after the request's own rules
 }
 export type ListToolsReply = { tools: ToolInfo[] } | { error: string };

@@ -130,6 +130,7 @@ export async function draftCustomTool(args: SaveArgs, catalog: Tool[]): Promise<
     ...(baseName === SCRIPT_BASE && { script: String(args.script?.code ?? '') }),
     ...(baseName === SCRIPT_BASE && Array.isArray(args.script?.uses) && args.script.uses.length && { uses: args.script.uses.map((u) => dotted(String(u).trim())).filter(Boolean) }),
     ...(existing?.labels && { labels: existing.labels }), // the user's: the model sees none
+    ...(baseName === SCRIPT_BASE && existing?.timeLimit !== undefined && { timeLimit: existing.timeLimit }), // the user's, set in the editor
     ...(group && { group }),
     ...draftMeta(existing),
   };
