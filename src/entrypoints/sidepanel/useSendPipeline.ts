@@ -263,7 +263,8 @@ export function useSendPipeline({ agent, page, queued, runGate, provider, model,
   };
   // The message box is memoized (it re-renders as you type): its handler keeps one identity.
   const sendNow = useStableCallback(() => void send());
-  const continueRun = () => void (provider && claimed(() => resume(runOptions(provider))));
+  // `maxSteps`: Continue ▾'s pick, this run's step limit (core/limits continueStepOptions); none: the default.
+  const continueRun = (maxSteps?: number) => void (provider && claimed(() => resume({ ...runOptions(provider), ...(maxSteps !== undefined && { maxSteps }) })));
 
   const sendInsteadNow = useStableCallback(sendInstead);
   const waiting = { items: queue, edit: editQueued, remove: dequeue };

@@ -89,9 +89,10 @@ export const fillBody = (template: string, values: Record<string, unknown>) =>
 
 // A path into a JSON value: keys and indexes joined by dots; "[]" after one goes through each element
 // of that list ("items[].title"), alone the list itself ("[].name"); "{a,b}" keeps only those keys of
-// an object ("[].{id,name}"), leaving out the ones it does not have.
+// an object ("[].{id,name}"), leaving out the ones it does not have. An index may also be written "[n]"
+// ("items[0].title"), as a step's {name.path} takes it.
 export function extractPath(value: unknown, path: string): unknown {
-  const parts = path.split('.').filter(Boolean);
+  const parts = path.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
   const walk = (v: unknown, i: number): unknown => {
     if (i === parts.length || v === undefined) return v;
     const part = parts[i]!;

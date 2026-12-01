@@ -25,6 +25,7 @@ import { createSystemVoice } from '../speech/system-voice';
 import { profilesOf } from '../speech/settings';
 import { actionStore } from '../widget/store';
 import { actionOwner } from '../widget/actions';
+import { actionRunId } from '../widget/run-ids';
 
 const PILL_TYPES = { stop: SPEAK_PILL_STOP, update: SPEAK_PILL };
 const NOTHING_SELECTED = 'Select some text on the page first, then press the shortcut again.';
@@ -96,7 +97,9 @@ export function hostSpeech(agentProfileId: SpeechDeps['agentProfileId'] = agentV
   const fromWidget = async (msg: { text: string; action?: string; box?: number; queued?: boolean; growing?: boolean }, tabId: number) => {
     if (typeof msg.action !== 'string') return session.start({ text: msg.text, tabId, key: 'selection' });
     const box = Number.isInteger(msg.box) ? msg.box : 0;
-    return session.start({ text: msg.text, tabId, key: `action:${msg.action}:${box}`, ...(await actionVoice(msg.action)), ...(msg.queued === true && { queued: true }), ...(msg.growing === true && { growing: true }) });
+    // Its run's id, as the background kept it (the page's word is not taken for it).
+    const runId = actionRunId(tabId, msg.action);
+    return session.start({ text: msg.text, tabId, key: `action:${msg.action}:${box}`, ...(runId && { conversationId: runId }), ...(await actionVoice(msg.action)), ...(msg.queued === true && { queued: true }), ...(msg.growing === true && { growing: true }) });
   };
 
   // A tab that loaded a page while it is read for gets its pill again.
@@ -112,7 +115,8 @@ export function hostSpeech(agentProfileId: SpeechDeps['agentProfileId'] = agentV
     // action's card, with the voice of the agent the action belongs to (the page names only the action).
     if (!fromExtension) return fromPage ? fromWidget(msg, sender.tab!.id!).catch((e: unknown) => ({ error: errorText(e) })) : undefined;
     const { text, agentId, profileId, profile, tabId, key } = msg;
-    return session.start({ text, agentId, profileId, profile, tabId, key, ...(msg.queued === true && { queued: true }), ...(msg.growing === true && { growing: true }) }).catch((e: unknown) => ({ error: errorText(e) }));
+    const conversationId = typeof msg.conversationId === 'string' && msg.conversationId ? msg.conversationId : undefined;
+    return session.start({ text, agentId, profileId, profile, tabId, key, ...(conversationId && { conversationId }), ...(msg.queued === true && { queued: true }), ...(msg.growing === true && { growing: true }) }).catch((e: unknown) => ({ error: errorText(e) }));
   });
   onRuntime(SPEAK_STOP, (_msg, sender) => {
     const { fromExtension, fromPage } = senderOf(sender);

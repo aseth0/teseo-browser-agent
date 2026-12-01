@@ -8,7 +8,8 @@ import type { Tool } from '../core/types';
 import { fields, optString } from '../tools/define';
 import { SAY_TOOL, type SpeakStarted } from './protocol';
 
-export type Say = (text: string, agentId: string | undefined, tabId: number | undefined) => Promise<SpeakStarted>;
+// `conversationId`: the run's (ToolContext.idForRequests), for the voice provider's headers.
+export type Say = (text: string, agentId: string | undefined, tabId: number | undefined, conversationId?: string) => Promise<SpeakStarted>;
 
 export function speechTools(say: Say): Tool[] {
   return [
@@ -23,7 +24,7 @@ export function speechTools(say: Say): Tool[] {
       siteless: true,
       async run(raw, ctx) {
         const said = optString(fields(raw).text)?.trim() ?? '';
-        const r = await say(said, ctx.agentId, ctx.tabId);
+        const r = await say(said, ctx.agentId, ctx.tabId, ctx.idForRequests);
         return 'error' in r ? { type: 'text', text: text('error.speech_not_read', { error: r.error }), isError: true } : { type: 'text', text: text('result.speech_reading') };
       },
     },

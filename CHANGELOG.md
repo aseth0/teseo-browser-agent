@@ -3,6 +3,26 @@
 What changed in each version of Teseo. Versions before 0.61.0 are not listed here; see
 the git tags and their commits.
 
+## 0.81.2
+
+### Added
+- **Continue ▾** at the step limit: when a turn stops after 15 rounds of tool calls, the arrow next to **Continue**
+  lists 15, 20, 25 and 30; the number picked is how many rounds the continued run may make, for that run only. The
+  next message has the default again. Keyboard: Enter or Space opens the list, ↑ ↓ move, Escape closes it.
+- An answer read aloud sends the conversation's id too: its 🔊, answers read on their own and `speech.say` in a turn
+  fill `{{conversationId}}` in the provider's **Extra headers**, as the chat's requests do. A page's selection read
+  aloud and a tab's audio belong to no conversation and leave it out.
+
+## 0.81.1
+
+### Fixed
+- A path into an answer takes an index written `[n]` too (`items[0].title`, as well as `items.0.title`): a step's
+  or an HTTP tool's **extract** written that way found nothing and left the boxes empty, with no error.
+- An agent held to its sites reads a saved page widget action or custom tool from any page (`actions.read`,
+  `custom_tools.read`): they read a saved definition, no page, yet were refused on a page that is not one of its sites.
+- Importing page widget actions keeps their steps, their badge and whether their card goes on in the chat: an action
+  with steps was left out of the import, its box impossible to tick, also one exported by Teseo itself.
+
 ## 0.81.0
 
 ### Added

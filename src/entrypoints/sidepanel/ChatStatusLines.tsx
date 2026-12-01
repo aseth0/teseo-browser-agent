@@ -5,6 +5,8 @@ import { useMemo } from 'react';
 import type { Message } from '../../core/types';
 import { subRunStatus, toolResultsById } from '../../ui/ChatMessages';
 import { Icon } from '../../ui/chat-icons';
+import { MenuButton } from '../../ui/MenuButton';
+import { continueStepOptions, DEFAULT_MAX_STEPS } from '../../core/limits';
 import { UntilStreaming } from './LiveStream';
 import { PhaseNow, TurnPhases } from '../../ui/chat/TurnPhases';
 import type { Agent } from './useAgent';
@@ -19,7 +21,7 @@ interface Props {
   results: ReturnType<typeof toolResultsById>; // the conversation's tool results, by call
   compacting: string | undefined; // what compaction is doing now
   sendError: string;
-  onContinue: () => void;
+  onContinue: (maxSteps?: number) => void; // none: with the default step limit
   allPhases: boolean; // Layers: every phase of the turn and its time, in place of the one going on
 }
 
@@ -43,11 +45,18 @@ export function ChatStatusLines({ agent, results, compacting, sendError, onConti
       {stepLimit !== null && !busy && (
         <div className="msg notice step-limit">
           Stopped after {stepLimit} rounds of tool calls without an answer.
-          <button onClick={onContinue}>Continue</button>
+          <ContinueButton stoppedAt={stepLimit} onContinue={onContinue} />
         </div>
       )}
       {sendError && <div className="msg error">{sendError}</div>}
       {error && <div className="msg error">{error}{imagesRefused(history, error) && <div className="small">{IMAGES_REFUSED}</div>}</div>}
     </>
   );
+}
+
+// Continue at the step limit: as many steps again; its ▾, a run of up to as many as picked, for that run
+// only. The choices count from the default, the one this run stopped at in force.
+function ContinueButton({ stoppedAt, onContinue }: { stoppedAt: number; onContinue: (maxSteps?: number) => void }) {
+  const items = continueStepOptions().map((n) => ({ label: String(n), current: n === stoppedAt, onSelect: () => onContinue(n === DEFAULT_MAX_STEPS ? undefined : n) }));
+  return <MenuButton label="Rounds to continue for (this time only)" main={{ label: 'Continue', onClick: () => onContinue() }} items={items} />;
 }

@@ -33,6 +33,7 @@ export interface SpeakRequest {
   queued?: boolean; // read on its own: waits for the reading in progress instead of replacing it
   growing?: boolean; // its text is still written: read as it grows (grow), until it is `done`
   done?: boolean;
+  conversationId?: string; // the conversation the text belongs to (or an action's run): in its requests' headers
 }
 
 export interface SpeechDeps {
@@ -181,7 +182,7 @@ export function createSpeechSession(deps: SpeechDeps) {
     await deps.system?.stop(); // the system voice's reading, if one goes on
     return begin(r, plan.pieces.length, plan.cut, async (run) => {
       await deps.open();
-      return deps.play(run, plan.pieces, target, plan.done);
+      return deps.play(run, plan.pieces, r.conversationId ? { ...target, conversationId: r.conversationId } : target, plan.done);
     }, false, growsWith(r, plan, o, false));
   };
 

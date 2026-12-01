@@ -300,6 +300,7 @@ export function actionTools(catalog: Catalog): Tool[] {
       inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
       source: 'custom',
       effect: 'read',
+      siteless: true, // it reads a saved definition, no page: an agent held to its sites reads it anywhere
       run: async (args) => {
         const { action, agents } = await namedAction(args);
         return { type: 'text', text: text('result.action_read', { action_name: action.name, definition: JSON.stringify(savedActionArgs(action, agents), null, 2) }) };

@@ -41,7 +41,7 @@ export const SPEAK_COMMAND = 'speak-toggle';
 export type SpeakKey = string;
 
 export type SpeechMessage =
-  | { type: typeof SPEAK_TEXT; text: string; agentId?: string; profileId?: string; profile?: VoiceProfile; tabId?: number; key?: SpeakKey; action?: string; box?: number; queued?: boolean; growing?: boolean }
+  | { type: typeof SPEAK_TEXT; text: string; agentId?: string; profileId?: string; profile?: VoiceProfile; tabId?: number; key?: SpeakKey; action?: string; box?: number; queued?: boolean; growing?: boolean; conversationId?: string }
   | { type: typeof SPEAK_STOP }
   | { type: typeof SPEAK_GROW; key: SpeakKey; text: string; done?: boolean }
   | { type: typeof SPEAK_UNQUEUE; prefix: string }

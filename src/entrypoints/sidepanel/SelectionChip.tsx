@@ -13,6 +13,7 @@ import { SELECTION_CHANGED } from '../../page/protocol';
 import type { PageTarget } from './usePageTarget';
 import type { SpeakButtons } from '../../ui/chat/contexts';
 import { SpeakButton } from '../../ui/chat/SpeakButton';
+import { SELECTION_KEY } from './useSpeakButtons';
 
 // The selected text on the page while `on` (the page, readable, goes with the next message); none
 // otherwise. `refresh`: changes when the page may have changed (e.g. after each turn).
@@ -63,7 +64,7 @@ export function SelectionChip({ selection, off, onToggle, speak, agentId }: { se
   return (
     <span className="selection-chip-group">
       {chip}
-      <SpeakButton speak={speak} speakKey="selection" text={stripMarks(selection.text)} agentId={agentId} label="Read the selected text aloud" className="icon-button selection-speak" size={12} />
+      <SpeakButton speak={speak} speakKey={SELECTION_KEY} text={stripMarks(selection.text)} agentId={agentId} label="Read the selected text aloud" className="icon-button selection-speak" size={12} />
     </span>
   );
 }

@@ -41,6 +41,7 @@ export interface SpeechTarget {
   model: string;
   voice: string;
   speed: number;
+  conversationId?: string; // the conversation the text read belongs to ("{{conversationId}}" in the headers); none: left out
 }
 // Why a profile cannot speak, or what it speaks with.
 export function speechTarget(s: Pick<Settings, 'providers'>, p: VoiceProfile): SpeechTarget | { error: string } {

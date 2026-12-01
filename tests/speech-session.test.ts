@@ -56,6 +56,12 @@ describe('a reading', () => {
     expect(statuses).toEqual([{ run: 'run1', state: 'preparing', piece: 1, total: 2, startedAt: 1000, tabId: 4, key: 'selection' }]);
   });
 
+  it("gives the offscreen document the conversation the text belongs to, for the voice provider's headers", async () => {
+    const { sess, play } = session(settings({ profiles: PROFILES, defaultProfileId: 'a' }));
+    await sess.start({ text: 'An answer.', key: 'answer:1', conversationId: 'conv-1' });
+    expect(play.mock.calls[0]![2]).toEqual({ provider, model: 'tts-1', voice: 'nova_a', speed: 1.1, conversationId: 'conv-1' });
+  });
+
   it('reads only the start of a text longer than Settings → Limits allows at a time, and its status says so', async () => {
     const { setLimitOverrides } = await import('../src/core/limits');
     setLimitOverrides({ speakText: 500 });

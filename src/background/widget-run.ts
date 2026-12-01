@@ -30,6 +30,7 @@ import { settingsNow } from './settings';
 import { urlOfTab } from './tabs';
 import type { ToolsFor } from './tool-catalog';
 import { hiddenOn, keepChat, pageActions, pageUrl } from './widget-host';
+import { rememberActionRun } from '../widget/run-ids';
 
 const WIDGET_RUN_MS = 5 * 60_000; // waiting for the card's answer too
 
@@ -166,6 +167,7 @@ export function listenWidgetRuns(toolsFor: ToolsFor) {
     // "{{conversationId}}": an action's run is no conversation's, so one of its own, for its model steps
     // and the MCP tools it calls alike.
     const runId = crypto.randomUUID();
+    if (tabId !== undefined) rememberActionRun(tabId, action.id, runId); // what its card reads aloud goes with it too
     const asked = await actionModel(action, owner, settings, pageUrl(sender), send, onExchange, runId);
     if ('error' in asked) return asked;
     const read = await triedReads(action, fromExtension ? tabId : undefined);

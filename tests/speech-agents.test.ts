@@ -46,7 +46,7 @@ describe('speech.say', () => {
     expect(tool).toMatchObject({ name: 'speech.say', effect: 'read', siteless: true, source: 'speech' });
     const ctx = { signal: new AbortController().signal, settings: base(), agentId: 'reader', tabId: 4 };
     expect(await tool!.run({ text: ' Hello. ' }, ctx)).toEqual({ type: 'text', text: 'It is being read aloud to the user.' });
-    expect(say).toHaveBeenCalledWith('Hello.', 'reader', 4);
+    expect(say).toHaveBeenCalledWith('Hello.', 'reader', 4, undefined);
     const refused = speechTools(async () => ({ error: 'The voice server answered 500' }))[0]!;
     expect(await refused.run({ text: 'Hi' }, ctx)).toEqual({ type: 'text', text: 'It was not read aloud: The voice server answered 500', isError: true });
   });

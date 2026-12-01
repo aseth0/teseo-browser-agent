@@ -13,6 +13,7 @@ import { stepAttachItems } from '../context/step-attach';
 import { turnContext } from '../context/turn';
 import { hasMessageTime, messageTimeItem } from '../context/date-time';
 import { runAgentLoop } from '../core/agent-loop';
+import { stepsAllowed } from '../core/limits';
 import { toWireName } from '../core/tool-registry';
 import { keep } from '../core/kept-results';
 import { phaseRecorder } from '../core/phases';
@@ -201,6 +202,8 @@ export async function runAgent(msg: RunMessage, { toolsFor, signal, send, questi
         if (call.refused === 'unknown tool') unreachedCall(call.tool);
       }, onSub: (callId, label, event) => send({ type: 'sub', callId, agent: label, event }), onResult: (result) => send({ type: 'tool-result', result }) },
       startedAt,
+      // Continue ▾: as many steps as you picked, for this run only.
+      maxSteps: stepsAllowed(msg.maxSteps),
     },
     signal,
   );

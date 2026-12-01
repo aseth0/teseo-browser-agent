@@ -154,6 +154,7 @@ export function manageCustomTools(catalog: Catalog, runner?: ScriptRunner): Tool
       inputSchema: { type: 'object', properties: { name: { type: 'string', description: 'Its name with dots, e.g. "reddit.search"' } }, required: ['name'] },
       source: 'custom',
       effect: 'read',
+      siteless: true, // it reads a saved definition, no page: an agent held to its sites reads it anywhere
       run: async (args) => {
         const custom = await namedCustomTool(args, false);
         const definition = { ...savedArgs(custom), enabled: custom.enabled, ...(custom.source && { fromSource: true }) };

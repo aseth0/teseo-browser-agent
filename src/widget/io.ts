@@ -5,6 +5,7 @@
 import type { ThinkingLevel } from '../core/types';
 import type { AgentProfile } from '../agents/profiles';
 import { importNamed, listFrom, sameName, stringList, type ImportRow } from '../storage/import';
+import type { ActionStep } from './steps';
 import { ACTION_INPUTS, actionProblems, actionSpeakOf, newAction, type ActionOutput, type WidgetAction } from './actions';
 
 type Shared = Omit<WidgetAction, 'id' | 'enabled' | 'builtin' | 'agent'> & { agent?: string };
@@ -68,6 +69,10 @@ export function importActions(json: string, existing: WidgetAction[], agents: Ag
         ...(item.createdBy === 'model' && { createdBy: 'model' as const }),
         ...(actionSpeakOf(item.speak) && { speak: actionSpeakOf(item.speak) }),
         ...(item.besideSelection === true && { besideSelection: true as const }),
+        // Its steps as written (actionProblems checks them), the bubble's path, and whether its card goes on in the chat.
+        ...(Array.isArray(item.steps) && item.steps.length > 0 && { steps: item.steps as ActionStep[] }),
+        ...(str(item.badge).trim() && { badge: str(item.badge).trim() }),
+        ...(item.chatButtons === true && { chatButtons: true }),
       };
       // An agent named but not here: left out, with whatever else is wrong with it.
       if (agentName && !agent) return { skip: `${name || '(no name)'}: ${[`no agent named "${agentName}" here.`, ...actionProblems({ ...action, id: old?.id ?? '' }, existing)].join(' ')}` };

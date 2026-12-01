@@ -152,7 +152,7 @@ export function Chat({ agent, page, queued, onOpenMemory, topbar, autoInjectTo, 
   const sendBoxNow = useStableCallback(() => whenDictated(sendNow));
   const sendBoxInstead = useStableCallback(() => whenDictated(() => sendInsteadNow()));
   const pickDiagram = useCallback((turnDiagram: TurnDiagramKind) => onChange((s) => ({ ...s, chatView: { ...s.chatView, turnDiagram } })), [onChange]);
-  const speak = useSpeakButtons(settings, agents, page.tabId);
+  const speak = useSpeakButtons(settings, agents, page.tabId, agent.conversationId);
   useAutoRead(live, history, busy, agent.conversationId, settings, speak);
   const actions = useMemo(() => ({ busy, regenerate: regenerateLatest, openMemory: onOpenMemory, pickDiagram, speak }), [busy, regenerateLatest, onOpenMemory, pickDiagram, speak]);
 
