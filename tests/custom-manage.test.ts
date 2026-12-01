@@ -38,6 +38,7 @@ describe('a custom tool as the model reads it', () => {
       name: 'tracker.issues', description: 'Lists the open issues.', base: 'http', inputs: issues.inputs,
       http: { method: 'GET', url: issues.http!.url, extract: 'items', session: true, headers: [{ name: 'X-Api-Key', value: '(set, not shown)' }] },
     });
+    expect(named('custom_tools.read').siteless).toBe(true); // an agent held to its sites reads it from any page
     const read = textOf(await named('custom_tools.read').run({ name: 'tracker.issues' }, ctx));
     expect(read).toContain('# Custom tool: tracker.issues');
     expect(read).toContain('"enabled": false');

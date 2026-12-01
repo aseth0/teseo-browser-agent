@@ -42,6 +42,7 @@ vi.mock('../src/background/settings', () => ({
 }));
 
 const { hostSpeech } = await import('../src/background/speech-host');
+const { rememberActionRun } = await import('../src/widget/run-ids');
 const { SPEAK_COMMAND, SPEAK_ENDED, SPEAK_PILL_STOP, SPEAK_PROGRESS, SPEAK_STATUS, SPEAK_STOP, SPEAK_TEXT, SPEAK_UNQUEUE } = await import('../src/speech/protocol');
 
 hostSpeech();
@@ -98,6 +99,19 @@ describe('the shortcut', () => {
 });
 
 describe('the reading', () => {
+  it("goes with the conversation the panel names, an action's box with its run's id as the background kept it, a selection with none", async () => {
+    const panel = { url: 'chrome-extension://ext/sidepanel.html' };
+    await ask({ type: SPEAK_TEXT, text: 'An answer.', key: 'answer:1', conversationId: 'conv-1' }, panel);
+    expect(played().at(-1)!.target).toMatchObject({ conversationId: 'conv-1' });
+    rememberActionRun(5, 'own', 'run-7');
+    await ask({ type: SPEAK_TEXT, text: 'Prices rose.', action: 'own', box: 0, conversationId: 'forged' }, page(5));
+    expect(played().at(-1)!.target).toMatchObject({ conversationId: 'run-7' });
+    await ask({ type: SPEAK_TEXT, text: 'Prices rose.', action: 'own', box: 0 }, page(6)); // that run was on another tab
+    expect(played().at(-1)!.target).not.toHaveProperty('conversationId');
+    await ask({ type: SPEAK_TEXT, text: 'The selection.', conversationId: 'forged' }, page(5));
+    expect(played().at(-1)!.target).not.toHaveProperty('conversationId');
+  });
+
   it('from the page widget: its own tab, whatever it names', async () => {
     const reply = await ask({ type: SPEAK_TEXT, text: 'From the page.', tabId: 99, profile: { id: 'x', name: 'X', providerId: 'p', model: 'm', voice: 'evil' } }, page(5));
     expect(reply).toHaveBeenCalledWith({ started: true });

@@ -6,6 +6,18 @@
 // Model requests in one run, unless the caller sets maxSteps (core/agent-loop).
 export const DEFAULT_MAX_STEPS = 15;
 
+// Continue ▾ at the step limit: how many model requests the continued run may make, for it only (the
+// next turn has the default again): the default, then 5, 10 and 15 more.
+const MORE_STEPS = [0, 5, 10, 15];
+export const continueStepOptions = (base = DEFAULT_MAX_STEPS): number[] => MORE_STEPS.map((more) => base + more);
+
+// The step limit a run was asked for (the chat's 'run' message): a whole number up to the most
+// Continue ▾ offers; none (the default) when it is not a number.
+export function stepsAllowed(asked: unknown): number | undefined {
+  if (typeof asked !== 'number' || !Number.isFinite(asked)) return undefined;
+  return Math.min(continueStepOptions().at(-1)!, Math.max(1, Math.round(asked)));
+}
+
 export type LimitId =
   | 'pageBudget'
   | 'pageElements'

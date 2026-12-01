@@ -31,7 +31,8 @@ Each section starts from what you see, then gives the likely causes and what to 
 - **The same text over and over.** A reply that keeps repeating itself is cut, with *Reply cut: it kept repeating …*.
   Send the message again, or try another model.
 - **Stopped after 15 rounds.** A turn stops after 15 rounds of tool calls without an answer: *Stopped after 15 rounds
-  of tool calls without an answer.* Click **Continue** to let it go on, or ask for a smaller step. An agent asked by
+  of tool calls without an answer.* Click **Continue** to let it go on, or its **▾** to let it go on for more rounds
+  this time (up to 30; [Limits](limits.md#rounds-of-tool-calls)), or ask for a smaller step. An agent asked by
   another shows a card with **Continue** and **Stop**.
 - **It waits for you.** A confirmation card or a question card holds the run until you answer it. In the
   [agent manager](agent-manager.md), the row shows **Waiting for you**.

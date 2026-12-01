@@ -51,6 +51,8 @@ describe('HTTP request custom tools', () => {
     const answer = { items: [{ title: 'A', n: 1 }, { title: 'B' }], data: [{ name: 'first' }] };
     expect(extractPath(answer, 'items[].title')).toEqual(['A', 'B']);
     expect(extractPath(answer, 'data.0.name')).toBe('first');
+    expect(extractPath(answer, 'data[0].name')).toBe('first');
+    expect(extractPath([{ name: 'x' }], '[0].name')).toBe('x');
     expect(extractPath([{ name: 'x' }], '[].name')).toEqual(['x']);
     // Several keys: of each element, of the root, and those an element lacks left out.
     const channels = [{ id: '1', name: 'inc-1', display_name: 'INC-1', purpose: 'x' }, { id: '2', display_name: 'INC-2' }];

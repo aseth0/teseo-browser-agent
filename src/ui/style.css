@@ -498,7 +498,10 @@ div.layer-chips { display: flex; float: none; margin-top: -4px; }
 .menu-option:hover { background: var(--surface); }
 .menu-option[aria-checked="true"] { color: var(--accent-text); }
 .msg.notice { color: var(--muted); font-size: var(--fs-sm); border: 1px dashed var(--border); }
-.msg.notice.step-limit button { margin-left: 8px; }
+/* Continue ▾: its menu opens upwards, over the chat (below it, the message box). */
+.msg.notice.step-limit .split-button { margin-left: 8px; vertical-align: middle; }
+.msg.notice.step-limit .split-menu { top: auto; bottom: calc(100% + 4px); min-width: 72px; }
+.msg.notice.step-limit .split-menu button { text-align: right; font-variant-numeric: tabular-nums; }
 .confirm-comment { width: 100%; font-size: var(--fs-sm); }
 .tool-comment { display: block; margin: 2px 0 0 18px; color: var(--fg); font-size: var(--fs-sm); white-space: pre-wrap; }
 .tool-tab { font-size: var(--fs-xs); color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; border: 1px solid var(--border); border-radius: 8px; padding: 0 6px; }
@@ -634,6 +637,8 @@ td.mentions-help-items { padding: 2px 0 8px; text-align: center; }
 .mcp-tool-chips code { font-size: var(--fs-xs); padding: 0 5px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border); }
 .split-button { position: relative; display: inline-flex; }
 .split-button > button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split-button > .split-arrow { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0; padding-inline: 6px; }
+.split-menu button[aria-checked="true"] { color: var(--accent-text); font-weight: 600; }
 .split-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: var(--z-pop); display: grid; min-width: 170px; padding: 4px; border: 1px solid var(--border);
   border-radius: 8px; background: var(--bg); box-shadow: var(--shadow-pop); }
 .split-menu button { text-align: left; border: none; background: none; padding: 5px 8px; border-radius: 4px; }

@@ -161,7 +161,8 @@ The reading shortcut, as in **Settings → Shortcuts**.
 ## What is sent, and where
 
 Only the text being read goes, a piece at a time, to the provider of the voice profile, with the profile's model,
-voice and speed, and the provider's key and headers (its extra body does not go). Nothing goes to the chat model. The
+voice and speed, and the provider's key and headers (its extra body does not go; `{{conversationId}}` in
+the headers is the id of the conversation an answer belongs to, [Providers](providers.md#the-conversations-id)). Nothing goes to the chat model. The
 [word blacklist](word-blacklist.md) does not apply to text read aloud. The provider's site needs the extension's
 access, as any provider's: **Test** and the panel's buttons ask for it; the shortcut, the page's button and
 `speech.say` cannot ask, and say so.

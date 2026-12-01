@@ -21,14 +21,53 @@ Object.assign(TEMPLATES, {
 });
 // UI steps to run after the conversation, before reading the UI.
 Object.assign(AFTER, {
-  // The turn stops at the step limit, says so, and Continue picks it up without a new message.
+  // The turn stops at the step limit, says so, and Continue picks it up without a new message. Its ▾
+  // (from the keyboard) lets the next turn's run go past the default, for that run only: the turn
+  // after stops at the default again.
   'step-limit': async (page) => {
     const notice = page.locator('.step-limit');
-    await notice.waitFor({ timeout: T.max });
-    if (!(await notice.innerText()).includes('Stopped after 15 rounds of tool calls')) throw new Error(`notice: ${await notice.innerText()}`);
-    await notice.getByRole('button', { name: 'Continue' }).click();
-    await page.getByText('CONTINUED OK').waitFor({ timeout: T.max });
+    const stoppedAt = async (n) => {
+      await notice.waitFor({ timeout: T.turn });
+      if (!(await notice.innerText()).includes(`Stopped after ${n} rounds of tool calls`)) throw new Error(`notice: ${await notice.innerText()}`);
+    };
+    const send = async (text) => {
+      await page.getByPlaceholder(/Ask something/).fill(text);
+      await page.getByPlaceholder(/Ask something/).press('Enter');
+    };
+    await stoppedAt(15);
+    await notice.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByText('CONTINUED OK').waitFor({ timeout: T.turn });
     if (await page.locator('.msg.user').count() !== 1) throw new Error('Continue added a user message');
+
+    await send('more please');
+    await stoppedAt(15);
+    const arrow = notice.getByRole('button', { name: 'Rounds to continue for (this time only)' });
+    await arrow.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu', { name: 'Rounds to continue for (this time only)' });
+    const choices = await menu.getByRole('menuitemradio').allInnerTexts();
+    if (choices.join() !== '15,20,25,30') throw new Error(`choices: ${choices}`);
+    // It opens on the limit the run stopped at.
+    const focused = await page.evaluate(() => document.activeElement?.textContent);
+    if (focused !== '15') throw new Error(`focused: ${focused}`);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.getByText('MORE OK after 30 rounds').waitFor({ timeout: T.turn });
+
+    await send('once more');
+    await stoppedAt(15);
+    // Escape closes it, back on the ▾.
+    await arrow.focus();
+    await page.keyboard.press('Space');
+    await menu.waitFor({ timeout: T.short });
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached', timeout: T.short });
+    if (!(await arrow.evaluate((a) => a === document.activeElement))) throw new Error('Escape did not go back to the ▾');
+    if (process.env.E2E_SHOTS) {
+      await arrow.click();
+      await page.screenshot({ path: `${process.env.E2E_SHOTS}/step-limit-menu.png` });
+      await page.keyboard.press('Escape');
+    }
   },
   // The chip opens what the template sends and how each variable did.
   'page-template': async (page) => {

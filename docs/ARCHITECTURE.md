@@ -319,11 +319,13 @@ extended with an optional `matches` list (Chrome match patterns, `src/skills/typ
   panel's conversation id (random, the history's key), carried by the run message to the run's
   `RunScope.conversationId` and `LoopModel.conversationId`, so sub-agents send it too; compaction's
   `SummarizeRequest` carries it; a widget action's run gets its own. The same id fills the provider's
-  extra headers on the turn's embeddings (`QueryTurn`), on dictation (`TranscribeOptions`) and on MCP tool
+  extra headers on the turn's embeddings (`QueryTurn`), on dictation (`TranscribeOptions`), on reading
+  aloud (`SpeakRequest`/`SpeechTarget.conversationId`; an action's box: the run id the background keeps,
+  `widget/run-ids`) and on MCP tool
   calls (`ToolContext.idForRequests`): an MCP connection is shared by every conversation, so it connects
   without the headers that name the id, and each call carries it in `params._meta`, which the connection's
   fetch (`mcp/connect` `callFetch`) takes out while it fills those headers. A request without one (model
-  list, connection test, indexing, reading aloud, tab audio) leaves out the header or field that names it.
+  list, connection test, indexing, a selection read aloud, tab audio) leaves out the header or field that names it.
 - **Model lists:** `src/providers/model-list.ts` asks a server's `/models` once per page and endpoint.
   `src/providers/registered-models.ts` decides what the pickers offer: a provider's registered models
   (`ProviderConfig.models`, none: all it lists) and the last ones picked (`Settings.recentModels`,

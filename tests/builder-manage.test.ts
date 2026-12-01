@@ -56,6 +56,7 @@ describe('skills', () => {
 
 describe('page widget actions', () => {
   it('reads one as actions.save takes it', async () => {
+    expect(named('actions.read').siteless).toBe(true); // an agent held to its sites reads it from any page
     const read = textOf(await named('actions.read').run({ name: 'Search items' }, asBuilder));
     expect(read).toContain('# Page widget action: Search items');
     expect(JSON.parse(read.slice(read.indexOf('{')))).toEqual({

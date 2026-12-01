@@ -66,7 +66,7 @@ export default defineBackground(() => {
   // Speak: text read aloud in the offscreen document, from the panel, the widget, Settings, its shortcut
   // and the agents' speech.say.
   const speech = hostSpeech(agentVoiceProfile);
-  const toolsFor = createToolCatalog((text, agentId, tabId) => speech.start({ text, agentId: agentId ?? DEFAULT_AGENT_ID, tabId, key: 'agent' }));
+  const toolsFor = createToolCatalog((text, agentId, tabId, conversationId) => speech.start({ text, agentId: agentId ?? DEFAULT_AGENT_ID, tabId, key: 'agent', ...(conversationId && { conversationId }) }));
   listenSummarize();
   // The memory items' vectors, while Settings → Memory → Semantic search is on.
   listenMemoryIndex();

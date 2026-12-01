@@ -1,5 +1,6 @@
 // One piece to the provider's POST /audio/speech (the OpenAI-compatible text to speech), with the
-// provider's auth and extra headers; its extraBody is JSON for chat requests, so it does not go. The
+// provider's auth and extra headers ("{{conversationId}}": the conversation the text belongs to, else that
+// header left out); its extraBody is JSON for chat requests, so it does not go. The
 // answer is the clip, MP3. The word blacklist does not apply.
 import { buildHeaders } from '../providers/headers';
 import type { SpeechTarget } from './settings';
@@ -8,7 +9,7 @@ export function speechRequest(t: SpeechTarget, input: string): { url: string; in
   const body = { model: t.model, input, voice: t.voice, response_format: 'mp3', speed: t.speed };
   return {
     url: `${t.provider.baseURL.replace(/\/+$/, '')}/audio/speech`,
-    init: { method: 'POST', headers: buildHeaders(t.provider.apiKey, t.provider.extraHeaders), body: JSON.stringify(body) },
+    init: { method: 'POST', headers: buildHeaders(t.provider.apiKey, t.provider.extraHeaders, t.conversationId), body: JSON.stringify(body) },
   };
 }
 

@@ -456,10 +456,12 @@ export function respond(body, res) {
     }
     case 'memory-settings': // written and imported in Settings → Memory: both reach the model
       return say(res, contentOf(messages[0]).includes('] WRITTEN-RULE-3') && contentOf(messages[0]).includes('- [m-imp] IMPORTED-RULE-4') ? 'MEMSET OK' : `MEMSET MISSING: ${contentOf(messages[0]).slice(-300)}`);
-    case 'step-limit': { // keeps calling tools past the limit; after Continue it answers
-      const rounds = messages.filter((m) => m.role === 'tool').length;
-      if (rounds < 16) return callTool(res, 'browser__list_tabs', {});
-      return say(res, `CONTINUED OK after ${rounds} rounds`);
+    case 'step-limit': { // keeps calling tools past the limit: after Continue it answers; after Continue ▾ 20, past what Continue allows; the third turn never
+      const rounds = messages.slice(messages.findLastIndex((m) => m.role === 'user') + 1).filter((m) => m.role === 'tool').length;
+      if (lastUser.includes('once more')) return callTool(res, 'browser__list_tabs', {});
+      const more = lastUser.includes('more please');
+      if (rounds < (more ? 30 : 16)) return callTool(res, 'browser__list_tabs', {});
+      return say(res, `${more ? 'MORE' : 'CONTINUED'} OK after ${rounds} rounds`);
     }
     case 'page-template': { // a template's data arrives with its note, and replaces the page's elements
       const want = [

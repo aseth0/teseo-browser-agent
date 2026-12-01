@@ -104,5 +104,7 @@ with the server's error. The two waiting limits above apply to each request, not
 
 A turn lets the model call tools for at most 15 rounds without answering. It then stops, and the chat says
 **Stopped after 15 rounds of tool calls without an answer.** with **Continue**, which lets it go on for as many
-rounds again. An agent asked by another stops the same way, and you are asked whether it may go on. This limit is
-not in **Settings → Limits**.
+rounds again. Its **▾** lists how many rounds it may go on for instead: **15**, **20**, **25** or **30**. Picking one
+continues at once, with that many rounds for this time only: if it stops again, the list is the same (the number
+you picked marked), and your next message has 15 again. An agent asked by another stops the same way, and you are
+asked whether it may go on (with as many rounds again). This limit is not in **Settings → Limits**.

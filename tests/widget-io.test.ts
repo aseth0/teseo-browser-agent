@@ -50,6 +50,17 @@ describe('actions as JSON', () => {
     const none = JSON.stringify([{ name: 'None', tool: 't', input: 'none', outputs: [{ label: 'R' }], besideSelection: true }]);
     expect(importActions(none, [], [], []).skipped[0]).toMatch(/shows beside selected text/);
   });
+  it('keeps its steps, its badge and its chat buttons', () => {
+    const steps = [{ name: 'tkt', read: '{{url}}', match: '/browse/(?<id>CHG-\\d+)' }, { name: 'eval', tool: 'tracker.scores', args: { key: '{tkt.id}' }, extract: 'data.items[0]' }];
+    const scores = { ...newAction(), id: 's', name: 'Scores', input: 'none' as const, tool: '', steps, badge: 'eval.score', chatButtons: true, outputs: [{ label: 'Score', from: 'eval.score' }] };
+    const { actions, skipped } = importActions(exportActions([scores], []), [], [], []);
+    expect(skipped).toEqual([]);
+    expect(actions[0]).toMatchObject({ name: 'Scores', enabled: false, steps, badge: 'eval.score', chatButtons: true });
+    // Steps that cannot be saved: left out, with why.
+    const odd = JSON.stringify([{ name: 'Odd', input: 'none', steps: [{ name: 'page', read: 'nope' }], outputs: [{ label: 'R' }] }]);
+    expect(importActions(odd, [], [], []).skipped[0]).toMatch(/"read" is/);
+    expect(importActions(JSON.stringify([{ name: 'Empty', tool: 't', steps: [], outputs: [{ label: 'R' }] }]), [], [], []).actions[0]).not.toHaveProperty('steps');
+  });
   it('leaves out what cannot be saved, or names an agent that is not here', () => {
     const { actions, skipped } = importActions(JSON.stringify([{ name: 'X', tool: 't', agent: 'Ghost', outputs: [{ label: 'R' }] }, { name: '', tool: '' }]), [], [], []);
     expect(actions).toEqual([]);

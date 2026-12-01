@@ -1,9 +1,11 @@
 // A button with a ▾ that opens a menu of choices (e.g. Import ▾: from a file, from JSON). A choice
-// may be a checkbox that stays in the menu.
+// may be a checkbox that stays in the menu. With a main action, a split button: the button does it,
+// and only its ▾ opens the menu (e.g. Continue ▾ at the step limit).
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { useStableCallback } from './useStableCallback';
 
-export type MenuItem = { label: string; onSelect: () => void } | { label: string; checked: boolean; onToggle: (checked: boolean) => void; title?: string };
+// `current`: whether it is the choice in force, of several (a radio item; the menu opens on it).
+export type MenuItem = { label: string; onSelect: () => void; current?: boolean } | { label: string; checked: boolean; onToggle: (checked: boolean) => void; title?: string };
 
 // A menu or panel that a click anywhere outside `ref`, or Escape, closes. `onClose` is told which,
 // so that after Escape the focus can go back to what opened it (after a click it stays where it went).
@@ -45,22 +47,46 @@ export function focusFirst(menu: HTMLElement | null) {
   if (first) focusable(first).focus();
 }
 
-// `disabled`: shown off, its title saying why.
-export function MenuButton({ label, items, disabled, title }: { label: string; items: MenuItem[]; disabled?: boolean; title?: string }) {
+// MenuButton's menu, opened from the keyboard, starts on the choice in force, else its first item.
+function focusCurrent(menu: HTMLElement | null) {
+  const current = menu?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]');
+  if (current) current.focus();
+  else focusFirst(menu);
+}
+
+// `label`: the menu's (and, without `main`, its button's). `main`: the split button's own action, its
+// ▾ named by `label`. `disabled`: shown off, its title saying why.
+export function MenuButton({ label, items, disabled, title, main }: { label: string; items: MenuItem[]; disabled?: boolean; title?: string; main?: { label: string; onClick: () => void } }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const opening = useRef(false); // from the keyboard
-  useDismiss(ref, open, () => setOpen(false));
+  // Closed with Escape, the focus goes back to the ▾ (after a click it stays where it went).
+  useDismiss(ref, open, (by) => {
+    setOpen(false);
+    if (by === 'escape') toggle.current?.focus();
+  });
+  const onToggle = (e: { detail: number }) => {
+    opening.current = e.detail === 0;
+    setOpen(!open);
+  };
   return (
     <div className="split-button" ref={ref}>
-      <button aria-haspopup="menu" aria-expanded={open} disabled={disabled} title={title} onClick={(e) => { opening.current = e.detail === 0; setOpen(!open); }}>
-        {label} ▾
-      </button>
+      {main ? (
+        <>
+          <button disabled={disabled} onClick={main.onClick}>{main.label}</button>
+          <button ref={toggle} className="split-arrow" aria-haspopup="menu" aria-expanded={open} aria-label={label} disabled={disabled} title={title ?? label} onClick={onToggle}>▾</button>
+        </>
+      ) : (
+        <button ref={toggle} aria-haspopup="menu" aria-expanded={open} disabled={disabled} title={title} onClick={onToggle}>
+          {label} ▾
+        </button>
+      )}
       {open && (
-        <div className="split-menu" role="menu" aria-label={label} onKeyDown={menuKeys} ref={(m) => void (opening.current && focusFirst(m))}>
+        <div className="split-menu" role="menu" aria-label={label} onKeyDown={menuKeys} ref={(m) => void (opening.current && focusCurrent(m))}>
           {items.map((item) =>
             'onSelect' in item ? (
-              <button key={item.label} role="menuitem"
+              <button key={item.label} role={item.current === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={item.current}
                 onClick={() => {
                   setOpen(false);
                   item.onSelect();

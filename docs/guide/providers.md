@@ -97,13 +97,16 @@ Extra request body goes only with the chat requests):
 | Its compaction summary | the conversation's |
 | [Memory](memory.md) and tool matching by meaning (embeddings) for your message | the conversation's |
 | [Dictation](voice.md) into the chat | the conversation it is typed in |
+| An answer [read aloud](speak.md), its 🔊 or on its own, and `speech.say` in a turn | the conversation's |
 | The calls of an [MCP server](mcp.md) whose headers name it | the conversation's |
-| A [page widget action](page-widget.md): its model steps and the MCP tools it calls | one of its own for each run |
+| A [page widget action](page-widget.md): its model steps, the MCP tools it calls and its boxes read aloud | one of its own for each run |
 
 A request that belongs to no conversation leaves out a header or body field that holds `{{conversationId}}`,
 rather than sending it empty or as written; in an item of a list, it leaves that item out. Those are
-**Test connection**, the list of models, indexing for semantic search, reading aloud, a tab's audio
-transcript and connecting to an MCP server or listing its tools. Exported providers keep `{{conversationId}}`
+**Test connection**, the list of models, indexing for semantic search, a page's selection read aloud (its
+shortcut, the page's button, the selection chip's 🔊), the voice try-outs in Settings, a [tab's audio](tab-audio.md)
+transcript (it starts from the toolbar, not from a conversation), and connecting to an MCP server or listing its
+tools. A widget action's box read aloud after the browser restarted its background also goes without it. Exported providers keep `{{conversationId}}`
 as written.
 
 Where some servers take it, as their documentation says:
