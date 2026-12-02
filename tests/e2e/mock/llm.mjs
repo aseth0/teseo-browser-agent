@@ -27,12 +27,15 @@ const withoutLoads = (messages) => {
 // tools.load with the group it loaded (tools/load: they come with the tools).
 const namesSkill = (messages, skill) => messages.some((m) => (m.role === 'system' || m.role === 'tool') && contentOf(m).includes(skill));
 
+// The groups of the tools that create things still to load, as tools.load offers them (a group per kind of thing).
+const createGroups = (tools) => (tools.find((t) => t.function.name === 'tools__load')?.function.parameters?.properties?.groups?.items?.enum ?? []).filter((g) => g.startsWith('create-'));
+
 export function respond(body, res) {
   if (CREATES.has(body.model) && (body.tools ?? []).some((t) => t.function.name === 'tools__load')) {
     // Until then, none of the tools that create things is offered.
     const early = body.tools.map((t) => t.function.name).filter((n) => /^(skills|templates|custom_tools|actions|agents)__(save|edit|delete|try)$/.test(n));
     if (early.length) return say(res, `OFFERED BEFORE LOADING: ${early}`);
-    return sse(res, [delta({ tool_calls: [{ index: 0, id: 'load', function: { name: 'tools__load', arguments: JSON.stringify({ groups: ['create'] }) } }] }), delta({}, 'tool_calls')]);
+    return sse(res, [delta({ tool_calls: [{ index: 0, id: 'load', function: { name: 'tools__load', arguments: JSON.stringify({ groups: createGroups(body.tools) }) } }] }), delta({}, 'tool_calls')]);
   }
   const { model } = body;
   const messages = CREATES.has(model) ? withoutLoads(body.messages) : body.messages;

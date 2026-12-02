@@ -7,8 +7,7 @@
 // them, in order, each waiting its turn in the background's queue; a box that waits shows a dashed speaker
 // (a click reads it at once). Its boxes that still wait are dropped when its card goes, or another shows.
 // An answer that streams into the card (not a JSON one) is read as it is written, from its first final piece.
-import { bestEffort } from '../../core/errors';
-import { onRuntime, sendRuntime } from '../../core/runtime';
+import { askRuntime, onRuntime } from '../../core/runtime';
 import { finalPieces, wholeSentencesEnd } from '../../speech/growing';
 import { speakable } from '../../speech/markdown';
 import { SPEAK_GROW, SPEAK_PILL, SPEAK_STOP, SPEAK_TEXT, SPEAK_UNQUEUE } from '../../speech/protocol';
@@ -93,11 +92,11 @@ export function createBoxSpeak(s: WidgetState): BoxSpeaker {
       note.replaceChildren();
       if (reading === key) {
         update(undefined, []);
-        return void bestEffort(sendRuntime({ type: SPEAK_STOP }), 'widget-speak');
+        return void askRuntime({ type: SPEAK_STOP }, 'widget-speak');
       }
       round++;
       update(key, []); // the user's own: it takes the place of the reading and of those that wait
-      const r = await bestEffort(sendRuntime({ type: SPEAK_TEXT, text: text.slice(0, MAX_READ_CHARS), action: actionId, box }), 'widget-speak');
+      const r = await askRuntime({ type: SPEAK_TEXT, text: text.slice(0, MAX_READ_CHARS), action: actionId, box }, 'widget-speak');
       if (r && 'started' in r) return;
       if (reading === key) update(undefined, waiting);
       failed(note, r);
@@ -112,7 +111,7 @@ export function createBoxSpeak(s: WidgetState): BoxSpeaker {
   const unqueue = () => {
     if (!waiting.size) return;
     update(reading, []);
-    void bestEffort(sendRuntime({ type: SPEAK_UNQUEUE, prefix: KEY_PREFIX }), 'widget-speak');
+    void askRuntime({ type: SPEAK_UNQUEUE, prefix: KEY_PREFIX }, 'widget-speak');
   };
 
   speaker.newCard = () => {
@@ -131,7 +130,7 @@ export function createBoxSpeak(s: WidgetState): BoxSpeaker {
         // Shown at once (the background's news corrects it): read, or waiting its turn.
         if (!reading) update(key, waiting);
         else update(reading, [...waiting, key]);
-        const r = await bestEffort(sendRuntime({ type: SPEAK_TEXT, text: text.slice(0, MAX_READ_CHARS), action: actionId, box, queued: true }), 'widget-speak');
+        const r = await askRuntime({ type: SPEAK_TEXT, text: text.slice(0, MAX_READ_CHARS), action: actionId, box, queued: true }, 'widget-speak');
         if (r && 'started' in r) continue;
         update(reading === key ? undefined : reading, [...waiting].filter((k) => k !== key));
         failed(note, r);
@@ -144,7 +143,7 @@ export function createBoxSpeak(s: WidgetState): BoxSpeaker {
   // goes on to its last whole sentence.
   let streaming: { key: string; text: string; started: boolean; final: number } | undefined;
   const grow = (key: string, text: string, done: boolean) =>
-    void bestEffort(sendRuntime({ type: SPEAK_GROW, key: `${KEY_PREFIX}${key}`, text: text.slice(0, MAX_READ_CHARS), ...(done && { done: true }) }), 'widget-speak');
+    void askRuntime({ type: SPEAK_GROW, key: `${KEY_PREFIX}${key}`, text: text.slice(0, MAX_READ_CHARS), ...(done && { done: true }) }, 'widget-speak');
   const cutStream = () => {
     const st = streaming;
     streaming = undefined;
@@ -169,7 +168,7 @@ export function createBoxSpeak(s: WidgetState): BoxSpeaker {
         st.started = true;
         if (!reading) update(st.key, waiting);
         else update(reading, [...waiting, st.key]);
-        void bestEffort(sendRuntime({ type: SPEAK_TEXT, text: st.text.slice(0, MAX_READ_CHARS), action: actionId, box: 0, queued: true, growing: true }), 'widget-speak');
+        void askRuntime({ type: SPEAK_TEXT, text: st.text.slice(0, MAX_READ_CHARS), action: actionId, box: 0, queued: true, growing: true }, 'widget-speak');
       },
       end: () => {
         if (streaming !== st) return false;

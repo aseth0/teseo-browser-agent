@@ -1,8 +1,7 @@
 // The bubble: kept inside the window, dragged by itself (a click without moving opens the chat),
 // the actions unfolding beside it while the pointer or the keyboard's focus is on it, and the card.
-import { bestEffort } from '../../core/errors';
 import { actionsLook, actionsReach, placeActions, setActionsLook } from '../actions-look';
-import { sendRuntime } from '../../core/runtime';
+import { askRuntime } from '../../core/runtime';
 import { MAX_PAGE_VALUE, WIDGET_OPEN_CHAT } from '../protocol';
 import type { createCard } from './card';
 import { actLabel, el, keepKeys, pin, trustedButton, widgetHost } from './dom';
@@ -108,7 +107,7 @@ export function createBubble(s: WidgetState, { render, savePlace }: WidgetHost, 
     // floating here folded comes back, whatever the settings say.
     const openChat = async () => {
       if (floats(s) || chat.folded()) return chat.toggle();
-      const reply = await bestEffort(sendRuntime({ type: WIDGET_OPEN_CHAT }), 'widget');
+      const reply = await askRuntime({ type: WIDGET_OPEN_CHAT }, 'widget');
       if (!reply?.opened) await savePlace({ pinned: !s.place.pinned });
       render();
     };

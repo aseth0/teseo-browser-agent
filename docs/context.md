@@ -217,11 +217,19 @@ comes even when the model keeps updating it. With no plan shown in the turn and 
 took away (marked on its call, `dismissed`, never sent) gets no reminder.
 
 ### 1.6 Tool results (`core/tool-exec.ts` `serialize`)
+A step's calls run one after the other, in the model's order, but the reads next to each other that
+touch no page and ask nothing (`core/agent-loop.ts` `runsAlongside`: an MCP server's, `web.search`, the
+saved conversations, memory and bookmarks; on no tab, never confirmed), which run at once. Their results
+go to the model in the order it called them.
+
 Text/JSON cut to `toolResult` = 8000 chars, the whole kept for `tools.read_more`
-(`core/kept-results.ts`: in the background's memory, the last 20 per conversation, lost when the
-service worker restarts; the cut note `result.cut_read_more` gives its id). Custom tools' HTTP and
+(`core/kept-results.ts`: in the background's memory, the last 20 per conversation, and in the
+browser's session storage, `background/kept-store.ts`, the latest 600,000 characters of them, which a
+service worker that started again reads; the cut note `result.cut_read_more` gives its id). Custom tools' HTTP and
 script answers are cut and kept the same way. `tools.read_more` (`tools/read-more.ts`, offered to
-every agent with tools, `background/run-setup.ts`) gives the next part in `result.read_more`, or
+every agent with tools, `background/run-setup.ts`) gives the next part in `result.read_more` (with
+`find`, the places of the whole result that have that text, `findKept`: the first 20, each with the
+character it is at and 150 characters around it), or
 `result.read_more_gone`. Images → `result.screenshot`
 plus the image; the provider sends tool images in an extra user message (`providers/wire.ts`).
 Write actions return the page after the action and its element list as `elements`

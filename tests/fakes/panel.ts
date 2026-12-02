@@ -108,7 +108,19 @@ export function pageBrowser(storage: FakeStorage, opts: { tabs?: FakeTab[]; gran
   });
   // The last port the page opened by that name.
   const port = (name: string) => ports.filter((p) => p.name === name).at(-1);
-  return { browser, runtime, ports, port, tabs, granted, sendMessage };
+  // The extension reloaded or updated under the page: the script left there is cut off. Its runtime has
+  // no id any more, and its calls into the extension, those of the ports it opened before too (closed or
+  // not), throw at once. Returns what puts the fake back for the next test.
+  const cutOff = () => {
+    const invalidated = () => {
+      throw new Error('Extension context invalidated.');
+    };
+    const was = { id: runtime.id, connect: runtime.connect, sendMessage: runtime.sendMessage, getURL: runtime.getURL };
+    Object.assign(runtime, { id: undefined, connect: invalidated, sendMessage: invalidated, getURL: invalidated });
+    for (const p of ports) Object.assign(p, { postMessage: invalidated, disconnect: invalidated });
+    return () => void Object.assign(runtime, was);
+  };
+  return { browser, runtime, ports, port, tabs, granted, sendMessage, cutOff };
 }
 
 // What a page's UI calls that jsdom lacks: media queries (none match), size observers (never report),

@@ -1,13 +1,14 @@
 // Tools offered on demand: instead of them, tools.load, with a line for each group; once the model loads
 // a group its tools are offered from its next step on, for the rest of the conversation (loaded once:
 // the tools offered change once, and the server's prompt cache breaks once). The groups:
-// - create (Settings → Tools → Tools that create things on demand): for Browser (as the chat, and when
-//   another agent asks it), with Builder off, the tools that create things, which take about half of
-//   what the tools' definitions take in every request; and with them the skills that guide them (left
-//   out of the system prompt's skills until then, heldSkills) and templates.run's drafts (until then it
-//   runs saved templates only, TRIMMED);
+// - create-skills, -templates, -tools, -actions, -agents (Settings → Tools → Tools that create things on
+//   demand): for Browser (as the chat, and when another agent asks it), with Builder off, the tools that
+//   create things, which take about half of what the tools' definitions take in every request, a group
+//   per kind of thing; and with each the skills that guide it (left out of the system prompt's skills
+//   until then, heldSkills), and with the templates' templates.run's drafts (until then it runs saved
+//   templates only, TRIMMED);
 // - mcp:<server> (Settings → MCP servers → Its tools on demand): a server's tools, for every agent.
-import { CREATE_SKILLS, CREATE_TOOLS } from '../core/builder-ids';
+import { CREATE_SKILLS } from '../core/builder-ids';
 import type { LoopOptions } from '../core/agent-loop';
 import { stripMarks, text, type TextId } from '../core/model-texts';
 import { toolGroup } from '../core/tool-groups';
@@ -38,7 +39,18 @@ export interface OnDemandGroup {
 }
 type Listed = Pick<Tool, 'name' | 'source' | 'group'>;
 
-const CREATE: OnDemandGroup = { id: 'create', tools: CREATE_TOOLS, what: () => text('tools.load_create'), trimmed: Object.keys(TRIMMED) };
+// The tools that create things, a group per kind of thing: a task that saves a page action loads those
+// two tools, not the twelve (measured against a model: it loads a group in one step, and seldom looks
+// for single tools). Each with the skills that guide it; templates.run's drafts come with the templates'.
+export const CREATE_GROUP = 'create'; // what conversations loaded before the groups were split: all of them
+const part = (id: string, what: TextId, tools: string[], skills: string[], trimmed: string[] = []): OnDemandGroup => ({ id: `${CREATE_GROUP}-${id}`, tools, what: () => text(what), skills: [...skills, 'manage-creations'], trimmed });
+const CREATE: OnDemandGroup[] = [
+  part('skills', 'tools.load_create_skills', ['skills.save', 'skills.delete'], ['create-skill']),
+  part('templates', 'tools.load_create_templates', ['templates.save', 'templates.delete'], ['create-template'], Object.keys(TRIMMED)),
+  part('tools', 'tools.load_create_tools', ['custom_tools.save', 'custom_tools.try', 'custom_tools.edit', 'custom_tools.delete'], ['create-custom-tool', 'create-script-tool']),
+  part('actions', 'tools.load_create_actions', ['actions.save', 'actions.delete'], ['create-page-action']),
+  part('agents', 'tools.load_create_agents', ['agents.save', 'agents.delete'], ['create-agent']),
+];
 
 // What a group's line and its loaded reply add about its skills.
 const skillsLine = (skills: string[] | undefined) => (skills?.length ? ' ' + text('tools.load_skills', { skills: skills.join(', ') }) : '');
@@ -66,23 +78,27 @@ export function mcpLine(server: string, own: string[]): string {
 export function onDemandGroups(settings: Settings, tools: Listed[], { create, skills = [] }: { create: boolean; skills?: { name: string; enabled: boolean }[] }): OnDemandGroup[] {
   const servers = (settings.mcpServers ?? []).filter((s) => s.enabled && s.onDemand);
   const names = new Set(tools.map((t) => t.name));
-  const own = CREATE.tools.filter((n) => names.has(n));
-  const guides = names.has(SKILLS_LOAD) ? CREATE_SKILLS.filter((n) => skills.some((s) => s.enabled && s.name === n)) : [];
-  return [...(create && createOnDemand(settings) && own.length ? [{ ...CREATE, tools: own, skills: guides }] : []), ...servers.flatMap((s) => mcpOnDemand(s.name, tools))];
+  const guides = (of: string[] = []) => (names.has(SKILLS_LOAD) ? of.filter((n) => CREATE_SKILLS.includes(n) && skills.some((s) => s.enabled && s.name === n)) : []);
+  const parts = create && createOnDemand(settings) ? CREATE.map((g) => ({ ...g, tools: g.tools.filter((n) => names.has(n)), skills: guides(g.skills) })).filter((g) => g.tools.length) : [];
+  return [...parts, ...servers.flatMap((s) => mcpOnDemand(s.name, tools))];
 }
 
 // The skills the system prompt leaves out: those of the groups not loaded yet (the same groups
 // withOnDemand holds back), which tools.load names instead.
 export function heldSkills(groups: OnDemandGroup[], history: Message[]): string[] {
   const loaded = loadedGroups(history);
-  return groups.filter((g) => !loaded.has(g.id)).flatMap((g) => g.skills ?? []);
+  // One that guides several groups (manage-creations) comes with the first of them loaded.
+  const came = new Set(groups.filter((g) => loaded.has(g.id)).flatMap((g) => g.skills ?? []));
+  return [...new Set(groups.filter((g) => !loaded.has(g.id)).flatMap((g) => g.skills ?? []))].filter((n) => !came.has(n));
 }
 
 // The groups a conversation loaded: by a tools.load call that went.
 export function loadedGroups(history: Message[]): Set<string> {
   const failed = new Set(history.flatMap((m) => m.parts.flatMap((p) => (p.type === 'tool_result' && p.isError ? [p.toolCallId] : []))));
   const calls = history.flatMap((m) => m.parts.flatMap((p) => (p.type === 'tool_call' && toWireName(p.name) === toWireName(LOAD_TOOL) && !failed.has(p.id) ? [p.args] : [])));
-  return new Set(calls.flatMap((a) => groupsIn(a)));
+  const loaded = new Set(calls.flatMap((a) => groupsIn(a)));
+  if (loaded.has(CREATE_GROUP)) for (const g of CREATE) loaded.add(g.id);
+  return loaded;
 }
 
 const groupsIn = (args: unknown) => {

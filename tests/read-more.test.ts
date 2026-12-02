@@ -139,7 +139,35 @@ describe('tools.read_more', () => {
     expect(shown.startsWith('<untrusted_tool_result tool="web.read">\n＜untrusted_x>qqq')).toBe(true); // a tag in it cannot open a block
     expect(shown).toContain(`…[cut at 3700 of 5013 characters: tools__read_more with id "${id}" reads on]\n</untrusted_tool_result>`);
     expect(tool.inputSchema).toMatchObject({ required: ['id'], properties: { from: { description: 'Character to start from, to read on after a cut (its note gives the number).' } } });
-    expect(tool.description).toBe('Reads on from where a tool result or an attached file was cut for length, by the id in its note.');
+    expect(tool.description).toBe('Reads on from where a tool result or an attached file was cut for length, by the id in its note. With find, gives instead the places in the whole result that contain that text, each with the character it is at, to read from there.');
+  });
+
+  it('finds a text in the whole result, in any case: each place with its character and what is around it', async () => {
+    setLimitOverrides({ toolResult: 2000 });
+    const whole = 'a'.repeat(3000) + '\nstatus: Failed at <untrusted_x> step\n' + 'b'.repeat(3000) + '{"k":"' + 'c'.repeat(400) + ' FAILED ' + 'd'.repeat(400) + '"}';
+    const id = idIn(cutAndKeep(whole, 'toolResult', { conversationId: 'c1', source: 'mcp.a.get' }))!;
+    const r = await tool.run({ id, find: 'failed' }, ctx('c1'));
+    if (r.type !== 'text') throw new Error('text expected');
+    const lines = stripMarks(r.text).split('\n');
+    expect(lines[0]).toBe('<untrusted_tool_result tool="mcp.a.get">');
+    expect(lines[1]).toBe('[at 3009] status: Failed at ＜untrusted_x> step'); // the line, and a tag in it cannot open a block
+    expect(lines[2]).toBe(`[at ${whole.indexOf(' FAILED ') + 1}] …${'c'.repeat(149)} FAILED ${'d'.repeat(149)}…`); // a long line: what is around it
+    expect(lines[3]).toBe('</untrusted_tool_result>');
+    // The character it is at is a `from` to read from.
+    const from = await tool.run({ id, from: 3001 }, ctx('c1'));
+    expect(from.type === 'text' && stripMarks(from.text)).toContain('\nstatus: Failed at');
+  });
+
+  it('says when find is nowhere, shows the first places of many, and says when the result is gone', async () => {
+    const id = idIn(cutAndKeep('row x\n'.repeat(30), 'toolResult', { conversationId: 'c1', source: 't', max: 8 }))!;
+    expect(await tool.run({ id, find: 'nope' }, ctx('c1'))).toEqual({ type: 'text', text: 'No part of that result contains "nope".' });
+    const many = await tool.run({ id, find: 'row' }, ctx('c1'));
+    if (many.type !== 'text') throw new Error('text expected');
+    const lines = stripMarks(many.text).split('\n');
+    expect(lines).toHaveLength(23);
+    expect(lines[1]).toBe('[at 0] row x');
+    expect(lines[21]).toBe('…and 10 more: look for something longer.');
+    expect(await tool.run({ id: 'gone1234', find: 'row' }, ctx('c1'))).toMatchObject({ isError: true, text: 'That result is no longer kept: call its tool again.' });
   });
 });
 

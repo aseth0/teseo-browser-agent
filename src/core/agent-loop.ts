@@ -351,49 +351,82 @@ async function* streamStep(opts: LoopOptions, request: ChatRequest, builder: Par
   return { reported, callStart, firstTokenMs, looped };
 }
 
-// The step's tool calls, one after the other: their results; none when the run was stopped (none of
-// the calls left runs; the panel keeps what it showed). `failed`: how many times each call failed in
-// the turn (core/repeated-calls), counted on as these run. `blockedAgain`: one of them was not run
-// for the second time in the turn, so the model does not heed the reply that says why.
-async function runCalls(opts: LoopOptions, tools: ToolRegistry, calls: Extract<Part, { type: 'tool_call' }>[], { elements, failed }: { elements: Map<string, string>; failed: Map<string, number> }, signal: AbortSignal): Promise<{ results: Part[]; blockedAgain: boolean } | undefined> {
+// The sources whose reads touch no page and ask the user nothing: an MCP server's, the web search, the
+// saved conversations, memory and bookmarks.
+const ALONGSIDE = new Set<Tool['source']>(['mcp', 'web', 'history', 'memory', 'bookmarks']);
+
+// Whether a call may run while others of its step do: a read of one of those sources, on no tab, that
+// is not confirmed. Every other call runs alone, in the model's order: what acts on a page or reads it
+// (its refs, the DevTools engine's one call per tab), what the user is asked about, and every write.
+export function runsAlongside(tool: Tool | undefined, args: unknown): boolean {
+  if (!tool || tool.effect !== 'read' || !ALONGSIDE.has(tool.source)) return false;
+  if (typeof tool.alwaysAsk === 'function' ? tool.alwaysAsk(args) : tool.alwaysAsk) return false;
+  return tool.tabOf?.(args) === undefined;
+}
+
+// The step's tool calls: their results, in the model's order; none when the run was stopped (none of
+// the calls left runs; the panel keeps what it showed). One after the other, but the calls next to
+// each other that may run alongside (runsAlongside), which run at once; the same call twice does not
+// (its failures are counted one by one). `failed`: how many times each call failed in the turn
+// (core/repeated-calls), counted on as these run. `blockedAgain`: one of them was not run for the
+// second time in the turn, so the model does not heed the reply that says why.
+async function runCalls(opts: LoopOptions, tools: ToolRegistry, calls: ToolCall[], { elements, failed }: { elements: Map<string, string>; failed: Map<string, number> }, signal: AbortSignal): Promise<{ results: Part[]; blockedAgain: boolean } | undefined> {
+  const results: Part[] = [];
+  let blockedAgain = false;
+  for (let i = 0; i < calls.length; ) {
+    if (signal.aborted) return undefined;
+    const batch = [calls[i++]!];
+    const keys = new Set([callKey(batch[0]!.name, batch[0]!.args)]);
+    if (runsAlongside(tools.get(batch[0]!.name), batch[0]!.args)) {
+      for (let next = calls[i]; next && runsAlongside(tools.get(next.name), next.args) && !keys.has(callKey(next.name, next.args)); next = calls[++i]) {
+        batch.push(next);
+        keys.add(callKey(next.name, next.args));
+      }
+    }
+    for (const ran of await Promise.all(batch.map((call) => runCall(opts, tools, call, { elements, failed }, signal)))) {
+      results.push(ran.result);
+      blockedAgain ||= ran.blockedAgain;
+    }
+  }
+  return { results, blockedAgain };
+}
+
+type ToolCall = Extract<Part, { type: 'tool_call' }>;
+
+// One of the step's calls: its result, told as it ends (LoopHooks.onResult).
+async function runCall(opts: LoopOptions, tools: ToolRegistry, call: ToolCall, { elements, failed }: { elements: Map<string, string>; failed: Map<string, number> }, signal: AbortSignal): Promise<{ result: Part; blockedAgain: boolean }> {
   const { hooks = {} } = opts;
   const phases = hooks.phases ?? noPhases;
   const ctx: ToolContext = { ...opts.tools.context, signal };
-  const results: Part[] = [];
-  let blockedAgain = false;
-  for (const call of calls) {
-    if (signal.aborted) return undefined;
-    const key = callKey(call.name, call.args);
-    const failures = failed.get(key) ?? 0;
-    if (failures >= BLOCK_AFTER) {
-      failed.set(key, failures + 1);
-      blockedAgain ||= failures > BLOCK_AFTER;
-      hooks.log?.({ tool: tools.get(call.name)?.name ?? call.name, at: Date.now(), ms: 0, refused: 'repeated failing call' });
-      results.push({ type: 'tool_result', toolCallId: call.id, content: text('result.repeated_call_blocked'), isError: true });
-      hooks.onResult?.(results[results.length - 1]!);
-      continue;
-    }
-    // The tab it names, as it is before the call (what it was asked to act on).
-    const named = namedTab(call.args);
-    const tab = named === undefined ? undefined : await hooks.tabOf?.(named).catch(() => undefined);
-    // A tool that runs others (script/steps) runs each as a call of the model's would, with no
-    // tool() of its own; its steps are shown under its call.
-    let subCall = 0;
-    const inner: ToolContext = { ...ctx, callId: undefined };
-    // By the name as written ("browser.find"); the registry has them as the model calls them.
-    const callTool: ToolContext['callTool'] = (name, args) => execute(opts, opts.tools.stepTools ?? tools, toWireName(name), args, { ...inner, callId: `${call.id}.${++subCall}` });
-    const emit: ToolContext['emit'] = (label, message) => hooks.onSub?.(call.id, label, { type: 'message', message });
-    const name = tools.get(call.name)?.name ?? call.name;
-    const phase = phases.start({ kind: DELEGATES.has(name) ? 'agent' : 'tool', label: name, id: callPhaseId(call.id) });
-    const { data: _data, elements: list, ...done } = await execute(withConfirmPhase(opts, phases.under(phase.id)), tools, call.name, call.args, { ...ctx, callId: call.id, callTool, emit }).finally(() => phase.end());
-    if (done.isError) phase.note(done.content.split('\n')[0]!.slice(0, 120));
-    if (list) elements.set(call.id, list);
-    if (done.isError) failed.set(key, failures + 1);
-    const content = done.isError && failures ? `${done.content}\n\n${text('result.repeated_failure')}` : done.content;
-    results.push({ type: 'tool_result', toolCallId: call.id, ...done, content, ...(tab && { tab }) });
-    hooks.onResult?.(results[results.length - 1]!);
+  const told = (result: Part, blockedAgain = false) => {
+    hooks.onResult?.(result);
+    return { result, blockedAgain };
+  };
+  const key = callKey(call.name, call.args);
+  const failures = failed.get(key) ?? 0;
+  if (failures >= BLOCK_AFTER) {
+    failed.set(key, failures + 1);
+    hooks.log?.({ tool: tools.get(call.name)?.name ?? call.name, at: Date.now(), ms: 0, refused: 'repeated failing call' });
+    return told({ type: 'tool_result', toolCallId: call.id, content: text('result.repeated_call_blocked'), isError: true }, failures > BLOCK_AFTER);
   }
-  return { results, blockedAgain };
+  // The tab it names, as it is before the call (what it was asked to act on).
+  const named = namedTab(call.args);
+  const tab = named === undefined ? undefined : await hooks.tabOf?.(named).catch(() => undefined);
+  // A tool that runs others (script/steps) runs each as a call of the model's would, with no
+  // tool() of its own; its steps are shown under its call.
+  let subCall = 0;
+  const inner: ToolContext = { ...ctx, callId: undefined };
+  // By the name as written ("browser.find"); the registry has them as the model calls them.
+  const callTool: ToolContext['callTool'] = (name, args) => execute(opts, opts.tools.stepTools ?? tools, toWireName(name), args, { ...inner, callId: `${call.id}.${++subCall}` });
+  const emit: ToolContext['emit'] = (label, message) => hooks.onSub?.(call.id, label, { type: 'message', message });
+  const name = tools.get(call.name)?.name ?? call.name;
+  const phase = phases.start({ kind: DELEGATES.has(name) ? 'agent' : 'tool', label: name, id: callPhaseId(call.id) });
+  const { data: _data, elements: list, ...done } = await execute(withConfirmPhase(opts, phases.under(phase.id)), tools, call.name, call.args, { ...ctx, callId: call.id, callTool, emit }).finally(() => phase.end());
+  if (done.isError) phase.note(done.content.split('\n')[0]!.slice(0, 120));
+  if (list) elements.set(call.id, list);
+  if (done.isError) failed.set(key, failures + 1);
+  const content = done.isError && failures ? `${done.content}\n\n${text('result.repeated_failure')}` : done.content;
+  return told({ type: 'tool_result', toolCallId: call.id, ...done, content, ...(tab && { tab }) });
 }
 
 // The tools that hand work to another agent: their phase says so (an agent asked, one started).

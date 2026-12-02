@@ -8,8 +8,7 @@
 // floating chat of every tab, until unpinned (background/sticky-chat, sidepanel/floating). Hiding the bubble on the site leaves it on the
 // page, unfolded, until it is closed or moved to the side panel: only then does the rest of the widget go.
 import { browser } from 'wxt/browser';
-import { bestEffort } from '../../core/errors';
-import { sendRuntime } from '../../core/runtime';
+import { askRuntime } from '../../core/runtime';
 import { Pin } from 'lucide';
 import { iconSvg } from '../bubble-icons';
 import { FRAME_TICKET, FRAME_TICKET_PARAM, WIDGET_FLOATING, WIDGET_FOLDED, WIDGET_OPEN_CHAT, WIDGET_STICKY, WIDGET_TO_PANEL, type ChatState, type OpenChatAction } from '../protocol';
@@ -49,7 +48,7 @@ export function createFloatingChat(s: WidgetState, { render, savePlace }: Widget
       : stickable ? 'Pin it: show this conversation in the floating chat of every tab' : 'Pin it (once it is saved in the history, between turns)';
   };
   const togglePin = async () => {
-    const reply = await bestEffort(sendRuntime({ type: WIDGET_STICKY, on: !sticky }), 'widget');
+    const reply = await askRuntime({ type: WIDGET_STICKY, on: !sticky }, 'widget');
     if (reply) sticky = reply.sticky;
     showPin();
   };
@@ -100,7 +99,7 @@ export function createFloatingChat(s: WidgetState, { render, savePlace }: Widget
   };
   // Opened there and handed over: this chat goes (where the panel did not open, the chat starts anew).
   const moveToPanel = async () => {
-    const reply = await bestEffort(sendRuntime({ type: WIDGET_TO_PANEL }), 'widget');
+    const reply = await askRuntime({ type: WIDGET_TO_PANEL }, 'widget');
     if (reply?.opened && reply.moved) closeChat();
   };
   // Where the chat cannot float (s.noFloating: Firefox frames it without the APIs it needs), never framed:
@@ -113,13 +112,13 @@ export function createFloatingChat(s: WidgetState, { render, savePlace }: Widget
     if (!chatHost) await (opening ??= openFrame().finally(() => (opening = undefined)));
     if (!chatHost) return; // no ticket: no frame
     render();
-    await bestEffort(sendRuntime({ type: WIDGET_FLOATING, open: true }), 'widget');
+    await askRuntime({ type: WIDGET_FLOATING, open: true }, 'widget');
   };
   // Folded: hidden on the page, so its dictation stops (WIDGET_FOLDED).
   const fold = () => {
     folded = true;
     render();
-    void sendRuntime({ type: WIDGET_FOLDED }).catch(() => undefined);
+    void askRuntime({ type: WIDGET_FOLDED }, 'widget');
   };
   // Folded when shown; else shown (⌥⇧F, and the bubble when the chat floats).
   const toggleChat = () => {
@@ -133,7 +132,7 @@ export function createFloatingChat(s: WidgetState, { render, savePlace }: Widget
   let closes = 0;
   const openFrame = async () => {
     const before = closes;
-    const reply = await bestEffort(sendRuntime({ type: FRAME_TICKET }), 'widget');
+    const reply = await askRuntime({ type: FRAME_TICKET }, 'widget');
     if (reply?.ticket && !chatHost && closes === before) buildChat(reply.ticket);
   };
   const closeChat = (tell = true) => {
@@ -144,7 +143,7 @@ export function createFloatingChat(s: WidgetState, { render, savePlace }: Widget
     toPanel = undefined;
     pinButton = undefined;
     maximized = false;
-    if (tell) void bestEffort(sendRuntime({ type: WIDGET_FLOATING, open: false }), 'widget');
+    if (tell) void askRuntime({ type: WIDGET_FLOATING, open: false }, 'widget');
     onClose();
   };
   const buildChat = (ticket: string) => {
@@ -189,7 +188,7 @@ export function createFloatingChat(s: WidgetState, { render, savePlace }: Widget
   const toChat = async (what: { chat?: string; action?: OpenChatAction }, where?: 'here' | 'panel') => {
     const floating = !s.noFloating && (where ? where === 'here' : !!chatHost || floats(s));
     if (floating) void showChat();
-    return bestEffort(sendRuntime({ type: WIDGET_OPEN_CHAT, ...what, ...(floating && { floating }) }), 'widget');
+    return askRuntime({ type: WIDGET_OPEN_CHAT, ...what, ...(floating && { floating }) }, 'widget');
   };
   return {
     host: () => chatHost,

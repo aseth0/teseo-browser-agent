@@ -16,6 +16,10 @@ describe('request assembly', () => {
     const noTime = { ...settings, dateTime: { weekday: false, date: false, time: false, zone: false } };
     expect(systemPromptSections({ settings: noTime, skills: [], templates: [] }).map((s) => s.label)).not.toContain('Date and time');
     expect(systemPromptSections({ settings: { ...settings, dateTime: { weekday: false, date: false, time: false } }, skills: [], templates: [] }).map((s) => s.label)).toContain('Date and time');
+    // The reads-at-once line only while something that runs at once is on: an MCP server, the history or memory.
+    const withServer = { ...settings, mcpServers: [{ id: 's', name: 's', url: 'https://mcp.example.com', enabled: true }] } as Settings;
+    expect(systemPromptSections({ settings: withServer, skills: [], templates: [] }).map((s) => s.label)).toEqual(['Your system prompt', 'Page instructions', 'MCP servers', 'Reads at once', 'Date and time', 'Plan']);
+    expect(systemPromptSections({ settings: { ...settings, history: { enabled: true } }, skills: [], templates: [] }).map((s) => s.label)).toContain('Reads at once');
     // The plan line only while user.plan is offered.
     expect(systemPromptSections({ settings: { ...settings, disabledTools: ['user.plan'] }, skills: [], templates: [] }).map((s) => s.label)).not.toContain('Plan');
     expect(systemPromptSections({ settings, skills: [], templates: [], agent: { name: 'Shop', instructions: '', tools: ['browser.find'] } }).map((s) => s.label)).not.toContain('Plan');

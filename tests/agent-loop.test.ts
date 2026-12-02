@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { runAgentLoop } from '../src/core/agent-loop';
+import { runAgentLoop, runsAlongside } from '../src/core/agent-loop';
 import { AccessRequiredError, ToolsUnsupportedError, type ChatEvent, type ChatRequest, type LLMProvider, type Message, type Tool, type ToolContext } from '../src/core/types';
 import { ToolRegistry, toWireName } from '../src/core/tool-registry';
 import { coerceArgs } from '../src/core/tool-args';
@@ -248,6 +248,62 @@ describe('runAgentLoop resilience', () => {
       expect.objectContaining({ type: 'tool_result', toolCallId: 'a', content: 'first done' }),
       expect.objectContaining({ type: 'tool_result', toolCallId: 'b', content: 'second done' }),
     ]);
+  });
+
+  // Reads that touch no page run at once; what acts on a page waits for them, and they for it.
+  it('runs the reads next to each other at once, and every other call alone, results in the order called', async () => {
+    const order: string[] = [];
+    let open = 0;
+    let most = 0;
+    const tools = new ToolRegistry();
+    const tool = (name: string, source: Tool['source'], effect: Tool['effect'], ms: number): Tool => ({ name, description: '', inputSchema: {}, source, effect, run: async () => {
+      order.push(`${name} starts`);
+      most = Math.max(most, ++open);
+      await new Promise((r) => setTimeout(r, ms));
+      open--;
+      order.push(`${name} ends`);
+      return { type: 'text', text: `${name} done` };
+    } });
+    tools.register(tool('mcp.a.slow', 'mcp', 'read', 30));
+    tools.register(tool('mcp.a.fast', 'mcp', 'read', 1));
+    tools.register(tool('browser.click', 'browser', 'write', 1));
+    tools.register(tool('mcp.a.send', 'mcp', 'write', 1));
+    const call = (id: string, name: string): ChatEvent => ({ type: 'tool-call', id, name, args: {} });
+    const provider = scripted([
+      [call('a', 'mcp__a__slow'), call('b', 'mcp__a__fast'), call('c', 'browser__click'), call('d', 'mcp__a__send'), { type: 'done', stopReason: 'tool_calls' }],
+      [{ type: 'text-delta', text: 'Done' }, { type: 'done', stopReason: 'stop' }],
+    ]);
+    const events = await collect(runAgentLoop(user, loop(provider, tools), new AbortController().signal));
+    expect(order).toEqual(['mcp.a.slow starts', 'mcp.a.fast starts', 'mcp.a.fast ends', 'mcp.a.slow ends', 'browser.click starts', 'browser.click ends', 'mcp.a.send starts', 'mcp.a.send ends']);
+    expect(most).toBe(2);
+    const results = events.flatMap((e) => (e.type === 'message' && e.message.role === 'tool' ? e.message.parts : []));
+    expect(results.map((p) => (p.type === 'tool_result' ? p.toolCallId : ''))).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('runs alone a read that is confirmed, one on a tab, one of the page, and the same call twice', async () => {
+    const read = (more: Partial<Tool>): Tool => ({ name: 'mcp.a.get', description: '', inputSchema: {}, source: 'mcp', effect: 'read', run: async () => ({ type: 'text', text: '' }), ...more });
+    expect(runsAlongside(read({}), {})).toBe(true);
+    expect(runsAlongside(read({ alwaysAsk: true }), {})).toBe(false);
+    expect(runsAlongside(read({ alwaysAsk: (a) => (a as { full?: boolean }).full === true }), { full: true })).toBe(false);
+    expect(runsAlongside(read({ tabOf: () => 7 }), {})).toBe(false);
+    expect(runsAlongside(read({ source: 'browser' }), {})).toBe(false);
+    expect(runsAlongside(read({ effect: 'write' }), {})).toBe(false);
+    expect(runsAlongside(undefined, {})).toBe(false);
+    let open = 0;
+    let most = 0;
+    const tools = new ToolRegistry();
+    tools.register(read({ run: async () => {
+      most = Math.max(most, ++open);
+      await new Promise((r) => setTimeout(r, 5));
+      open--;
+      return { type: 'text', text: 'ok' };
+    } }));
+    const provider = scripted([
+      [{ type: 'tool-call', id: 'a', name: 'mcp__a__get', args: { id: 1 } }, { type: 'tool-call', id: 'b', name: 'mcp__a__get', args: { id: 1 } }, { type: 'done', stopReason: 'tool_calls' }],
+      [{ type: 'text-delta', text: 'Done' }, { type: 'done', stopReason: 'stop' }],
+    ]);
+    await collect(runAgentLoop(user, loop(provider, tools), new AbortController().signal));
+    expect(most).toBe(1);
   });
 
   it('retries without tools when the model rejects them', async () => {

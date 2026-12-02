@@ -132,7 +132,8 @@ Once loaded, a group stays offered until the conversation ends.
 The **tools that create things** are `skills.save`, `skills.delete`, `templates.save`, `templates.delete`,
 `custom_tools.save`, `custom_tools.try`, `custom_tools.edit`, `custom_tools.delete`, `actions.save`,
 `actions.delete`, `agents.save` and `agents.delete`. They load on demand for Browser (also when another agent asks
-it). While [Builder](agents.md) is on, they are Builder's: Browser is not offered them at all.
+it), a group per kind of thing (`create-skills`, `create-templates`, `create-tools`, `create-actions`,
+`create-agents`): saving a page action loads its two tools, not the twelve. While [Builder](agents.md) is on, they are Builder's: Browser is not offered them at all.
 
 With them come the skills that guide them (`create-agent`, `create-custom-tool`, `create-page-action`,
 `create-script-tool`, `create-skill`, `create-template`, `manage-creations`): while they are on demand, Browser's

@@ -22,25 +22,46 @@ export function runAction(request: Omit<WidgetRunRequest, 'type'>, handlers: Run
     } catch {
       return resolve(undefined); // the extension was reloaded: this page's script is cut off
     }
-    const done = (reply: WidgetRunReply | undefined) => {
+    // Settled once. A port of a script cut off from the extension (reloaded under its page) throws
+    // "Extension context invalidated" from every call, even once it is closed: none of them is made
+    // outside a try, and the signal is no longer listened to once the run is over (the loads of a page
+    // share one signal, aborted when the widget goes: by then each of their ports would throw).
+    let settled = false;
+    const settle = (reply: WidgetRunReply | undefined) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
       resolve(reply);
-      port.disconnect();
+      try {
+        port.disconnect();
+      } catch {
+        // cut off: the port went with the extension
+      }
+    };
+    const onAbort = () => settle({ error: STOPPED });
+    const post = (message: WidgetRunRequest | WidgetConfirmReply) => {
+      try {
+        port.postMessage(message);
+      } catch {
+        settle(undefined); // closed, or cut off: no answer will come
+      }
     };
     const answer = async (id: string, confirm: ActionConfirm) => {
       const decision = handlers.onConfirm ? await handlers.onConfirm(confirm) : 'deny';
-      if (!signal?.aborted) port.postMessage({ type: 'confirm-reply', id, decision } satisfies WidgetConfirmReply);
+      if (!signal?.aborted && !settled) post({ type: 'confirm-reply', id, decision });
     };
     port.onMessage.addListener((evt: WidgetRunEvent) => {
+      if (settled) return;
       if (evt.type === 'delta') handlers.onDelta(evt.kind, evt.text);
       else if (evt.type === 'markdown') handlers.onMarkdown?.(evt.tree);
       else if (evt.type === 'step') handlers.onStep?.(evt.step);
       else if (evt.type === 'confirm') {
         const { type: _type, id, ...confirm } = evt;
         void answer(id, confirm);
-      } else done(evt.reply);
+      } else settle(evt.reply);
     });
-    port.onDisconnect.addListener(() => resolve(undefined));
-    signal?.addEventListener('abort', () => done({ error: STOPPED }), { once: true });
-    port.postMessage({ type: WIDGET_RUN, ...request } satisfies WidgetRunRequest);
+    port.onDisconnect.addListener(() => settle(undefined));
+    signal?.addEventListener('abort', onAbort, { once: true });
+    post({ type: WIDGET_RUN, ...request });
   });
 }
