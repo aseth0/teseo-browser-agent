@@ -109,7 +109,7 @@ move a drop-down's choice, Tab moves the focus. A page that ignores synthetic ev
 | Tool | What it does | Effect | Confirmation | Parameters |
 |---|---|---|---|---|
 | `tools.read_more` | The next part of a tool result or attached file that was cut for length | read | Never | `id` (from the cut's note); `from`: where to read on |
-| `tools.load` | Loads a group of [tools on demand](tools.md#tools-on-demand), offered from the next step to the end of the conversation | read | Never | `groups`: `create`, `mcp:<server>`, and those your message did not match (`web`, `history`, `bookmarks`, `custom`, `custom:<section>`) |
+| `tools.load` | Loads a group of [tools on demand](tools.md#tools-on-demand), offered from the next step to the end of the conversation | read | Never | `groups`: `create-skills`, `create-templates`, `create-tools`, `create-actions`, `create-agents`, `mcp:<server>`, and those your message did not match (`web`, `history`, `bookmarks`, `custom`, `custom:<section>`) |
 
 `tools.read_more` is offered to every agent that has tools; `tools.load`, while a group on demand is not loaded
 yet.

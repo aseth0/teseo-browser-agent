@@ -2,6 +2,7 @@
 // end to end: each module's protocol says its messages and what each is answered with. The ports
 // (PanelToBackground, WidgetRunEvent) are typed apart.
 import { browser, type Browser } from 'wxt/browser';
+import { bestEffort } from './errors';
 import type { AudioMessage, AudioReplies } from '../audio/protocol';
 import type { PageMessage, PageReplies, PageResponse, PageResult, PageScriptMessage } from '../page/protocol';
 import type { RecordingMessage, RecordingReplies } from '../recording/protocol';
@@ -21,6 +22,18 @@ type ReplyOf<M extends RuntimeMessage> = M extends PageMessage<infer R> ? PageRe
 // script cut off from the extension (reloaded) throws at once, as sendMessage does.
 export function sendRuntime<M extends RuntimeMessage>(message: M): Promise<ReplyOf<M> | undefined> {
   return browser.runtime.sendMessage<M, ReplyOf<M> | undefined>(message); // the wire is untyped: here only
+}
+
+// sendRuntime where the answer changes nothing when it fails (errors bestEffort): settled with undefined
+// then, never thrown. For the callers that are not inside a try or an async function (a listener, a
+// timer, an observer): there, in a script cut off from the extension, sendRuntime's throw is an
+// uncaught "Extension context invalidated" on the extension's card.
+export function askRuntime<M extends RuntimeMessage>(message: M, tag: string): Promise<ReplyOf<M> | undefined> {
+  try {
+    return bestEffort(sendRuntime(message), tag);
+  } catch (e) {
+    return bestEffort(Promise.reject<ReplyOf<M> | undefined>(e), tag);
+  }
 }
 
 // Sent to a tab's content scripts (the widget, page-agent).
@@ -50,5 +63,11 @@ export function onRuntime<T extends RuntimeType>(
     if (reply !== undefined) sendResponse(reply);
   };
   browser.runtime.onMessage.addListener(listener);
-  return () => browser.runtime.onMessage.removeListener(listener);
+  return () => {
+    try {
+      browser.runtime.onMessage.removeListener(listener);
+    } catch {
+      // a script cut off from the extension (reloaded under its page): nothing left to remove it from
+    }
+  };
 }

@@ -3,6 +3,35 @@
 What changed in each version of Teseo. Versions before 0.61.0 are not listed here; see
 the git tags and their commits.
 
+## 0.81.4
+
+### Changed
+- The tools that create things load a group per kind of thing: `tools.load` offers `create-skills`,
+  `create-templates`, `create-tools`, `create-actions` and `create-agents` instead of one group with the twelve
+  tools, each with the skills that guide it. Saving a page widget action loads its two tools, so the requests that
+  follow carry far fewer tool definitions. A conversation that loaded the one group before has them all loaded.
+
+### Fixed
+- A page left open while the extension is reloaded or updated no longer fills the extension's card with
+  *Uncaught Error: Extension context invalidated* from the page widget: its script, cut off from the extension,
+  now stops quietly. An action you run there still says the extension may have been reloaded.
+
+## 0.81.3
+
+### Added
+- A step's reads that touch no page run at once: the calls next to each other that only read an MCP server, the
+  web search, the saved conversations, memory or bookmarks no longer wait for each other. Every other call still runs
+  alone, in the model's order, and the results reach the model in the order it called them. The system prompt says so
+  in a part of its own, **Reads at once** (Options → Prompt preview), sent while an MCP server, the history or
+  memory is on.
+- `tools.read_more` takes `find`: the places of a cut result that contain a text, in any case, each with the
+  character it is at and what is around it, so the model goes to what it looks for instead of reading part by part.
+
+### Changed
+- What was cut of a tool result or an attached file is kept across a restart of the extension's service worker (in
+  the browser's session storage: in memory, never on disk), so `tools.read_more` still reads on after the browser
+  put it to sleep. Not after the browser closes.
+
 ## 0.81.2
 
 ### Added

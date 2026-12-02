@@ -38,7 +38,7 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 const toolTokens = (tools: ToolInfo[]) => Math.round(JSON.stringify(toOpenAITools(tools.map(toSpec))).length / CHARS_PER_TOKEN / 100) * 100;
 
 // tools.load's texts: it is in no tool's list (it is made for each run, tools/load).
-const LOAD_TEXTS = ['tools.load_description', 'tools.load_group', 'tools.load_create', 'tools.load_builtin', 'tools.load_skills', 'tools.load_first', 'tools.load_mcp_one', 'tools.load_mcp_many', 'tools.load_more', 'result.tools_loaded'] as const;
+const LOAD_TEXTS = ['tools.load_description', 'tools.load_group', 'tools.load_create_skills', 'tools.load_create_templates', 'tools.load_create_tools', 'tools.load_create_actions', 'tools.load_create_agents', 'tools.load_builtin', 'tools.load_skills', 'tools.load_first', 'tools.load_mcp_one', 'tools.load_mcp_many', 'tools.load_more', 'result.tools_loaded'] as const;
 
 type Tab = 'tools' | 'matching' | 'demand' | 'mentions' | 'texts' | 'limits';
 // The tab a deep link opens.

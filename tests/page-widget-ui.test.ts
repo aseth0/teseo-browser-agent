@@ -419,3 +419,94 @@ describe('the page widget where the chat cannot float', () => {
   });
 
 });
+
+// The extension reloaded or updated under an open page (fakes/panel cutOff): the copy of the widget left
+// there can no longer reach it, and every call it makes into it throws "Extension context invalidated".
+// It leaves the page without a word; only what the user starts themself says that no answer came.
+describe('the page widget cut off from the extension', () => {
+  const counter: WidgetActionInfo = { id: 'w1', name: 'Comments', input: 'none', load: true, reads: { n: '{{selector:.count}}' } };
+  const runs = () => fake.ports.filter((p) => p.name === WIDGET_RUN);
+  const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  // What would show on the extension's card: errors no one caught, in a listener, a timer or a promise.
+  const uncaught: string[] = [];
+  const onError = (e: ErrorEvent) => (e.preventDefault(), uncaught.push(e.message));
+  const onThrown = (e: unknown) => void uncaught.push(String(e));
+  let revive: (() => void) | undefined;
+  beforeEach(() => {
+    fake.ports.length = 0;
+    uncaught.length = 0;
+    document.body.innerHTML = '<span class="count">3</span>';
+    actions = [counter, summarize];
+    window.addEventListener('error', onError);
+    process.on('uncaughtException', onThrown);
+    process.on('unhandledRejection', onThrown);
+  });
+  afterEach(() => {
+    revive?.();
+    revive = undefined;
+    window.removeEventListener('error', onError);
+    process.off('uncaughtException', onThrown);
+    process.off('unhandledRejection', onThrown);
+  });
+  const gone = () => {
+    expect(hosts()).toEqual([]);
+    expect(observing.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(window.__browserAgentWidget).toBe(false); // the new extension's copy may start
+  };
+
+  it('leaves the page quietly, though its on-load actions ran before: their ports are not touched again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    widget();
+    await tick(1020);
+    runs()[0]!.send({ type: 'reply', reply: { badge: '3', outputs: [] } });
+    await tick(0);
+    expect(root().querySelector('.count')!.textContent).toBe('3');
+    revive = fake.cutOff();
+    await tick(1000); // its watch notices
+    gone();
+    vi.useRealTimers();
+    await settle();
+    expect(uncaught).toEqual([]);
+  });
+
+  it('leaves the page quietly with an on-load action and a card run still going', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    widget();
+    await tick(1020);
+    asUser(root().querySelector('.menu button[aria-label="Summarize"]')!, new MouseEvent('click', { bubbles: true }));
+    await tick(0);
+    expect(runs()).toHaveLength(2); // neither answered
+    revive = fake.cutOff();
+    await tick(1000);
+    gone();
+    vi.useRealTimers();
+    await settle();
+    expect(uncaught).toEqual([]);
+  });
+
+  it('before it notices: the bubble, folding the chat and hiding it throw nothing', async () => {
+    await load();
+    asUser(root().querySelector('.menu button[aria-label="Open the chat here"]')!, new MouseEvent('click', { bubbles: true }));
+    await settle();
+    const bar = roots.findLast((r) => r.querySelector('.floating-bar'))!;
+    const bubble = roots.findLast((r) => r.querySelector('.bubble'))!;
+    revive = fake.cutOff();
+    asUser(bar.querySelector('button[aria-label^="Fold it"]')!, new MouseEvent('click', { bubbles: true }));
+    asUser(bubble.querySelector('.bubble')!, new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    asUser(bar.querySelector('button[aria-label^="Close it"]')!, new MouseEvent('click', { bubbles: true }));
+    asUser(bubble.querySelector('.menu button[aria-label="Hide on this site"]')!, new MouseEvent('click', { bubbles: true }));
+    await settle(30);
+    expect(hosts()).toEqual([]);
+    expect(uncaught).toEqual([]);
+  });
+
+  it('an action the user runs says that no answer came', async () => {
+    await load();
+    revive = fake.cutOff();
+    asUser(root().querySelector('.menu button[aria-label="Summarize"]')!, new MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(root().querySelector('.pop .error')!.textContent).toContain('No answer from the extension: it may have been reloaded.');
+    expect(uncaught).toEqual([]);
+  });
+});

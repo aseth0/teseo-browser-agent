@@ -35,7 +35,7 @@ describe('the tools that create things on demand', () => {
   it('are left out, with tools.load instead, until the conversation loads them', () => {
     const fresh = withOnDemand(opts, [ask], [], create);
     expect(names(fresh)).toEqual(['browser.find', 'skills.read', LOAD_TOOL]);
-    expect(fresh.tools.registry.list().at(-1)!.description).toContain('- create: save, try, edit and delete skills');
+    expect(fresh.tools.registry.list().at(-1)!.description).toContain('- create-skills: save and delete skills (skills.save, skills.delete)');
     expect(withOnDemand(opts, [ask, ...loadCall('l1', ['create'])], [], create)).toBe(opts);
     // One the message mentions goes as it is; nothing of the group offered (Builder on): nothing changes.
     expect(names(withOnDemand(opts, [ask], ['skills.save'], create))).toContain('skills.save');
@@ -46,7 +46,9 @@ describe('the tools that create things on demand', () => {
   });
 
   it('count as loaded only by a call that went, with a list of groups', () => {
-    expect(loadedGroups([ask, ...loadCall('l1', ['create'])])).toEqual(new Set(['create']));
+    expect(loadedGroups([ask, ...loadCall('l1', ['create-actions'])])).toEqual(new Set(['create-actions']));
+    // A conversation from before the groups were split loaded them all as one.
+    expect(loadedGroups([ask, ...loadCall('l1', ['create'])])).toEqual(new Set(['create', 'create-skills', 'create-templates', 'create-tools', 'create-actions', 'create-agents']));
     expect(loadedGroups([ask, ...loadCall('l2', 'create')])).toEqual(new Set());
     const failed = loadCall('l3', ['create']);
     (failed[1]!.parts[0] as { isError?: boolean }).isError = true;
@@ -55,9 +57,9 @@ describe('the tools that create things on demand', () => {
     expect(createOnDemand({ providers: [], systemPrompt: '', tools: { createOnDemand: false } })).toBe(false);
   });
 
-  it('are offered from the step after tools.load, and tools.load no longer', async () => {
+  it('are offered from the step after tools.load, a group per kind of thing, the others still to load', async () => {
     const provider = scripted([
-      [{ type: 'tool-call', id: 'c1', name: 'tools__load', args: { groups: ['create'] } }, { type: 'done', stopReason: 'tool_calls' }],
+      [{ type: 'tool-call', id: 'c1', name: 'tools__load', args: { groups: ['create-skills'] } }, { type: 'done', stopReason: 'tool_calls' }],
       [{ type: 'tool-call', id: 'c2', name: 'skills__save', args: {} }, { type: 'done', stopReason: 'tool_calls' }],
       [{ type: 'text-delta', text: 'Saved' }, { type: 'done', stopReason: 'stop' }],
     ]);
@@ -66,10 +68,11 @@ describe('the tools that create things on demand', () => {
     const offered = requests.map((r) => (r.tools ?? []).map((t) => t.name));
     expect(offered[0]).toContain('tools__load');
     expect(offered[0]).not.toContain('skills__save');
-    expect(offered[1]).toContain('skills__save');
-    expect(offered[1]).not.toContain('tools__load');
+    expect(offered[1]).toEqual(['browser__find', 'skills__read', 'skills__save', 'skills__delete', 'tools__load']);
+    expect(requests[1]!.tools!.at(-1)!.description).not.toContain('create-skills');
+    expect(requests[1]!.tools!.at(-1)!.description).toContain('- create-actions: save and delete page widget actions');
     const results = events.flatMap((e) => (e.type === 'message' && e.message.role === 'tool' ? e.message.parts : []));
-    expect(results[0]).toMatchObject({ content: text('result.tools_loaded', { group: 'create', tools: CREATE_TOOLS.map(toWireName).join(', ') }) });
+    expect(results[0]).toMatchObject({ content: text('result.tools_loaded', { group: 'create-skills', tools: 'skills__save, skills__delete' }) });
     expect(results[1]).toMatchObject({ content: 'ran skills.save' });
   });
 
@@ -82,8 +85,10 @@ describe('the tools that create things on demand', () => {
     const load = sent.tools.registry.get(toWireName(LOAD_TOOL))!;
     const line = text('tools.load_skills', { skills: 'create-skill' });
     expect(load.description).toContain(stripMarks(line));
-    const reply = await load.run({ groups: ['create'] }, { settings: TOOL_SETTINGS, signal: new AbortController().signal });
-    expect(reply).toMatchObject({ text: `${text('result.tools_loaded', { group: 'create', tools: CREATE_TOOLS.map(toWireName).join(', ') })} ${line}` });
+    const reply = await load.run({ groups: ['create-skills'] }, { settings: TOOL_SETTINGS, signal: new AbortController().signal });
+    expect(reply).toMatchObject({ text: `${text('result.tools_loaded', { group: 'create-skills', tools: 'skills__save, skills__delete' })} ${line}` });
+    // Each group with its own: none of the agents' while create-agent is off.
+    expect(groups.map((g) => g.skills)).toEqual([['create-skill'], [], [], [], []]);
     // None of them on, or no skills.load to load them with: nothing said of them.
     expect(onDemandGroups(settings, withLoad.list(), { create: true })[0]!.skills).toEqual([]);
     expect(onDemandGroups(settings, all.list(), { create: true, skills })[0]!.skills).toEqual([]);
@@ -102,7 +107,7 @@ describe('the tools that create things on demand', () => {
     const trimmed = sent.tools.registry.get(toWireName('templates.run'))!;
     const props = (trimmed.inputSchema as { properties: Record<string, { type: string; description: string; items?: unknown }> }).properties;
     // The real schema's draft parameter, only named: a rename would leave it whole (and this fails).
-    const first = stripMarks(text('tools.load_first', { argument: 'views', group: 'create' }));
+    const first = stripMarks(text('tools.load_first', { argument: 'views', group: 'create-templates' }));
     expect(props.views).toEqual({ type: 'array', description: first });
     expect(Object.keys(props)).toEqual(Object.keys((run.inputSchema as { properties: object }).properties));
     expect(trimmed.description).toBe(stripMarks(text('tools.templates_run_saved')));
@@ -117,7 +122,7 @@ describe('the tools that create things on demand', () => {
     setTextOverrides({ 'tool:templates.run': 'Mine, with views.' });
     expect(sent.tools.registry.specs().find((t) => t.name === toWireName('templates.run'))!.description).toBe(text('tools.templates_run_saved'));
     setTextOverrides({});
-    await sent.tools.registry.get(toWireName(LOAD_TOOL))!.run({ groups: ['create'] }, { settings: TOOL_SETTINGS, signal: new AbortController().signal });
+    await sent.tools.registry.get(toWireName(LOAD_TOOL))!.run({ groups: ['create-templates'] }, { settings: TOOL_SETTINGS, signal: new AbortController().signal });
     const next = (await sent.tools.refresh!(sent.tools.registry))!;
     expect(next.get(toWireName('templates.run'))).toBe(run);
     expect(next.list().map((t) => t.name).indexOf('templates.run')).toBe(1);
@@ -137,7 +142,7 @@ describe('the tools that create things on demand', () => {
     setValueMarking(true); // as the background runs
     try {
       const sent = withOnDemand({ ...opts, tools: { ...opts.tools, registry: r } }, [ask], [], onDemandGroups(settings, r.list(), { create: true }));
-      const marked = text('tools.load_first', { argument: 'views', group: 'create' });
+      const marked = text('tools.load_first', { argument: 'views', group: 'create-templates' });
       expect(stripMarks(marked)).not.toBe(marked);
       // Tool definitions go to the model as they are: a mark in one would reach it.
       expect(JSON.stringify(sent.tools.registry.specs())).not.toMatch(/[\uE000-\uF8FF]/);
@@ -159,8 +164,8 @@ describe('an MCP server\'s tools on demand', () => {
 
   it('go as a line of tools.load, with create, for every agent; off by default', () => {
     const groups = onDemandGroups(jira, r.list(), { create: true });
-    expect(groups.map((g) => g.id)).toEqual(['create', 'mcp:jira']);
-    expect(stripMarks(groups[1]!.what())).toBe('the 8 tools of the MCP server jira (t1, t2, t3, t4, t5, t6, … and 2 more)');
+    expect(groups.map((g) => g.id)).toEqual(['create-skills', 'create-templates', 'create-tools', 'create-actions', 'create-agents', 'mcp:jira']);
+    expect(stripMarks(groups.at(-1)!.what())).toBe('the 8 tools of the MCP server jira (t1, t2, t3, t4, t5, t6, … and 2 more)');
     const sent = withOnDemand(opts, [ask], [], groups);
     expect(names(sent)).toEqual(['browser.find', LOAD_TOOL]);
     expect(sent.tools.registry.list().at(-1)!.description).toContain('- mcp:jira: the 8 tools');
@@ -174,13 +179,13 @@ describe('an MCP server\'s tools on demand', () => {
     const groups = onDemandGroups(jira, r.list(), { create: true });
     const sent = withOnDemand(opts, [ask], [], groups);
     const load = sent.tools.registry.get(toWireName(LOAD_TOOL))!;
-    await expect(load.run({ groups: ['nowhere'] }, { settings: TOOL_SETTINGS, signal: new AbortController().signal })).rejects.toThrow('No such group: choose from create, mcp:jira.');
+    await expect(load.run({ groups: ['nowhere'] }, { settings: TOOL_SETTINGS, signal: new AbortController().signal })).rejects.toThrow('No such group: choose from create-skills, create-templates, create-tools, create-actions, create-agents, mcp:jira.');
     await load.run({ groups: ['mcp:jira'] }, { settings: TOOL_SETTINGS, signal: new AbortController().signal });
     const next = (await sent.tools.refresh!(sent.tools.registry))!;
     const offered = next.list().map((t) => t.name);
     expect(offered).toContain('mcp.jira.t1');
     expect(offered).not.toContain('skills.save');
-    expect(next.get(toWireName(LOAD_TOOL))!.description).toContain('- create:');
+    expect(next.get(toWireName(LOAD_TOOL))!.description).toContain('- create-skills:');
     expect(next.get(toWireName(LOAD_TOOL))!.description).not.toContain('mcp:jira');
   });
 
@@ -213,6 +218,9 @@ describe('the skills that guide the tools that create things', () => {
     expect(sys(held)).not.toContain('create-skill');
     // Loaded in the conversation: listed again (a summary of those turns cannot lose them).
     expect(heldSkills(groups, [ask, ...loadCall('l1', ['create'])])).toEqual([]);
+    // One group loaded: its own and the one that guides them all come, the other groups' stay out.
+    expect(heldSkills(groups, [ask, ...loadCall('l1', ['create-skills'])])).not.toContain('manage-creations');
+    expect(heldSkills(groups, [ask, ...loadCall('l1', ['create-actions'])])).toContain('create-skill');
     // No group: Builder on (no tools that create things offered), another agent, or the switch off.
     expect(heldSkills(onDemandGroups(settings, registry(['browser.find', 'skills.load']).list(), { create: true, skills }), [ask])).toEqual([]);
     expect(heldSkills(onDemandGroups(settings, withLoad, { create: false, skills }), [ask])).toEqual([]);

@@ -109,7 +109,7 @@ const PART_COLORS: Record<string, string> = { 'Your system prompt': 'var(--c-you
 
 // The text that says when each part of the system message is sent (none: always).
 const SYSTEM_PART_TEXTS: Record<string, TextId> = {
-  Agent: 'system.agent', 'Page instructions': 'system.page', 'MCP servers': 'system.mcp', 'Other agents': 'system.agents', 'Date and time': 'system.time', Plan: 'system.plan',
+  Agent: 'system.agent', 'Page instructions': 'system.page', 'MCP servers': 'system.mcp', 'Reads at once': 'system.together', 'Other agents': 'system.agents', 'Date and time': 'system.time', Plan: 'system.plan',
   'Saved conversations': 'system.history', Skills: 'system.skills_header', 'Site templates': 'system.templates', Memory: 'system.memory',
 };
 

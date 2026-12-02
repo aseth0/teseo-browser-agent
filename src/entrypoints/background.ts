@@ -32,8 +32,11 @@ import { moveLegacyPolicies } from '../policy/store';
 import { moveLegacyActionLog } from '../logs/actions';
 import { listenMemoryIndex } from '../background/memory-index';
 import { tabHolds } from '../watches/tab-holds';
+import { setKeptStore } from '../core/kept-results';
+import { sessionKeptStore } from '../background/kept-store';
 
 export default defineBackground(() => {
+  setKeptStore(sessionKeptStore); // what tools.read_more reads on from outlives this worker
   // The settings' changes a page hands over inside the click that made them: first, as the message
   // that woke the worker may be one.
   listenSettingsEdits();

@@ -6,8 +6,7 @@
 // hidden there, nothing of it is in the page). Placed under the end of the selection, away from what the
 // page itself puts there when it can tell: a menu of the page's own (an element laid over the text, fixed
 // or absolutely placed) moves it to another corner. Pressing it keeps the selection.
-import { bestEffort } from '../../core/errors';
-import { onRuntime, sendRuntime } from '../../core/runtime';
+import { askRuntime, onRuntime } from '../../core/runtime';
 import { pageSelection } from '../../speech/selection';
 import { SPEAK_PILL, SPEAK_STOP, SPEAK_TEXT } from '../../speech/protocol';
 import { actionIcon, MAX_PAGE_VALUE, type WidgetActionInfo } from '../protocol';
@@ -224,12 +223,12 @@ export function createSpeakSelection(s: WidgetState, { toChat, theme, speaker: b
     if (reading) {
       reading = false;
       draw();
-      return void bestEffort(sendRuntime({ type: SPEAK_STOP }), 'widget-speak');
+      return void askRuntime({ type: SPEAK_STOP }, 'widget-speak');
     }
     if (!text) return;
     reading = true;
     draw();
-    const r = await bestEffort(sendRuntime({ type: SPEAK_TEXT, text }), 'widget-speak');
+    const r = await askRuntime({ type: SPEAK_TEXT, text }, 'widget-speak');
     if (r && 'started' in r) return;
     reading = false;
     draw();

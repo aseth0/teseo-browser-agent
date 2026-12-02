@@ -2,8 +2,7 @@
 // to another URL (SPAs), while it is shown on the site (started); stopped, nothing of it runs or asks
 // (hidden with its ✕, or the extension reloaded or updated under the page).
 import { browser } from 'wxt/browser';
-import { bestEffort } from '../../core/errors';
-import { sendRuntime } from '../../core/runtime';
+import { askRuntime } from '../../core/runtime';
 import { WIDGET_SETTINGS_KEY } from '../../storage/keys';
 import { onStorageChanged } from '../../storage/watch';
 import { ACTIONS_KEY, WIDGET_ACTIONS } from '../protocol';
@@ -58,7 +57,7 @@ export function createLifecycle(s: WidgetState, { render }: Pick<WidgetHost, 're
     }
   };
   const update = async () => {
-    const reply = await bestEffort(sendRuntime({ type: WIDGET_ACTIONS }), 'widget');
+    const reply = await askRuntime({ type: WIDGET_ACTIONS }, 'widget');
     if (!started) return false; // stopped meanwhile: it builds nothing
     const next = reply?.actions ?? [];
     const shown = next.length > 0 || !!reply?.always; // the bubble alone opens the chat

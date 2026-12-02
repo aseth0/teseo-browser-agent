@@ -114,6 +114,8 @@ function startWidget(site: string, place: WidgetPlace) {
     try {
       lifecycle.stop();
       chat.close(false);
+    } catch (e) {
+      if (!cutOff()) console.error('[widget]', e); // cut off: said nowhere, it is the reload's doing
     } finally {
       repaintUntil = 0;
       gone.abort();
