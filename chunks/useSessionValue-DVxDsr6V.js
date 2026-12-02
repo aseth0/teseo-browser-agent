@@ -1,0 +1,1 @@
+import{Gt as e,Xn as t,qt as n}from"./useSettings-LevWUecg.js";function r(r){return e(()=>n(`session`,r),e=>t(`session`,r,t=>e(t.newValue)),void 0,`[${r}]`,r)}export{r as t};

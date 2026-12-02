@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/style-BO788xCY.css"])))=>i.map(i=>d[i]);
+import{t as e}from"./ticket-gate-DG1wkRYV.js";import{t}from"./preload-helper-DSTXd-68.js";e(()=>t(()=>import(`./chat-main-BNnclbvJ.js`),__vite__mapDeps([0]))).catch(e=>console.error(`[chat]`,e));
