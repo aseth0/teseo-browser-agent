@@ -7,7 +7,7 @@ import { limit, type LimitId } from './limits';
 import { markValue, stripMarks } from './origin-marks';
 import { pastEnd, withReadMore } from './truncate';
 
-export const KEPT_PER_CONVERSATION = 20;
+export const KEPT_PER_CONVERSATION = 200; // every reference of the session store (session-store/) must stay readable
 export const KEPT_CONVERSATIONS = 10;
 
 // A text kept whole: what it came from (a tool's dotted name, an attached file's source), the limit it

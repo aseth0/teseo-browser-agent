@@ -2,12 +2,14 @@
 // went after a tool's result between the model's steps (ui/chat/ToolCallView).
 import { useContext, useEffect, useState } from 'react';
 import { bookmarkUrl } from '../../bookmarks/store';
-import { bookmarkAutoOf, fileOf, historyAutoOf, recordingOf } from '../../context/sources';
+import { bookmarkAutoOf, fileOf, historyAutoOf, recordingOf, sessionPartsOf } from '../../context/sources';
 import type { Message, ToolMatch } from '../../core/types';
 import { Icon, type ChatIconName } from '../chat-icons';
-import { ChatActionsContext } from './contexts';
+import { ChatActionsContext, SessionRefsContext } from './contexts';
+import { SessionRefBadge } from './SessionRefBadge';
 import { replacedInMessage, replacedInResult, ReplacedContext, type ReplacedView } from './replaced';
 import { memoryAttached, memoryAutoAttached, memoryIndexAttached, stepAttached, webUrlOf, type ToolResultPart } from './turns';
+import { plural } from '../../core/util';
 
 // What went with a message besides its text: the files and recordings you attached, and the groups of
 // what went on its own (auto-attach, memory, site skills), then what the word blacklist replaced in it.
@@ -26,6 +28,7 @@ export function messageAttached(message: Message, openMemory?: () => void, repla
     groups: [
       ...(auto.length ? [{ key: 'history', icon: 'history' as const, label: 'Saved conversations that match your message', entries: auto.map((a) => ({ text: a.title, pct: a.match })) }] : []),
       ...(autoBookmarks.length ? [{ key: 'bookmarks', icon: 'bookmark' as const, label: 'Bookmarks that match your message', entries: autoBookmarks.map((b) => ({ text: b.title, pct: b.match, url: b.url, bookmarkId: b.id })) }] : []),
+      ...sessionGroup(sources, 'Session parts that match your message'),
       ...(memoryAuto.length ? [{ key: 'memory-auto', icon: 'memory' as const, label: 'Memory that matches your message', entries: memoryAuto.map((t) => ({ text: t })), open: openMemory }] : []),
       ...memory.map((m) => ({ key: `memory-${m.host}`, icon: 'memory' as const, label: `Memory for ${m.host}`, entries: m.items.map((t) => ({ text: t })), open: openMemory })),
       ...memoryIndexAttached(message).map((m) => ({ key: `memory-index-${m.host}`, icon: 'memory' as const, label: `Memory for ${m.host}, by title: the model reads one if it needs it`, entries: m.titles.map((t) => ({ text: t })), open: openMemory })),
@@ -81,17 +84,22 @@ export function toolMatchGroups(match: ToolMatch | undefined): AutoGroup[] {
 export function AttachedChips({ message, className, shown, onShow }: { message: Message; className: string; shown?: string; onShow?: (key: string | undefined) => void }) {
   const { openMemory } = useContext(ChatActionsContext);
   const { files, recorded, groups } = messageAttached(message, openMemory, useContext(ReplacedContext));
+  // Those now sent as their session store reference, in the same order as `files` and `recorded`.
+  const refs = useContext(SessionRefsContext).parts;
+  const textParts = message.parts.filter((p) => p.type === 'text');
+  const fileRefs = textParts.filter((p) => fileOf(p.source) !== undefined).map((p) => refs.get(p));
+  const recordingRefs = textParts.filter((p) => recordingOf(p.source)).map((p) => refs.get(p));
   if (!files.length && !recorded.length && !groups.length) return null;
   return (
     <div className={className}>
       {files.map((name, i) => (
         <span key={`f${i}`} className="mention" title="A text file you attached, sent with this message (Layers shows it)">
-          <Icon name="file" size={12} /> {name}
+          <Icon name="file" size={12} /> {name}{fileRefs[i] && <> <SessionRefBadge id={fileRefs[i]} /></>}
         </span>
       ))}
       {recorded.map((r, i) => (
         <span key={`r${i}`} className="mention" title="A recording of the page's requests, sent with this message (Layers shows it)">
-          <Icon name="record" size={12} /> recording · {r.calls} {r.calls === 1 ? 'call' : 'calls'} · {r.site}
+          <Icon name="record" size={12} /> recording · {plural(r.calls, 'call')} · {r.site}{recordingRefs[i] && <> <SessionRefBadge id={recordingRefs[i]} /></>}
         </span>
       ))}
       <AutoAttached groups={groups} shown={shown} onShow={onShow} />
@@ -107,9 +115,17 @@ export function stepGroups(result: ToolResultPart, openMemory?: () => void, repl
   return [
     ...(memory.length ? [{ key: 'memory', icon: 'memory' as const, label: "Memory that matches the model's reply", entries: memory.map((t) => ({ text: t })), open: openMemory }] : []),
     ...(bookmarks.length ? [{ key: 'bookmarks', icon: 'bookmark' as const, label: "Bookmarks that match the model's reply", entries: bookmarks.map((b) => ({ text: b.title, pct: b.match, url: b.url, bookmarkId: b.id })) }] : []),
+    ...sessionGroup((result.attached ?? []).map((a) => a.source), "Session parts that match the model's step"),
     ...(plan.length ? [{ key: 'plan', icon: 'plan' as const, label: 'Plan reminder', entries: plan.map((t) => ({ text: t })) }] : []),
     ...(masked ? [masked] : []),
   ];
+}
+
+// The parts of the session store's references attached on their own (session-store/attach), each with its
+// match (by words, or how close in meaning for one its words would not have attached).
+function sessionGroup(sources: (string | undefined)[], label: string): AutoGroup[] {
+  const parts = sources.flatMap((s) => sessionPartsOf(s)?.parts ?? []);
+  return parts.length ? [{ key: 'session-parts', icon: 'result', label, entries: parts.map((p) => ({ text: `${p.id} · part ${p.part} of ${p.parts}`, pct: p.byMeaning ? p.meaning : p.match, ...(p.byMeaning && { note: 'by meaning' }) })) }] : [];
 }
 
 // What went with your message on its own (auto-attach, memory, site skills): one quiet line, a small

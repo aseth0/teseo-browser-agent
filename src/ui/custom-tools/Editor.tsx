@@ -4,7 +4,7 @@
 // has been through them, and the side card counts what is left.
 import { useState } from 'react';
 import type { ToolInfo } from '../../core/protocol';
-import { plural } from '../../core/util';
+import { ellipsis, plural } from '../../core/util';
 import { baseParams, customSchema } from '../../tools/custom/runtime';
 import { suggestName } from '../../tools/custom/suggest-name';
 import { VALUE, type CustomTool, type ParamRule } from '../../tools/custom/types';
@@ -145,7 +145,7 @@ export function CustomToolEditor({ custom, customs, catalog, onClose }: { custom
 
           {d.kind === 'script' && draft.http && (
             <GuideStep {...step('reaches')} summary={reachesLine(draft)}>
-              <ScriptReaches draft={draft} patch={d.patch} tools={d.bases.map((t) => t.name).filter((n) => n !== 'agents.ask')} problemsAt={problemsAt} />
+              <ScriptReaches draft={draft} patch={d.patch} tools={d.bases.map((t) => t.name).filter((n) => n !== 'agent.ask')} problemsAt={problemsAt} />
             </GuideStep>
           )}
 
@@ -191,7 +191,7 @@ export function CustomToolEditor({ custom, customs, catalog, onClose }: { custom
           )}
 
           {d.kind && (
-            <GuideStep {...step('model')} summary={<><code>{draft.name || '(no name)'}</code>{draft.description ? ` · ${short(draft.description)}` : ''}</>}
+            <GuideStep {...step('model')} summary={<><code>{draft.name || '(no name)'}</code>{draft.description ? ` · ${ellipsis(draft.description, 80)}` : ''}</>}
               about="Last, now that it works: the model decides from these alone when to call it.">
               <NameField draft={draft} customs={customs} onName={(name) => d.patch({ name })} problems={problemsAt('name')} />
               <label><ModelLabel text="Description: what it does and when to use it (the model decides from it alone)" when={WHEN} />
@@ -202,7 +202,7 @@ export function CustomToolEditor({ custom, customs, catalog, onClose }: { custom
           )}
 
           {d.kind && (
-            <GuideStep {...step('organize')} summary={organizeLine(draft)} about="Only for you: the model sees none of it.">
+            <GuideStep {...step('organize')} summary={organizeLine(draft)} about="For you. The model reads a group's name, and what it is for (the group's panel in the list), only where its tools are listed for it to load.">
               <label>Group: its section here and in the tools menus
                 <input aria-label="Group" className="narrow-input" list="custom-tool-groups" value={draft.group ?? ''} placeholder="e.g. Chat"
                   onChange={(e) => d.patch({ group: e.target.value || undefined })} />
@@ -220,7 +220,7 @@ export function CustomToolEditor({ custom, customs, catalog, onClose }: { custom
               <p className="muted">Choose what it is to start.</p>
             ) : d.issues.length ? (
               <>
-                <p>{d.issues.length === 1 ? '1 thing left' : `${d.issues.length} things left`} before it can be saved:</p>
+                <p>{plural(d.issues.length, 'thing')} left before it can be saved:</p>
                 <ul className="guide-left">
                   {ids.filter((id) => left(id)).map((id) => (
                     <li key={id}>
@@ -265,8 +265,6 @@ function NameField({ draft, customs, onName, problems }: { draft: CustomTool; cu
     </>
   );
 }
-
-const short = (text: string) => (text.length > 80 ? `${text.slice(0, 80)}…` : text);
 
 const inputsLine = (c: CustomTool) => {
   const inputs = (c.inputs ?? []).filter((i) => i.name);

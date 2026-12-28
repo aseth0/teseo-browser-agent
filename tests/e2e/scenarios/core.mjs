@@ -13,6 +13,7 @@ Object.assign(EXPECT, {
   'context-unchanged': 'UNCHANGED OK', // the same page on the 2nd message goes as a note (Settings → Compaction → Don't resend)
   'tool-find': /FOUND <untrusted_page_content source="browser\.find">.*button "Buy now" \[ref_\w+\]/,
   'tool-text': 'TEXT OK',
+  'repeat-same': 'REPEAT STOPPED OK', // the same read with the same result: told, then not run, then no tools
   'tool-structured': 'LD OK',
   'tools-offered': ['TOOLS ', 'browser__click', 'templates__run', 'browser.find'], // browser.find: listed in the dropdown (one less offered: AFTER)
 });
@@ -75,10 +76,10 @@ EXPECT['long-reply'] = 'LAST-LINE-OF-REPLY';
 EXPECT['thinking-rejected'] = [HELLO, 'thinking-rejected does not accept the thinking setting: sent without it.'];
 EXPECT['options-sync'] = HELLO;
 EXPECT['step-limit'] = ['CONTINUED OK after 16 rounds', 'MORE OK after 30 rounds', 'Stopped after 15 rounds'];
-EXPECT['page-template'] = ['TEMPLATE OK', 'test-template · main · 4'];
-EXPECT['template-editor'] = ['TEDITOR OK', 'my-template · main · 1'];
+EXPECT['page-template'] = ['TEMPLATE OK']; // and its row among the page bar's matches: test-template · main, 4 found
+EXPECT['template-editor'] = ['TEDITOR OK']; // and its row among the page bar's matches (AFTER)
 EXPECT['skill-catalog'] = 'SKILL OK';
-EXPECT['site-skill'] = ['SITE OK', 'test-site'];
+EXPECT['site-skill'] = ['SITE OK']; // and in the page bar's matches (AFTER)
 EXPECT['skill-editor'] = 'EDITOR OK';
 EXPECT['about-user'] = 'ABOUT OK';
 EXPECT['date-time'] = 'TIME OK';
@@ -112,7 +113,7 @@ Object.assign(SKILLS, {
 });
 EXPECT['compaction-trim'] = ['TRIMMED OK'];
 EXPECT['markdown'] = ['Bold claim', 'first item', 'second item'];
-EXPECT.compaction = ['COMPACTED OK', 'Compacted · 2 turns', 'summarized'];
+EXPECT.compaction = ['COMPACTED OK', 'Compacted · 3 turns', 'summarized'];
 EXPECT['compaction-tool'] = ['COMPACT CALLED', 'TOOL COMPACTED OK'];
 EXPECT['image-upload'] = 'IMAGE OK';
 EXPECT['web-read'] = 'WEB READ OK';

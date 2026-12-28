@@ -14,6 +14,7 @@ import { openWithAgent, type Agent } from './useAgent';
 import type { PageTarget } from './usePageTarget';
 import { agentLabel } from '../../agents/profiles';
 import { FLOATING, FULL, MANAGER } from '../../ui/floating-frame';
+import { chatProject } from './chat-project';
 import { useChatTarget } from './manager-chat';
 import type { SettingsUpdate } from '../../ui/useSettings';
 import { useAttempt } from '../../ui/useAttempt';
@@ -34,7 +35,7 @@ export function useHistory(agent: Agent, settings: Settings, page: PageTarget, o
 
   // Saved when a turn ends, as it goes while one runs, or when another conversation replaces it while
   // a turn runs.
-  const shown = useRef<PanelConversation>({ id: agent.conversationId, history: agent.history, live: agent.live.get().segments, busy: agent.busy });
+  const shown = useRef<PanelConversation>({ id: agent.conversationId, history: agent.history, live: agent.live.get().segments, busy: agent.busy, results: agent.results, subs: agent.subs });
   // What streams in the conversation shown, as it goes (it does not render the panel): saved with it
   // when another replaces it mid-turn. Emptied (stopped just before, or in the history now) it stays
   // until the next render, which takes the history; the next conversation's never takes its place.
@@ -58,19 +59,26 @@ export function useHistory(agent: Agent, settings: Settings, page: PageTarget, o
   useEffect(() => onConversationsDeleted(onDeleted), [onDeleted]);
   useEffect(() => {
     const was = shown.current;
-    if (was.id === agent.conversationId && was.history === agent.history && was.busy === agent.busy) return; // nothing of it changed
+    if (was.id === agent.conversationId && was.history === agent.history && was.busy === agent.busy) {
+      // Nothing of it to save; what its running calls did so far, for when another replaces it.
+      Object.assign(was, { results: agent.results, subs: agent.subs });
+      return;
+    }
     const before = { ...was, live: streamed.current };
-    shown.current = { id: agent.conversationId, history: agent.history, live: agent.live.get().segments, busy: agent.busy };
+    shown.current = { id: agent.conversationId, history: agent.history, live: agent.live.get().segments, busy: agent.busy, results: agent.results, subs: agent.subs };
     streamed.current = shown.current.live;
     const conv = enabled && conversationToSave(before, shown.current);
     if (!conv || isTemporary(conv.id) || deleted.current.has(conv.id)) return;
     const now = Date.now();
     const lastAgent = profile && { agentId: profile.id, agent: agentLabel(profile) };
-    const origin = MANAGER ? { origin: 'manager' as const } : {}; // kept only by its first save
-    const { midTurn, ...saved } = conv;
+    // Kept only by its first save: where it started, and the project chosen for it (chat-project).
+    const origin = { ...(MANAGER && { origin: 'manager' as const }), ...(chatProject() && { projectId: chatProject() }) };
+    const { midTurn, quiet, ...saved } = conv;
     // The retention once per turn, when it ends: none meanwhile.
-    const toSave = { ...saved, createdAt: now, updatedAt: now, site: hostOf(page.url) || undefined, model, providerId: provider?.id, ...lastAgent, ...origin, talkedTo };
-    attempt(saveConversation(toSave, midTurn ? {} : settings.history, { checked: !!checks?.checked(saved.id) }).then((done) => void (done || checks?.onStale(toSave))));
+    // A chapter only (quiet): it stays where it is in the history; refused, it is not worth a conversation
+    // kept apart (the chat then shows the one saved elsewhere, as it does when another chat saves it).
+    const toSave = { ...saved, createdAt: now, updatedAt: now, site: hostOf(page.url) || undefined, model, providerId: provider?.id, ...lastAgent, ...origin, ...(!quiet && { talkedTo }) };
+    attempt(saveConversation(toSave, midTurn || quiet ? {} : settings.history, { checked: !!checks?.checked(saved.id), quiet, midTurn }).then((done) => void (done || quiet || checks?.onStale(toSave))));
   });
 
   // Once, on opening the panel (floating on a page, it goes on with its tab's: useFloatingConversation;

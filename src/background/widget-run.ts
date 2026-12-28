@@ -22,7 +22,7 @@ import { actionOwner, answersInJson, onLoad, pageValues, widgetReads, type Widge
 import { withPageText } from './widget-page-text';
 import { hasModelStep, hasSteps } from '../widget/steps';
 import { readPageValues } from '../context/pipeline';
-import { WIDGET_RUN, type ActionConfirm, type CardDecision, type WidgetConfirmReply, type WidgetRunEvent, type WidgetRunReply, type WidgetRunRequest } from '../widget/protocol';
+import { WIDGET_RUN, type ActionConfirm, type CardAnswer, type WidgetConfirmReply, type WidgetRunEvent, type WidgetRunReply, type WidgetRunRequest } from '../widget/protocol';
 import { runWidgetAction, type ActionAccess, type ActionModel } from '../widget/run';
 import { gatedProvider, unreachable } from '../providers/provider-access';
 import { keepAwake } from './keep-awake';
@@ -62,10 +62,10 @@ const withMarkdown = (reply: WidgetRunReply): WidgetRunReply =>
 // Writes asked in the card (`send`), waiting for its answer: denied once the run stops (the card
 // closed, or the time is up), also when it already had; the run's reply then takes the card's place.
 // `inPage`: the card is in a page (its port a content script's), whose renderer could answer for the
-// user: allowed once at most, never "always" (a site policy kept for good).
+// user: allowed once at most, never "always" or any other site policy kept for good.
 export function cardConfirms(send: (e: WidgetRunEvent) => void, inPage = false) {
-  const waiting = new Map<string, (d: CardDecision) => void>();
-  const confirm = (request: ActionConfirm, signal: AbortSignal) => new Promise<CardDecision>((resolve) => {
+  const waiting = new Map<string, (d: CardAnswer) => void>();
+  const confirm = (request: ActionConfirm, signal: AbortSignal) => new Promise<CardAnswer>((resolve) => {
     if (signal.aborted) return resolve('deny');
     const id = crypto.randomUUID();
     const deny = () => {
@@ -80,7 +80,10 @@ export function cardConfirms(send: (e: WidgetRunEvent) => void, inPage = false) 
     send({ type: 'confirm', id, ...request });
   });
   const answer = (reply: WidgetConfirmReply) => {
-    waiting.get(reply.id)?.(inPage && reply.decision === 'always' ? 'allow' : reply.decision);
+    const decision = inPage && reply.decision !== 'deny' ? 'allow' : reply.decision;
+    // The edited arguments, as texts by field; anything else a page sent in their place is left out.
+    const edits = Object.fromEntries(Object.entries(reply.edits && typeof reply.edits === 'object' ? reply.edits : {}).filter(([, v]) => typeof v === 'string'));
+    waiting.get(reply.id)?.(Object.keys(edits).length ? { decision, edits } : decision);
     waiting.delete(reply.id);
   };
   return { confirm, answer };

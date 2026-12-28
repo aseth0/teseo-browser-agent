@@ -3,6 +3,8 @@
 // kinds: a short fragment (1–20 characters) at least 50 times in a row over at least 400 characters
 // ("^*^*^*…"), and a line or sentence (21–300 characters) at least 8 times in a row. A fragment of only
 // whitespace (indentation, blank lines) is no loop.
+import { ellipsis } from './util';
+
 interface Loop {
   fragment: string; // what it repeats, from where it starts
   start: number; // where the repetition starts in the text
@@ -46,5 +48,5 @@ export const cutAt = (text: string, loop: Loop) => text.slice(0, loop.start + lo
 // The fragment as the chat and the model are told it: at most 40 characters, line breaks as \n.
 export const fragmentShown = (fragment: string) => {
   const one = fragment.replace(/\r?\n/g, '\\n');
-  return one.length > 40 ? `${one.slice(0, 40)}…` : one;
+  return ellipsis(one, 40);
 };

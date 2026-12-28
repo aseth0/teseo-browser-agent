@@ -7,10 +7,9 @@ import { limit } from '../core/limits';
 import { TOOL_NAME } from '../core/tool-registry';
 import { markPageData, stripMarks, text, truncate } from '../core/model-texts';
 import type { JSONSchema, Tool } from '../core/types';
-import { hostOf } from '../core/util';
-import { argumentDetails } from '../core/argument-details';
+import { hostOf, withTimeout } from '../core/util';
+import { argumentDetails, editableArguments } from '../core/argument-details';
 import { errorText } from '../core/errors';
-import { withTimeout } from './in-time';
 
 interface PageToolInfo {
   name: string;
@@ -154,19 +153,21 @@ function withoutTexts(node: unknown): unknown {
 // through the site policy and, by default, the user's confirmation.
 export function pageTool(tabId: number, host: string, info: PageToolInfo): Tool {
   const title = info.title.slice(0, TITLE_SHOWN).trim();
+  const schema = parseSchema(info.inputSchema);
   return {
     name: `webmcp.${info.name}`,
     // Not marked: tool definitions are listed in the panel and are not colored anywhere.
     description: stripMarks(text('webmcp.description', { host, description: info.description.slice(0, limit('webmcpDescription')) })),
-    inputSchema: parseSchema(info.inputSchema),
+    inputSchema: schema,
     source: 'webmcp',
     group: `webmcp:${host}`,
     effect: 'write',
     // The summary names the tool by its checked name: the page's title, any length, could fake it.
     describe: async (args) => ({
       summary: `Run the page's tool "${info.name}"`,
-      details: [...(title && title !== info.name ? [{ label: 'Title (from the page)', value: title }] : []), ...argumentDetails(args)],
+      details: [...(title && title !== info.name ? [{ label: 'Title (from the page)', value: title }] : []), ...argumentDetails(args, schema)],
     }),
+    ...editableArguments(schema),
     run: async (args, ctx) => {
       let result: string | null;
       try {

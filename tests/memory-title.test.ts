@@ -35,7 +35,7 @@ describe('a memory item title', () => {
     expect(system).toContain('- m-idx: Invoices');
     expect(system).not.toContain('Send them to accounting');
     expect(system).toContain('- [m-pin] Language: Answer in English.');
-    const [block] = memorySiteItems([item('m-s', { domains: ['example.com'], title: 'Account', text: 'Use the staging account.' })], 'example.com', []);
+    const [block] = memorySiteItems([item('m-s', { domains: ['example.com'], title: 'Account', text: 'Use the staging account.' })], 'https://example.com/', []);
     expect(stripMarks(block!.text)).toContain('- [m-s] Account: Use the staging account.');
   });
 

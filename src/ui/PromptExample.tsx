@@ -24,7 +24,7 @@ import { AsSentParts, byToolGroup, messageParts, textParts, toolParts } from './
 
 // With an agent (Settings → Agents), as that agent sees it.
 export function Example({ settings: base, data, agent }: { settings: Settings; data: PreviewData; agent?: AgentProfile }) {
-  const { settings, skills, templates, offered, specs, asks, memory, memoryOpts, heldSkills } = useRequestAs(agent, base);
+  const { settings, skills, templates, offered, specs, asks, memory, memoryOpts, heldSkills, sessionStore } = useRequestAs(agent, base);
   const { message, page } = data;
   const meaningOf = usePreviewMeaning(settings, [message], memory);
 
@@ -54,7 +54,7 @@ export function Example({ settings: base, data, agent }: { settings: Settings; d
     const reminders = site.map((s): [string, string] => [`Next turn: ${s.name}`, siteSkillReminder(s.name)]);
     const wire = toOpenAIMessages(undefined, appendContext(typed, context), { keepMarks: true })[0]?.content; // text alone: no images here
     return {
-      system: buildSystemPrompt({ settings, skills, templates, agent, asksAgents: asks, memory, heldSkills }),
+      system: buildSystemPrompt({ settings, skills, templates, agent, asksAgents: asks, memory, heldSkills, sessionStore }),
       user: typeof wire === 'string' ? wire : '',
       userMessage: appendContext(typed, context).at(-1)!,
       results,

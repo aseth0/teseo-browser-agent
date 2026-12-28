@@ -68,13 +68,6 @@ export const joined = (parts: Uint8Array[]) => {
   return out;
 };
 
-export const fromBase64 = (data: string) => {
-  const raw = atob(data);
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return bytes;
-};
-
 // Unpacked as it streams, given up past `cap` bytes (a decompression bomb). Throws when it is not of that format.
 async function unpack(bytes: Uint8Array, format: string, cap: number): Promise<Uint8Array | 'too large'> {
   const reader = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream(format as CompressionFormat)).getReader();

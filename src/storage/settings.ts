@@ -12,6 +12,10 @@ import { hasSecrets, hasUnbound, settleStoredSecrets, splitSecrets, withSecrets,
 import { ENV_PROVIDER_ID, envKeyInjected, injectedBaseURL, normalize } from './settings-migrate';
 import { SETTINGS_KEY, type Settings } from './settings-types';
 import { floatingChatAvailable, speakAvailable } from '../core/build';
+// The one exception to the layers (eslint-rules/layers.mjs): the page widget's view of the settings (WidgetSettings
+// below) is written with them, and asks Speak's rules what it may show. To go once that view is made outside
+// storage/ (by the background, or the widget asking for it), not here.
+// eslint-disable-next-line layers/downward-only -- the widget's view of the settings, above
 import { actionBoxesButton, canRead, planOptions, selectionButtonOn } from '../speech/settings';
 
 // The types nearly every module uses, still from here.

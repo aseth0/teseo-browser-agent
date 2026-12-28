@@ -55,6 +55,7 @@ describe('createQuestions', () => {
 describe("the panel's replies", () => {
   it('deny unless they carry a known decision, and keep only a text comment', () => {
     expect(confirmAnswer({ decision: 'always', comment: 'ok' })).toEqual({ decision: 'always', comment: 'ok' });
+    expect(confirmAnswer({ decision: 'reads' })).toEqual({ decision: 'reads' });
     expect(confirmAnswer({ decision: 'yes', comment: { x: 1 } })).toEqual({ decision: 'deny' });
     expect(confirmAnswer({ decision: undefined })).toEqual({ decision: 'deny' });
     expect(confirmAnswer({ decision: 'allow', edits: { description: 'New', n: 2 } })).toEqual({ decision: 'allow', edits: { description: 'New' } });

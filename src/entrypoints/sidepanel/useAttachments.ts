@@ -9,7 +9,7 @@ import { browser } from 'wxt/browser';
 import { limit } from '../../core/limits';
 import type { ImagePayload } from '../../core/types';
 import { errorText } from '../../core/errors';
-import { shrinkImage } from '../../core/image';
+import { blobOf, shrinkImage } from '../../core/image';
 import type { AudioAttach } from '../../audio/protocol';
 import type { PdfContent } from '../../context/attached-file';
 import { isPdf, MAX_PDF, readPdf } from './pdf';
@@ -24,10 +24,14 @@ const isText = (f: Blob) => f.type.startsWith('text/') || /^application\/(json|x
 export const ATTACHABLE = ['image/*', 'text/*', 'application/pdf', '.pdf', ...TEXT_EXTENSIONS.map((x) => `.${x}`)].join(',');
 const MAX_TEXT_FILE = 5 * 1024 * 1024; // a text file this big is not read at all
 // A file attached: its name and what it says (cut when it goes, Settings → Limits), a PDF's content,
-// or a tab's audio transcribed. `id`: which one, to remove it (and to key it while shown).
-export type AttachedFile = { id: string; name: string } & ({ text: string } | { pdf: PdfContent } | { audio: AudioAttach });
+// or a tab's audio transcribed. `id`: which one, to remove it (and to key it while shown). `original`:
+// the file as it came, kept for the session when it goes (session-files/store).
+export type AttachedFile = { id: string; name: string; original?: Blob } & ({ text: string } | { pdf: PdfContent } | { audio: AudioAttach });
 // An image attached, with its id as a file's; `of`: the PDF it is a page of, removed with it.
-interface AttachedImage { id: string; image: ImagePayload; of?: string }
+// `original`: the picture as it came, and its name, kept for the session as a file's.
+export interface AttachedImage { id: string; image: ImagePayload; of?: string; original?: { name: string; blob: Blob } }
+// The name of an image that has none of its own (pasted, a screenshot): by its type.
+const imageName = (b: Blob) => (b instanceof File && b.name ? b.name : `image.${b.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png'}`);
 const MAX_IMAGE = 20 * 1024 * 1024; // a picture this big is not read at all
 const tooMany = (max: number, out: number) => `At most ${max} images per message (Settings → Limits): ${out} left out.`;
 export function useAttachments() {
@@ -46,7 +50,7 @@ export function useAttachments() {
     for (const f of texts) {
       const name = f instanceof File ? f.name : 'pasted text';
       if (f.size > MAX_TEXT_FILE) notes.push(`"${name}" is too big (at most ${MAX_TEXT_FILE / 1024 / 1024} MB).`);
-      else read.push({ id: crypto.randomUUID(), name, text: await f.text() });
+      else read.push({ id: crypto.randomUUID(), name, text: await f.text(), original: f });
     }
     const max = limit('imagesPerMessage');
     let room = max - images.length;
@@ -58,7 +62,7 @@ export function useAttachments() {
         continue;
       }
       try {
-        taken.push({ id: crypto.randomUUID(), image: await shrinkImage(b, limit('imageSize')) });
+        taken.push({ id: crypto.randomUUID(), image: await shrinkImage(b, limit('imageSize')), original: { name: imageName(b), blob: b } });
       } catch {
         notes.push('An image could not be read.');
       }
@@ -76,7 +80,7 @@ export function useAttachments() {
         if (!got.pdf) continue;
         const id = crypto.randomUUID();
         const pages = await Promise.all(got.images.map((page) => shrinkImage(page, limit('imageSize'))));
-        read.push({ id, name, pdf: got.pdf });
+        read.push({ id, name, pdf: got.pdf, original: f });
         for (const image of pages) taken.push({ id: crypto.randomUUID(), image, of: id });
         room -= pages.length;
       } catch (e) {
@@ -94,7 +98,15 @@ export function useAttachments() {
     const max = limit('imagesPerMessage');
     const room = Math.max(0, max - images.length);
     const notes = [added.length > room && tooMany(max, added.length - room), note].filter(Boolean);
-    setImages((now) => [...now, ...added.slice(0, room).map((image) => ({ id: crypto.randomUUID(), image }))].slice(0, max));
+    // Kept for the session as they came (a screenshot), as "screenshot.jpg".
+    const original = (image: ImagePayload) => {
+      try {
+        return { original: { name: `screenshot.${image.mediaType === 'image/png' ? 'png' : 'jpg'}`, blob: blobOf(image) } };
+      } catch {
+        return {}; // not base64: shown, not kept
+      }
+    };
+    setImages((now) => [...now, ...added.slice(0, room).map((image) => ({ id: crypto.randomUUID(), image, ...original(image) }))].slice(0, max));
     setNote(notes.join(' '));
   };
 
@@ -118,7 +130,8 @@ export function useAttachments() {
         if (!area) return; // cancelled
       }
       const shot = await (await fetch(await browser.tabs.captureVisibleTab(tab.windowId, { format: 'png' }))).blob();
-      await add([area ? await crop(shot, area) : shot]);
+      const taken = area ? await crop(shot, area) : shot;
+      await add([new File([taken], 'screenshot.png', { type: taken.type || 'image/png' })]); // kept for the session by that name
     } catch (e) {
       setNote(`Could not capture the page (${errorText(e)}). Allowing access to all websites, or opening the panel with the extension's icon, lets it.`);
     }

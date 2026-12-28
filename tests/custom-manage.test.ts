@@ -10,7 +10,7 @@ vi.mock('wxt/browser', () => ({ browser: fakeBrowser(storage) }));
 const { customToolStore } = await import('../src/tools/custom/store');
 const { manageCustomTools } = await import('../src/tools/custom/manage');
 const { editedArgs, readSaveArgs, savedArgs } = await import('../src/tools/custom/draft');
-const { upgradeBuilder } = await import('../src/agents/builder');
+const { builderProfile, upgradeBuilder } = await import('../src/agents/builder');
 const { SCRIPT_SHAPES } = await import('../src/tools/custom/validate');
 
 const ctx = { signal: new AbortController().signal } as ToolContext;
@@ -217,9 +217,15 @@ describe('custom_tools.delete', () => {
 describe('a Builder stored before', () => {
   it('gets the new tools, but not one the user took away', () => {
     const before = { tools: ['custom_tools.save', 'web.read'], skills: [], builderSkills: [] } as never;
-    expect(upgradeBuilder(before).tools).toEqual(['custom_tools.save', 'web.read',
-      'actions.delete', 'actions.read', 'agents.delete', 'browser.click', 'browser.find_in_dom', 'browser.get_html', 'browser.navigate', 'browser.press_key', 'browser.scroll', 'browser.select', 'browser.type',
-      'custom_tools.delete', 'custom_tools.edit', 'custom_tools.read', 'custom_tools.try', 'skills.delete', 'skills.read', 'templates.delete']);
+    const upgraded = upgradeBuilder(before).tools;
+    const [kept, gained] = [upgraded.slice(0, 2), upgraded.slice(2)];
+    // Its own stay first; the new ones follow, each once and one Builder comes with now.
+    expect(kept).toEqual(['custom_tools.save', 'web.read']);
+    expect(gained).toEqual(expect.arrayContaining(['custom_tools.edit', 'custom_tools.try', 'skills.read', 'browser.click']));
+    expect(new Set(upgraded).size).toBe(upgraded.length);
+    expect(gained.filter((t) => !builderProfile().tools.includes(t))).toEqual([]);
+    // One it came with at first and no longer has was taken away by the user: not given back.
+    expect(upgraded).not.toContain('browser.find');
     const after = { tools: ['web.read'], skills: [], builderSkills: [], builderTools: upgradeBuilder(before).builderTools } as never;
     expect(upgradeBuilder(after).tools).toEqual(['web.read']);
   });

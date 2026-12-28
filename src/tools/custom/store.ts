@@ -12,7 +12,7 @@ import type { CustomTool } from './types';
 // What a tool does, as a sync compares it (tools/custom/sources): its request (with its headers' names)
 // or code, and its parameters; not its description or labels, nor what only the user sets.
 export const whatItDoes = (c: CustomTool) =>
-  JSON.stringify([c.base, c.params, c.inputs ?? [], c.http && { method: c.http.method, url: c.http.url, body: c.http.body, extract: c.http.extract, headers: (c.http.headers ?? []).map((h) => h.name) }, c.script ?? '', c.uses ?? []]);
+  JSON.stringify([c.base, c.params, c.inputs ?? [], c.http && { method: c.http.method, url: c.http.url, body: c.http.body, extract: c.http.extract, headers: (c.http.headers ?? []).map((h) => h.name) }, c.script ?? '', c.uses ?? [], ...(c.background ? ['background'] : [])]);
 
 // What its secrets are kept for: whatItDoes, the same whatever order storage.local gives its keys in.
 const secretsBoundTo = (c: CustomTool) => stableJson(JSON.parse(whatItDoes(c)));

@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { isImagesPayload } from '../src/capture/protocol';
-import { HANDOFF_MS, handoffStep } from '../src/core/handoff';
-import { isChatHandoff, isConversationPayload } from '../src/widget/protocol';
+import { HANDOFF_MS, handoffStep, isHandoff } from '../src/core/handoff';
+import { isConversationPayload } from '../src/widget/protocol';
 
 const conversation = (extra = {}) => ({ kind: 'conversation', messages: [], ...extra });
 
-describe('isChatHandoff', () => {
+// What the chat checks of one read from storage, before it takes it (handoffStep).
+const isChatHandoff = (v: unknown) => isHandoff(v, isConversationPayload);
+
+describe('a handoff of a conversation', () => {
   it('takes a handoff as the extension writes it', () => {
     expect(isChatHandoff({ at: 1, payload: conversation() })).toBe(true);
     expect(isChatHandoff({ at: 1, payload: conversation({ conversationId: 'c1', send: 'Hi', shown: 'Hi', agentId: 'a1' }), tab: 3 })).toBe(true);

@@ -21,6 +21,7 @@ import { askSite } from '../ask-permission';
 import type { ToolInfo } from '../../core/protocol';
 import { toWireName } from '../../core/tool-registry';
 import { baseParams, customArgs, customSchema } from '../../tools/custom/runtime';
+import { plural } from '../../core/util';
 
 const HTTP_TRY_MS = 30_000; // a request tried from the editor
 
@@ -213,7 +214,7 @@ function TryScriptHere({ draft, onTried }: { draft: CustomTool; onTried?: (line:
       const started = performance.now();
       const run = await runScript({ timeMs, maxRequests: limit('scriptRequests'), code: draft.script ?? '', input: scriptInput(draft, args), request, signal });
       setResult({ requests: run.requests, text: withMarkedValues(() => scriptResult(draft.name || 'the tool', run)), isError: false, of });
-      onTried?.(`✓ ${run.requests} ${run.requests === 1 ? 'request' : 'requests'} · ${Math.round(performance.now() - started)} ms`);
+      onTried?.(`✓ ${plural(run.requests, 'request')} · ${Math.round(performance.now() - started)} ms`);
     } catch (e) {
       setResult({ text: errorText(e), isError: true, of });
       onTried?.(`✗ ${errorText(e)}`);

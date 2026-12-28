@@ -28,6 +28,14 @@ Each section starts from what you see, then gives the likely causes and what to 
 - **A call that fails, sent again unchanged.** The second failure of the same call (same tool, same arguments) in a
   turn tells the model so; a third is not run, and the model must answer or try another way. If it keeps failing, stop
   it and say what is wrong, or give it what it is missing.
+- **The same read, with the same result.** A call that only reads (the page, its elements, a screenshot, the tabs, a
+  search) and gives back exactly what it gave earlier in the turn, with the same arguments and no action in between,
+  tells the model so; a third is not run. With other arguments (another part, another query, another URL) it is
+  another call. An action that worked (a click, typing, opening a page, a save) starts the count again, as does a result
+  that was left out of what the model was sent to save context. Actions are never counted, nor `agent.wait`, which
+  waits by design.
+- **Then no tools.** A model that sends again a call that was not run gets its next request with no tool to call, so it
+  must answer.
 - **The same text over and over.** A reply that keeps repeating itself is cut, with *Reply cut: it kept repeating …*.
   Send the message again, or try another model.
 - **Stopped after 15 rounds.** A turn stops after 15 rounds of tool calls without an answer: *Stopped after 15 rounds
@@ -50,7 +58,7 @@ Each section starts from what you see, then gives the likely causes and what to 
 |---|---|
 | The tool is unticked in **Settings → Tools**. | Tick it, or type `$tool.name` to offer it for one message. |
 | The chat runs an [agent](agents.md) that was not given the tool. | Tick it in the agent's **Tools** (tools added later are not given to it), or switch to Browser. |
-| The tool is offered [on demand](tools.md#tools-on-demand): the tools that create things, or an MCP server with **Its tools on demand**. The model has to load them with `tools.load` first, and small models may not. | Ask it to load them (*"load the tools that create things"*), or turn the on-demand option off. |
+| The tool is offered [on demand](tools.md#tools-on-demand): the tools that create things, an MCP server with **Its tools on demand**, or, with [tools by name](tools.md#tools-by-name), any tool but the core ones. The model has to load them with `tools.load` first, and small models may not. | Ask it to load them (*"load the tools that create things"*), or set **Settings → Tools → On demand** to *Off*. |
 | **Builder** is on: the tools that create things are its alone. | See below. |
 | The model cannot call tools at all: *… does not support tools: this turn goes on without them*. | Choose a model that supports tool calling. |
 | The MCP server was not reached: the MCP button under the message box marks it. | See [MCP servers](#an-mcp-server-is-not-reached-or-waits-for-sign-in). |

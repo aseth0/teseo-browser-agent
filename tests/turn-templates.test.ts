@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Message } from '../src/core/types';
 import type { PageRequest } from '../src/page/protocol';
 import type { Settings } from '../src/storage/settings';
-import type { TemplateRun } from '../src/templates/liquid';
+import type { TemplateRun } from '../src/content/liquid';
 import type { PageTemplate } from '../src/templates/types';
 
 vi.mock('wxt/browser', async () => (await import('./fakes/browser')).inertBrowser());

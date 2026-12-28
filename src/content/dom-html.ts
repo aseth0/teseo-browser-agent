@@ -1,7 +1,9 @@
 import { clip } from '../core/clip';
-import { HIDDEN } from '../recording/recording';
+import { HIDDEN } from './secret-shapes';
 import { checkSelector, isSecret, walkDeep } from './dom-find';
+import { secretField } from './secret-field';
 import { frameDocument, svgForeignObjects } from './dom-tree';
+import { collapseSpaces } from '../core/util';
 
 // browser.get_html: the cleaned markup of the elements matching a CSS selector (the outermost ones,
 // also inside open shadow roots and same-origin iframes), read from character `from` on.
@@ -24,7 +26,7 @@ const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;
 
 function attrValue(el: Element, a: Attr): string {
   if (isSecret(el, a.name)) return HIDDEN;
-  const v = a.value.replace(/\s+/g, ' ').trim();
+  const v = collapseSpaces(a.value);
   const max = SHORT_ATTRS.has(a.name) || v.startsWith('data:') ? SHORT_CHARS : ATTR_CHARS;
   const cut = clip(v, max);
   return cut.truncated ? `${cut.text}…` : v;
@@ -53,7 +55,9 @@ function serialize(node: Node, out: string[]): void {
       out.push('</template>');
     }
     const body = frameDocument(el)?.body;
-    for (const c of body ? [body] : el.childNodes) serialize(c, out);
+    // A secret textarea's text is its value: hidden like one.
+    if (tag === 'textarea' && secretField(el)) out.push(el.textContent ? HIDDEN : '');
+    else for (const c of body ? [body] : el.childNodes) serialize(c, out);
   }
   out.push(`</${tag}>`);
 }

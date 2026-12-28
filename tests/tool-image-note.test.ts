@@ -33,7 +33,7 @@ describe('an image tool result', () => {
 
 describe('a call through DevTools', () => {
   it('its result says so, for the chat', async () => {
-    const tool: Tool = { name: 'browser.hover', description: '', inputSchema: { type: 'object' }, source: 'browser', effect: 'read', via: 'devtools', run: async () => ({ type: 'text', text: 'hovered' }) };
+    const tool: Tool = { name: 'devtools.hover', description: '', inputSchema: { type: 'object' }, source: 'browser', effect: 'read', via: 'devtools', run: async () => ({ type: 'text', text: 'hovered' }) };
     expect((await run(tool)).devtools).toBe(true);
     expect((await run({ ...tool, name: 'browser.find', via: undefined })).devtools).toBeUndefined();
   });

@@ -94,7 +94,7 @@ describe('agent profiles', () => {
     expect(['mcp:todoist', 'jira.test'].map(isSiteKey)).toEqual([true, true]);
     expect(['mcp:', 'mcp: x', 'about:blank'].map(isSiteKey)).toEqual([false, false, false]);
     expect(['example.com', 'localhost:8080'].map(isHost)).toEqual([true, true]);
-    expect(['', 'about:blank', 'file:///x', 'a b.com', 'https://x.com'].map(isHost)).toEqual([false, false, false, false, false]);
+    expect(['', 'about:blank', 'file:///x', 'a b.test', 'https://x.test'].map(isHost)).toEqual([false, false, false, false, false]);
   });
   it('has its tools edited as the tools menus do, keeping those not available now', () => {
     const agent = { tools: ['browser.find', 'mcp.notes.echo'] };
@@ -200,7 +200,7 @@ describe('an agent is held to its sites', () => {
     const reads = memory.filter((t) => t.effect === 'read');
     expect(reads.map((t) => t.name).sort()).toEqual([MEMORY_LIST, MEMORY_READ, MEMORY_SEARCH].sort());
     for (const page of ['https://mail.test/', '']) {
-      for (const t of reads) expect(await authorize(deps(page), t, { id: 'm-1', query: 'x' }, ctx)).toEqual({});
+      for (const t of reads) expect(await authorize(deps(page), t, { id: 'm-1', query: 'x' }, ctx)).not.toHaveProperty('refused');
     }
     // Saving and deleting are confirmed every time, which holds them to no site either.
     expect(memory.filter((t) => t.effect !== 'read').every((t) => t.alwaysAsk === true)).toBe(true);

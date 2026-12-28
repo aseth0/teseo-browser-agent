@@ -2,8 +2,9 @@
 // in the Layers colors (Settings → Appearance) and grays for what has no origin mark.
 import type { SourceBreakdown, UsageSource } from '../core/types';
 import { ORIGINS } from './origins';
+import { numberText } from '../core/util';
 
-export const fmtTokens = (n: number) => Math.round(n).toLocaleString('en-US');
+export const fmtTokens = (n: number) => numberText(Math.round(n));
 export const shortTokens = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}k` : `${Math.round(n)}`);
 export const seconds = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
 

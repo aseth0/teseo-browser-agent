@@ -51,3 +51,23 @@ describe("don't resend", () => {
     expect(partsOf(sent, 2)).toEqual([file, image]);
   });
 });
+
+describe('page reading off: the pages attached before are left out', () => {
+  it('each earlier page block goes as a note while the latest message went with "Page" off or None, whole again once on', async () => {
+    const { pagesLeftOut, PAGE_LEFT_OUT_SOURCE } = await import('../src/context/dedupe');
+    const { modelView } = await import('../src/context/compaction');
+    const { PAGE_SOURCE } = await import('../src/context/sources');
+    const page = ctx(PAGE_SOURCE, '<page url="https://chat.example.com/">Unread: 1</page>');
+    const off = (skipped: 'off' | 'none'): Message => ({ role: 'user', parts: [{ type: 'text', text: 'do you see it?' }], pageSkipped: skipped });
+    for (const skipped of ['off', 'none'] as const) {
+      const sent = pagesLeftOut([user(page), reply, off(skipped)]);
+      expect(partsOf(sent, 0)).toEqual([{ ...page, source: PAGE_LEFT_OUT_SOURCE, text: text('context.page_left_out', { url: ' (https://chat.example.com/)' }) }]);
+      expect(JSON.stringify(modelView(undefined, [user(page), reply, off(skipped)]).messages)).not.toContain('Unread: 1');
+    }
+    expect(text('context.page_left_out', { url: ' (https://chat.example.com/)' })).toBe('[A page was attached here (https://chat.example.com/); its content is left out: page reading is off now.]');
+    const on = [user(page), reply, user()];
+    expect(pagesLeftOut(on)).toBe(on);
+    const unreadable = [user(page), reply, { ...user(), pageSkipped: 'unreadable' as const }];
+    expect(pagesLeftOut(unreadable)).toBe(unreadable);
+  });
+});

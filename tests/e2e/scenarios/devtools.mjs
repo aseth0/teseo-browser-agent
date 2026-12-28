@@ -1,5 +1,5 @@
-// Settings → Chromium DevTools: off by default; once on, the browser tools run on DevTools (and
-// browser.hover is offered).
+// Settings → Chromium DevTools: off by default; once on, the devtools.* tools are offered
+// beside the browser ones.
 import { HOST, T, stored, waitFor } from '../lib.mjs';
 import { ACTIONS, CARD, CHECK, EXPECT, MESSAGES, PAGES, RUN, SITE_POLICIES } from './tables.mjs';
 import { startRecording as startFromPopup, stopRecording as stopFromPopup } from './helpers.mjs';
@@ -7,18 +7,18 @@ import { startRecording as startFromPopup, stopRecording as stopFromPopup } from
 RUN['devtools-settings'] = async ({ errors, ctx, extId }) => {
   const options = await ctx.newPage();
   await options.goto(`chrome-extension://${extId}/options.html#devtools`);
-  const box = options.getByLabel('Run the browser tools on DevTools', { exact: true });
+  const box = options.getByLabel('Offer the DevTools tools', { exact: true });
   if (await box.isChecked()) errors.push('Chromium DevTools is on by default');
   await box.check();
   if (!(await waitFor(async () => (await stored(options, 'settings'))?.devtoolsTools === true))) errors.push('the switch was not saved');
   // The engine's own tool, listed once the switch is on (the link opens its group).
-  await options.goto(`chrome-extension://${extId}/options.html#tools/browser.hover`);
-  await options.locator('[id="tool-browser.hover"]').waitFor({ timeout: T.medium }).catch(() => errors.push('Settings → Tools lacks browser.hover once the engine is on'));
-  if (!(await options.locator('[id="tool-browser.hover"] .badge.devtools').count())) errors.push('browser.hover is not marked DevTools in Settings → Tools');
+  await options.goto(`chrome-extension://${extId}/options.html#tools/devtools.hover`);
+  await options.locator('[id="tool-devtools.hover"]').waitFor({ timeout: T.medium }).catch(() => errors.push('Settings → Tools lacks devtools.hover once the engine is on'));
+  if (!(await options.locator('[id="tool-devtools.hover"] .badge.devtools').count())) errors.push('devtools.hover is not marked DevTools in Settings → Tools');
   await box.page().close();
 };
 
-// The browser.* tools on the DevTools engine (the runner turns it on for the engine-* models), on
+// The devtools.* tools, on the DevTools engine (the runner turns it on for the engine-* models), on
 // /engine.html: a click the page sees as trusted, typing with a real Enter, Tab moving the focus, a
 // hover menu.
 const ENGINE = ['engine-click', 'engine-type', 'engine-tab', 'engine-hover'];
@@ -70,6 +70,13 @@ RUN['engine-editor'] = async ({ shop }) => {
 CHECK['engine-editor'] = async ({ errors }) => {
   if (await presses()) errors.push('pressed on the field with the focus on the page');
 };
+// A code editor that keeps its text in an instance and draws only some lines (/code-editor.html): read whole
+// and changed with edits through the editor, with synthetic events and with the engine on.
+for (const name of ['code-editor', 'engine-code-editor']) {
+  PAGES[name] = '/code-editor.html';
+  SITE_POLICIES[name] = { [HOST]: 'auto' };
+  EXPECT[name] = `CODE EDITOR OK ${name}`;
+}
 // A field that takes nothing: the error says so, and Enter is not pressed after it.
 PAGES['engine-ignored'] = '/editor.html?ignoring';
 SITE_POLICIES['engine-ignored'] = { [HOST]: 'auto' };

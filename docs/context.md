@@ -116,9 +116,15 @@ still counts. Tests: `tests/once-seen.test.ts`; e2e `compaction` checks the full
 6. **`#conversation` mentions** (`history/mention.ts`, `history.mention_note`, cap `historyAttach`).
 7. **`b::bookmark` mentions** (`bookmarks/mention.ts`) and bookmark auto-attach
    (`bookmarks/auto.ts`, `bookmark.auto_note`).
-8. **History auto-attach** (`history/auto.ts`, `history.auto_note`), once per chat.
+8. **History auto-attach** (`history/auto.ts`), once per chat: a card of the turns that match (`history/card.ts`,
+   `history.auto_card_note`, `history.card_line_*`, `history.card_more`; by meaning too with Also match by meaning,
+   `history/card-meaning.ts`), or with Attach as *whole* the conversation by its turns (`history.auto_note`, cap
+   `historyAttach`). A saved conversation always reads by its turns `t<n>` and its results and files by their references
+   `s<n>` (`history/turns.ts`, numbered by `core/turns` and `session-store/items` as in its own session), the page
+   content attached to its messages by `p<n>`, never their text inside a turn (a card shows an excerpt of the ones that
+   match; `history.search` only their reference).
 9. **`$tool` mention note** (`inline-mentions.ts`), then the **`@agent` mention note** (`agent.mention`): only agents
-   the run may ask (`callableAgents`); `agents.ask` is offered as a mentioned tool is, but not forced.
+   the run may ask (`callableAgents`); `agent.ask` is offered as a mentioned tool is, but not forced.
 10. With "Page" on: site skill values (`skills/prompt.ts`, `skill.values`, caps `skillValue`,
     `skillItems`), site template output (`templates/render`, `template.data`, cap
     `templateOutput`), then the **page block** (`context/pipeline.ts` → `page-context.ts`):
@@ -200,7 +206,8 @@ the lists' search boxes too.
   word blacklist change. Pinned items need none and are never sent. A vector stands for its item only with
   the same provider, model, dimensions (those Test found) and hash of the text sent.
 - **Storage** (`memory/vector-db.ts`): a database of its own, `browser-agent-vectors`. The secrets' one stays
-  at version 1, or older builds sharing the profile could not open it. Not in any export.
+  at version 1, or older builds sharing the profile could not open it. Not in any export. A deleted item's
+  vector goes at the next run, with Semantic search on or off (only the ids are read while off).
 - **Word blacklist**: while on and with terms, everything sent to the embeddings provider is masked, whatever
   its per-provider or per-URL conditions, as an indexed item has no conversation for them to apply to. The
   hash is of the masked text, so changing the terms embeds again.
@@ -222,8 +229,8 @@ touch no page and ask nothing (`core/agent-loop.ts` `runsAlongside`: an MCP serv
 saved conversations, memory and bookmarks; on no tab, never confirmed), which run at once. Their results
 go to the model in the order it called them.
 
-Text/JSON cut to `toolResult` = 8000 chars, the whole kept for `tools.read_more`
-(`core/kept-results.ts`: in the background's memory, the last 20 per conversation, and in the
+Text/JSON cut to `toolResult` = 8000 chars, or to `toolResultShare` (10 %) of a known context window when that is more (`core/limits.ts` `toolResultFor`, per run: `ToolContext.resultMax`), the whole kept for `tools.read_more`
+(`core/kept-results.ts`: in the background's memory, the last 200 per conversation, and in the
 browser's session storage, `background/kept-store.ts`, the latest 600,000 characters of them, which a
 service worker that started again reads; the cut note `result.cut_read_more` gives its id). Custom tools' HTTP and
 script answers are cut and kept the same way. `tools.read_more` (`tools/read-more.ts`, offered to
@@ -264,20 +271,23 @@ Order inside a run: `shortenRun` (in-run) → `compactedView` → `dedupeContext
 history and the chat always keep everything whole.
 
 ### 3.1 Compaction (`context/compaction.ts`, panel `entrypoints/sidepanel/useCompaction.ts`; all of it in [compaction.md](compaction.md))
-- Defaults `compaction.ts`: auto, threshold 80 %, keepTurns 4, summarize, maxWords 400,
+- Defaults `compaction.ts`: auto, threshold 80 %, summarize, maxWords 1500,
   **defaultWindow 72000** (used when the model's window is unknown; 0 = no auto).
-- Stored as `Message.compaction` on the first message kept whole. `compactedView`
-  (`compaction.ts`): before it, messages trimmed (`trimMessages`, `compaction.ts`: page
-  parts, tool results over `KEEP_CHARS` = 400, screenshots, your images; and, on compactions that
-  have them (`replies`, `toolArgs`, `attached`): the model's replies over 1400 chars cut to their
-  first 1000, call arguments over 400 chars as `{"left_out": note}`, `skill`/`memory` parts over 400
-  (sent again on `seenWhole`) → `compaction.trimmed`; your text and step-attached text kept; the
-  summary's transcript keeps replies whole) or replaced by the summary (`compaction.summary` on the kept message).
-  `inner`: trims inside the latest turn except the last `KEEP_LAST` = 4 messages.
-- `compactionStep` (`compaction.ts`): aims at half the threshold; tries trim, then summarize,
-  keeping fewer turns, then inner. `fixed` = reported/estimated use minus messages (system + tools).
-- When: only in the panel, before sending (`useCompaction.ts`) or "Compact now" in the meter.
-  Summary by `background/summarize.ts` with `compaction.summary_request`.
+- Stored as `Message.compaction` with `through` on the last message it covers (everything so far). `compactedView`
+  (`compaction.ts`): with a summary, one block in the conversation's place (`compaction.summary` with
+  `compaction.hidden` in the same part, the plan, and during a turn `compaction.continue`): at the start of
+  your next message, or during a turn a user message of its own. Without one, the messages trimmed
+  (`trimMessages`: page parts, tool results over `KEEP_CHARS` = 400, screenshots, your images, the model's
+  replies over 1400 chars cut to their first 1000, call arguments over 400 chars as `{"left_out": note}`,
+  `skill`/`memory` parts over 400 (sent again on `seenWhole`) → `compaction.trimmed`; your text and
+  step-attached text kept). The summary's transcript, `summaryInput`, keeps replies whole and the first 2000
+  chars of each tool result, and an earlier summary apart, never cut. One stored by an earlier version (no
+  `through`: on the first message kept whole, maybe with `inner`) is rebuilt as it was.
+- `compactionStep` (`compaction.ts`): everything so far, summarized when it can be, else trimmed; `short`
+  when it stays over half the threshold. `fixed` = reported/estimated use minus messages (system + tools).
+- When: in the panel before sending (`useCompaction.ts`) or "Compact now" in the meter; in a run between two
+  steps (`core/agent-loop.ts` `compactAfter` → `background/run-compact.ts`), at the threshold or when the
+  model called `chat.compact`. Summary by `background/summarize.ts` with `compaction.summary_request`.
 
 ### 3.2 During a turn (`context/in-run.ts`)
 Defaults `in-run.ts`: enabled, keepResults 2, minChars 400, lastScreenshot, lastElements
@@ -308,7 +318,7 @@ a copy the model still sees whole counts (`seenWhole`). Page block, site values/
 ### 3.4 Settings UI
 `ui/CompactionSettings.tsx` (Compaction, During a turn, Don't resend), `ui/LimitsSettings.tsx`.
 The magenta chip: `ui/Chip.tsx` `CtxChip`, style `ui/style.css:54`, colours `--ctx-fg/--ctx-bg`
-in `ui/tokens.css`. Every context-saving setting gets it.
+in `look/tokens.css`. Every context-saving setting gets it.
 
 ### 3.5 A model caught in a loop (`core/repetition.ts`, `core/agent-loop.ts`)
 While a call streams, every 64 characters the end of the text or reasoning is looked at: a fragment of
@@ -346,7 +356,7 @@ the turn ends. The message gets `cut`; your next message goes with `user.repetit
 
 ## 5. Model texts involved (TEXT_DEFS, `src/core/texts/`)
 `defs-user.ts`: `page.block/meta/selection/elements/dropped/elements_replaced`,
-`compaction.summary`, `compaction.trimmed`, `run.left_out`, `run.left_out_kept`, `context.unchanged`,
+`compaction.summary`, `compaction.hidden`, `compaction.continue`, `compaction.trimmed`, `run.left_out`, `run.left_out_kept`, `context.unchanged`,
 `context.already_attached`, `compaction.summary_request`,
 `memory.site_block/site_index_block/auto_block/step_block`, `user.stopped`, `user.interrupted`, `recording.block`,
 `file.block`, `pdf.page/scanned/not_kept`, `template.data`, `skill.site_block`, `skill.reminder`,
@@ -364,7 +374,9 @@ the turn ends. The message gets `cut`; your next message goes with `user.repetit
    every general skill in the system prompt but, for Browser with that group on demand, the skills
    that guide it (`heldSkills`); `templates.run` goes without its draft views until then. An MCP server set "On demand"
    (Settings → MCP servers, off by default) goes as a `mcp:<server>` line of `tools.load` for every
-   agent, its tools offered once loaded.
+   agent, its tools offered once loaded; a group of custom tools set "Its tools on demand" (Settings → Custom
+   tools, `settings.customToolGroups`), as a `custom:<group>` line. Either line says the server's or the
+   group's "What it is for" when it has one (`mcpLine`, `builtinLine`).
 2. **No summary inside a run.** Compaction (with its summary) only runs in the panel before a message.
    Inside a run (also a sub-agent's) requests near the window are shortened more and a "too long"
    is sent once more shortened (§3.2); what is still too long after that errors (and the window is

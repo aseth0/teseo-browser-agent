@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { setLimitOverrides } from '../src/core/limits';
 import { stripMarks } from '../src/core/model-texts';
-import type { TemplateRun } from '../src/templates/liquid';
+import type { TemplateRun } from '../src/content/liquid';
 import { fixedUrl, mentionFailed, mentionMessage, parseMentions, pickTab, sentMentions } from '../src/templates/mentions';
 import type { PageTemplate, TemplateView } from '../src/templates/types';
 

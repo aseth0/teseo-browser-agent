@@ -5,9 +5,11 @@ import type { PanelToBackground } from '../../core/protocol';
 import type { Compaction, ImagePayload, Message, Part, SentText, UserReply } from '../../core/types';
 import { withCompaction } from '../../context/compaction';
 import { attachedByYou } from '../../context/sources';
+import { chapterOf, withChapter } from '../../ui/chat/chapters';
 import type { Decision } from '../../policy/engine';
 import type { createAgentStore } from './agent-store';
 import type { AgentPort } from './useAgentPort';
+import { dropNotices } from './given';
 
 type RunOptions = Omit<Extract<PanelToBackground, { type: 'run' }>, 'type' | 'history' | 'runId'>;
 
@@ -44,7 +46,16 @@ export function agentActions(store: ReturnType<typeof createAgentStore>, { post,
     const { history } = store.shown();
     const at = history.indexOf(from);
     if (at < 0) return false;
-    return run([...history.slice(0, at), { role: 'user', parts: from.parts.filter((p) => !(p.type === 'text' && p.context && !attachedByYou(p.source))) }], opts);
+    // Its chapter stays: the message is the same one, sent again.
+    return run([...history.slice(0, at), { role: 'user', parts: from.parts.filter((p) => !(p.type === 'text' && p.context && !attachedByYou(p.source))), ...(chapterOf(from) && { chapter: chapterOf(from) }) }], opts);
+  };
+  // A chapter started at one of the messages, its title changed, or taken away (`title` undefined):
+  // the chat's only (ui/chat/chapters). Also while a turn runs: the messages already in the history
+  // stay as they are, the next ones are added after them.
+  const setChapter = (m: Message, title: string | undefined) => {
+    const { history, conversationId } = store.shown();
+    const next = withChapter(history, m, title);
+    if (next !== history) dispatch({ type: 'history', conversationId, history: next });
   };
 
   // What was streamed so far stays in the conversation, marked as stopped. The background sends
@@ -81,15 +92,34 @@ export function agentActions(store: ReturnType<typeof createAgentStore>, { post,
     if (store.shown().busy) post({ type: 'plan-dismissed', id });
   };
 
-  const reset = () => dispatch({ type: 'load', conversationId: crypto.randomUUID(), history: [] });
+  // An agent started in the background: stopped if it works, else taken out of the list (the background
+  // tells how they are then). No row: all of them.
+  const stopStarted = (row?: string): void => {
+    post({ type: 'agent-stop', ...(row !== undefined && { row }) });
+  };
+  // What the user writes to one of them, from its session.
+  const sayStarted = (row: string, text: string, parts: Part[] = []): void => {
+    post({ type: 'agent-say', row, text, ...(parts.length > 0 && { parts }) });
+  };
+  // Another conversation: those of this one stop, and their notices not yet sent are dropped.
+  const leaveStarted = () => {
+    if (store.shown().started.length) stopStarted();
+    dropNotices();
+  };
+
+  const reset = () => {
+    leaveStarted();
+    dispatch({ type: 'load', conversationId: crypto.randomUUID(), history: [] });
+  };
 
   // A saved conversation, to go on with it. A run of it still going on, away from its chat (the
   // floating chat's page reloaded), comes back here (the background sends 'resume').
   const open = (id: string, saved: Message[]) => {
     if (store.shown().busy) stop();
+    if (id !== store.shown().conversationId) leaveStarted();
     dispatch({ type: 'load', conversationId: id, history: saved });
     reach({ type: 'attach', conversationId: id });
   };
 
-  return { send, resume, regenerate, stop, respond, respondAccess, respondUser, respondMore, reset, open, compact, dismissPlan, setCompacting };
+  return { send, resume, regenerate, stop, respond, respondAccess, respondUser, respondMore, reset, open, compact, dismissPlan, setCompacting, setChapter, stopStarted, sayStarted };
 }

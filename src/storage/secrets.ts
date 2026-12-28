@@ -17,8 +17,9 @@ export const SECRETS_REV = 'secretsRev'; // storage.local: { [secret name]: stam
 // (policy/store, agents/profiles, logs/actions). agentSites: where earlier versions kept the agents' sites.
 // moved: the moves out of storage.local already done (moveOnce, once). wordBlacklist: its terms and
 // their placeholders (word-blacklist/store). pendingSecrets: values a recording's review saved for a tool
-// made from it (recording/pending-secrets).
-export type SecretName = 'settings' | 'mcpAuth' | 'envKey' | 'sitePolicies' | 'agentAccess' | 'agentSites' | 'customToolSecrets' | 'customToolSourceSecrets' | 'widgetActions' | 'actionLog' | 'moved' | 'wordBlacklist' | 'pendingSecrets';
+// made from it (recording/pending-secrets). scriptRuns: a copy of the tasks in the background and their
+// logs, which may hold what they read of pages, to bring them back after a restart (script/runs).
+export type SecretName = 'settings' | 'mcpAuth' | 'envKey' | 'sitePolicies' | 'agentAccess' | 'agentSites' | 'customToolSecrets' | 'customToolSourceSecrets' | 'widgetActions' | 'actionLog' | 'moved' | 'wordBlacklist' | 'pendingSecrets' | 'scheduledTasks' | 'scriptRuns';
 
 export const readSecret = <T>(name: SecretName) => dbGet<T>(name);
 

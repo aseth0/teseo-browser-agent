@@ -109,7 +109,7 @@ const PART_COLORS: Record<string, string> = { 'Your system prompt': 'var(--c-you
 
 // The text that says when each part of the system message is sent (none: always).
 const SYSTEM_PART_TEXTS: Record<string, TextId> = {
-  Agent: 'system.agent', 'Page instructions': 'system.page', 'MCP servers': 'system.mcp', 'Reads at once': 'system.together', 'Other agents': 'system.agents', 'Date and time': 'system.time', Plan: 'system.plan',
+  Agent: 'system.agent', Project: 'system.project', 'Page instructions': 'system.page', 'MCP servers': 'system.mcp', 'Reads at once': 'system.together', 'Other agents': 'system.agents', 'Date and time': 'system.time', Plan: 'system.plan',
   'Saved conversations': 'system.history', Skills: 'system.skills_header', 'Site templates': 'system.templates', Memory: 'system.memory',
 };
 
@@ -117,8 +117,8 @@ const SYSTEM_PART_TEXTS: Record<string, TextId> = {
 // message section's "as sent" render. Each part under a thin line with its name, its size and where
 // it is changed, a color in the margin per part; the parts not sent now, crossed out with why.
 export function AsSentParts({ settings: base, agent }: { settings: Settings; agent?: AgentProfile }) {
-  const { settings, skills, templates, asks, memory, heldSkills } = useRequestAs(agent, base);
-  const parts = withMarkedValues(() => systemPromptParts({ settings, skills, templates, agent, asksAgents: asks, memory, heldSkills })).map((p): AsSentPart => {
+  const { settings, skills, templates, asks, memory, heldSkills, sessionStore } = useRequestAs(agent, base);
+  const parts = withMarkedValues(() => systemPromptParts({ settings, skills, templates, agent, asksAgents: asks, memory, heldSkills, sessionStore })).map((p): AsSentPart => {
     const hash = PART_PAGES[p.label];
     const link = p.label === 'Your system prompt' ? <span className="muted">Edited at the top of this page</span> : hash && <GoTo hash={hash} title={pageTitle(hash)} />;
     return { key: p.label, label: p.label, text: p.text, color: PART_COLORS[p.label] ?? pageColor(hash), icon: hash && pageIcon(hash), link, sent: SYSTEM_PART_TEXTS[p.label] ?? 'always', ...(!p.text && { off: p.off }) };
@@ -137,7 +137,7 @@ export function messageParts(message: Message): AsSentPart[] {
 }
 const PIECE_PAGES: [RegExp, string][] = [
   [/^(Site skill|Skill mention)/, 'skills'], [/^Tool mention/, 'tools'], [/^Agent mention/, 'agents'], [/^Saved conversation/, 'history'], [/^(Site template|Mention ::)/, 'site-templates'],
-  [/^Memory/, 'memory'], [/^Summary of the earlier turns/, 'compaction'], [/^Message time/, 'about-you'],
+  [/^Memory/, 'memory'], [/^Summary of the conversation so far/, 'compaction'], [/^Message time/, 'about-you'],
 ];
 const pieceHash = (label: string) => PIECE_PAGES.find(([re]) => re.test(label))?.[1];
 

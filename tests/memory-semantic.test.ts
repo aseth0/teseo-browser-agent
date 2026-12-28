@@ -1,6 +1,6 @@
 // What matching by meaning decides without talking to anyone (memory/semantic).
 import { describe, expect, it } from 'vitest';
-import { cosine, documentText, fuseRanks, indexable, isFresh, MEANING_THRESHOLD, semanticTarget, textHash } from '../src/memory/semantic';
+import { cosine, documentText, fuseRanks, indexable, isFresh, semanticTarget, textHash } from '../src/memory/semantic';
 import type { MemoryItem } from '../src/memory/store';
 import type { Settings } from '../src/storage/settings';
 
@@ -13,8 +13,7 @@ const item = (change: Partial<MemoryItem> = {}): MemoryItem =>
 
 describe('semanticTarget', () => {
   it('gives the provider, the model and the threshold, 55 unless set', () => {
-    expect(semanticTarget(settings(on))).toMatchObject({ provider: { id: 'p1' }, model: 'embed', threshold: MEANING_THRESHOLD });
-    expect(MEANING_THRESHOLD).toBe(55);
+    expect(semanticTarget(settings(on))).toMatchObject({ provider: { id: 'p1' }, model: 'embed', threshold: 55 });
     expect(semanticTarget(settings({ ...on, threshold: 70 }))?.threshold).toBe(70);
   });
 

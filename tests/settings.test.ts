@@ -10,7 +10,7 @@ const api: Record<string, unknown> = { ...fakeBrowser(storage), offscreen: {} };
 vi.mock('wxt/browser', () => ({ browser: api }));
 
 const { loadSettings, onSettingsChanged, saveSettings, syncWidgetSettings } = await import('../src/storage/settings');
-const { ENV_PROVIDER_ID } = await import('../src/storage/settings-migrate');
+const { ENV_PROVIDER_ID, withEnvProviderBack, withoutProvider } = await import('../src/storage/settings-migrate');
 const { DEFAULT_SYSTEM_PROMPT } = await import('../src/storage/settings-types');
 const { keepEnvKey } = await import('../src/background/env-key');
 
@@ -55,6 +55,29 @@ describe('the key injected at build time', () => {
     const open = store.settings as { providers: { id: string; baseURL: string }[] };
     store.settings = { ...open, providers: open.providers.map((p) => ({ ...p, baseURL: 'https://elsewhere.test/v1' })) };
     expect((await loadSettings()).providers[0]!.apiKey).toBe('');
+  });
+
+  it('stays removed once removed, the chat going on a provider left, and comes back when added again', async () => {
+    injected();
+    const other = { id: 'p', name: 'P', baseURL: 'https://other.test/v1', apiKey: 'k', defaultModel: 'pm' };
+    const first = await loadSettings();
+    const start = { ...first, providers: [...first.providers, other], activeProviderId: ENV_PROVIDER_ID, activeModel: 'm' };
+    await saveSettings(withoutProvider(start, ENV_PROVIDER_ID));
+    const removed = await loadSettings();
+    expect(removed.providers.map((p) => p.id)).toEqual(['p']);
+    expect(removed.activeProviderId).toBe('p');
+    expect(removed.activeModel).toBeUndefined();
+    // An older build stored it again: still left out.
+    store.settings = { ...(store.settings as object), providers: [{ ...other, id: ENV_PROVIDER_ID }, other] };
+    expect((await loadSettings()).providers.map((p) => p.id)).toEqual(['p']);
+    await saveSettings(withEnvProviderBack(await loadSettings()));
+    expect((await loadSettings()).providers.map((p) => p.id)).toEqual([ENV_PROVIDER_ID, 'p']);
+  });
+
+  it('removing another provider does not mark the build\'s one removed', () => {
+    injected();
+    const s = { providers: [{ id: 'p', name: 'P', baseURL: 'https://other.test/v1', apiKey: 'k', defaultModel: 'pm' }], systemPrompt: 'x', activeProviderId: 'q' };
+    expect(withoutProvider(s, 'p')).toEqual({ providers: [], systemPrompt: 'x', activeProviderId: 'q' });
   });
 
   it('leaves a stored key alone in a build without one', async () => {

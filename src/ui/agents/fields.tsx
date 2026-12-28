@@ -58,7 +58,7 @@ export function MemoryChoice({ name, memory, onChange }: { name: string; memory:
   );
 }
 
-// Whether it may ask other agents (agents.ask), and be asked by them.
+// Whether it may ask other agents (agent.ask), and be asked by them.
 export function AskToggles(props: { canAsk: boolean; canBeAsked: boolean; onCanAsk: (on: boolean) => void; onCanBeAsked: (on: boolean) => void }) {
   return (
     <PageSection page="agents" title="Other agents">

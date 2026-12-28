@@ -12,7 +12,7 @@ import { markValue, neutralizeTags, stripMarks, text } from '../core/model-texts
 import { TOOL_NAME } from '../core/tool-registry';
 import type { Tool, ToolResult } from '../core/types';
 import type { ProviderConfig } from '../storage/settings';
-import { argumentDetails } from '../core/argument-details';
+import { argumentDetails, editableArguments } from '../core/argument-details';
 import { mcpGroup, serverPolicyHost } from '../core/mcp-keys';
 import { connectionHeaders, conversationHeaders, serverHeaders, type McpServerConfig } from './config';
 import { CALL_CONVERSATION, connectMcp } from './connect';
@@ -295,10 +295,11 @@ export class McpManager {
   private tool(server: McpServerConfig, t: McpToolInfo, headers: Record<string, string>): Tool {
     const namesConversation = Object.keys(conversationHeaders(headers)).length > 0;
     const title = (t.title ?? t.annotations?.title ?? '').slice(0, TITLE_SHOWN).trim();
+    const schema = neutralizeSchemaTexts(t.inputSchema) as Tool['inputSchema'];
     return {
       name: `mcp.${server.name}.${t.name}`,
       description: stripMarks(text('mcp.description', { server: server.name, description: t.description ?? '' })),
-      inputSchema: neutralizeSchemaTexts(t.inputSchema) as Tool['inputSchema'],
+      inputSchema: schema,
       source: 'mcp',
       group: mcpGroup(server.name),
       effect: mcpToolEffect(server, t),
@@ -306,8 +307,9 @@ export class McpManager {
       // The summary names the tool by the name it is called with; the server's title goes in the details.
       describe: async (args) => ({
         summary: `Run the tool "${t.name}" of the MCP server ${server.name}`,
-        details: [...(title && title !== t.name ? [{ label: 'Title (from the server)', value: title }] : []), ...argumentDetails(args)],
+        details: [...(title && title !== t.name ? [{ label: 'Title (from the server)', value: title }] : []), ...argumentDetails(args, schema)],
       }),
+      ...editableArguments(schema),
       run: async (args, ctx) => {
         let used: Promise<Connected> | undefined; // the connection the last try went on
         const call = async (): Promise<McpCallResult> => {

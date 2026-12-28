@@ -18,6 +18,7 @@ const DECISIONS: Record<ActionDecision, string> = {
   allow: 'Allowed',
   always: 'Always on the site',
   session: 'For this conversation',
+  reads: 'Reading on the site',
   deny: 'Denied',
   refused: 'Refused',
 };

@@ -2,7 +2,7 @@
 import { actionPart, HELLO, HOST, PORT, QUIET_MS, setSecret, stored, storedSecret, T, waitFor } from '../lib.mjs';
 import { apiCalls } from '../mock/state.mjs';
 import { recordClipboard } from './helpers.mjs';
-import { ACTIONS, AFTER, AGENT_PROFILES, APPEARANCE, CHAT_WINDOW, COMPACTION, CUSTOM_TOOLS, EXPECT, MODEL_OF, PAGE_ACTIONS, RUN } from './tables.mjs';
+import { ACTIONS, AFTER, AGENT_PROFILES, APPEARANCE, CHAT_WINDOW, COMPACTION, CUSTOM_TOOLS, EXPECT, MODEL_OF, PAGE_ACTIONS, PAGES, RUN } from './tables.mjs';
 import { SCANNED_PDF, TEXT_PDF } from '../pdf-fixtures.mjs';
 
 // The page widget: an action on the article page that runs api.search with the selected text.
@@ -71,7 +71,7 @@ PAGE_ACTIONS['widget-move'] = [{ id: 'ask', enabled: true, name: 'Ask about it',
 MODEL_OF['widget-move'] = 'basic';
 // Settings → Appearance → Chat: the chat floats, first on the left, 420 px wide, the window's height.
 Object.assign(APPEARANCE, { 'widget-floating': { bubbleIcon: 'bot' } });
-Object.assign(COMPACTION, { compaction: { keepTurns: 1 }, 'compaction-trim': { keepTurns: 1, summarize: false }, 'compaction-tool': { keepTurns: 1 } });
+Object.assign(COMPACTION, { 'compaction-trim': { summarize: false } });
 Object.assign(CHAT_WINDOW, { 'widget-float-default': { opens: 'floating', side: 'left', width: 420, height: 'full' } });
 PAGE_ACTIONS['widget-float-default'] = PAGE_ACTIONS['widget-move'];
 MODEL_OF['widget-float-default'] = 'basic';
@@ -84,8 +84,8 @@ AGENT_PROFILES['widget-sticky'] = ['shop', 'helper'].map((id) => ({ id, enabled:
 Object.assign(CHAT_WINDOW, { 'widget-sticky': { opens: 'floating' } });
 MODEL_OF['widget-sticky'] = 'manager-slow';
 EXPECT['widget-sticky'] = 'SLOW DONE'; // the side panel ends with the conversation moved there
-// A floating chat's turn goes on through a reload of its page (its confirmation still waiting) and
-// through the agent taking it to another page.
+// A floating chat's turn goes on through a reload of its page (its confirmation still waiting); the agent
+// opens the page it goes to in a tab of its own, and the chat stays on this one.
 PAGE_ACTIONS['widget-turn-reload'] = [{ ...PAGE_ACTIONS['widget-floating'][0], where: ['http://localhost/*'] }];
 ACTIONS['widget-turn-reload'] = { model: 'navigate', answer: 'Allow', expect: 'NAV OK' };
 // Then the panel's own turn (the same model) is an action like the others.
@@ -386,7 +386,7 @@ RUN['widget-move'] = async ({ page, errors, ctx, extId, shop, sw, action }) => {
   if (floatingFrame() && (await frameText()).includes('Explain this page')) errors.push('move: still floating');
 };
 
-RUN['widget-turn-reload'] = async ({ errors, shop }) => {
+RUN['widget-turn-reload'] = async ({ errors, shop, ctx }) => {
   const frameOf = () => shop.frames().find((f) => f.url().includes('/floating.html'));
   const floating = async () => {
     let frame;
@@ -410,11 +410,73 @@ RUN['widget-turn-reload'] = async ({ errors, shop }) => {
     if (!(await again.locator('#root').innerText()).includes('go to the deals')) errors.push('turn reload: the message did not come back');
     await waitFor(async () => !(await allow.isDisabled()), T.short);
     await allow.click();
-    // The agent takes the tab to the deals: the chat floats there and the turn ends in it.
-    const done = await waitFor(async () => shop.url().endsWith('/deals') && (await frameOf()?.locator('#root').innerText().catch(() => ''))?.includes('NAV OK'), 15000);
-    if (!done) errors.push(`turn reload: did not end on the deals (${shop.url()} ${(await frameOf()?.locator('#root').innerText().catch(() => ''))?.replace(/\s+/g, ' ').slice(-200)})`);
+    // The agent opens the deals in a tab of its own: the turn ends in the chat floating on this page, which stays.
+    const done = await waitFor(async () => (await frameOf()?.locator('#root').innerText().catch(() => ''))?.includes('NAV OK'), 15000);
+    if (!done) errors.push(`turn reload: did not end (${(await frameOf()?.locator('#root').innerText().catch(() => ''))?.replace(/\s+/g, ' ').slice(-200)})`);
+    if (!shop.url().endsWith('/shop.html')) errors.push(`turn reload: the agent took the page to ${shop.url()}`);
+    if (ctx.pages().filter((p) => p.url().endsWith('/deals')).length !== 1) errors.push('turn reload: the deals are not in a tab of their own');
   }
   await shop.goto(`http://localhost:${PORT}/shop.html`); // the panel's own turn
+};
+
+// The user takes the tab of a floating chat to an image (a document the browser builds around it) while its
+// turn runs (its agent opens the image in a tab of its own): the turn ends, and a chat is there for the user. Served plain, the chat floats on the image with the turn;
+// sandboxed by its server, as image hosts often serve them, the frame there runs nothing: the widget
+// says so with the way to the side panel, and the turn ends all the same.
+for (const kind of ['', '-sandboxed']) {
+  const scenario = `widget-navigate-image${kind}`;
+  PAGE_ACTIONS[scenario] = [{ ...PAGE_ACTIONS['widget-floating'][0], where: ['http://localhost/*'] }];
+  // Then the panel's own turn: a fresh conversation (an action like the others); sandboxed, the one it took
+  // over, whose navigation is done.
+  if (kind) {
+    MODEL_OF[scenario] = `navigate-image${kind}`;
+    EXPECT[scenario] = 'IMAGE NAV OK';
+  } else ACTIONS[scenario] = { model: 'navigate-image', answer: 'Allow', expect: 'IMAGE NAV OK' };
+  RUN[scenario] = async ({ page, errors, shop }) => {
+    const frameOf = () => shop.frames().find((f) => f.url().includes('/floating.html'));
+    const frameText = async () => (await frameOf()?.locator('#root').innerText().catch(() => '')) ?? '';
+    await widgetHover(shop, 'Agent').catch((e) => errors.push(`widget: ${e.message}`));
+    await waitFor(async () => !(await widgetHidden(shop, 'menu')));
+    await widgetClick(shop, 'Open the chat here').catch((e) => errors.push(`widget: ${e.message}`));
+    let chat;
+    await waitFor(async () => (chat = frameOf()) && (await chat.getByPlaceholder(/Ask something/).isVisible()));
+    if (!chat) throw new Error('image: no floating chat');
+    await chat.getByPlaceholder(/Ask something/).fill('open the photo');
+    await chat.getByPlaceholder(/Ask something/).press('Enter');
+    const allow = chat.getByRole('button', { name: 'Allow', exact: true });
+    await allow.waitFor({ timeout: T.long }).catch(() => errors.push('image: no confirmation'));
+    await waitFor(async () => !(await allow.isDisabled()), T.short);
+    await allow.click().catch((e) => errors.push(`image: ${e.message.split('\n')[0]}`));
+    const file = kind ? 'photo-sandboxed.png' : 'photo.png';
+    await shop.goto(`http://localhost:${PORT}/${file}`).catch((e) => errors.push(`image: ${e.message.split('\n')[0]}`));
+    if (!kind) {
+      // Plain: the chat floats on the image again, and the turn ends in it.
+      if (!(await waitFor(async () => (await frameText()).includes('IMAGE NAV OK'), 15000))) errors.push(`image: no chat with the turn on the image (frame: ${!!frameOf()}, widget: ${(await widgetText(shop).catch(() => '')).replace(/\s+/g, ' ').slice(0, 200)} ${(await frameText()).replace(/\s+/g, ' ').slice(-200)})`);
+    } else {
+      // Sandboxed: said in the frame's place, with the way to the side panel, while the turn still runs;
+      // that way the side panel (a tab here) takes the conversation over, and the turn ends in it.
+      if (!(await waitFor(async () => (await widgetText(shop).catch(() => '')).includes('does not let the chat float'), 15000))) errors.push(`image: no way to the chat (frame: ${!!frameOf()}, widget: ${(await widgetText(shop).catch(() => '')).replace(/\s+/g, ' ').slice(0, 200)})`);
+      await widgetClick(shop, 'Open the side panel').catch((e) => errors.push(`image: ${e.message}`));
+      const panelText = async () => (await page.locator('#root').innerText()).replace(/\s+/g, ' ');
+      if (!(await waitFor(async () => { const t = await panelText(); return t.includes('open the photo') && t.includes('IMAGE NAV OK'); }, 15000))) errors.push(`image: the turn did not end in the side panel (${(await panelText()).slice(0, 300)})`);
+    }
+    await shop.goto(`http://localhost:${PORT}/shop.html`); // the panel's own turn
+  };
+}
+
+// A page its server sandboxed: the chat's frame runs nothing there. Said in the frame's place, with the
+// way to the side panel; from then on the bubble's chat button opens it there.
+PAGE_ACTIONS['widget-sandboxed'] = [{ ...PAGE_ACTIONS['widget-floating'][0], where: ['http://localhost/sandboxed'] }];
+PAGES['widget-sandboxed'] = '/sandboxed';
+RUN['widget-sandboxed'] = async ({ errors, shop }) => {
+  const has = (name) => widgetNode(shop, name).then(({ cdp }) => cdp.detach().then(() => true), () => false);
+  await widgetHover(shop, 'Agent').catch((e) => errors.push(`widget: ${e.message}`));
+  await waitFor(async () => !(await widgetHidden(shop, 'menu')));
+  await widgetClick(shop, 'Open the chat here').catch((e) => errors.push(`widget: ${e.message}`));
+  if (!(await waitFor(async () => (await widgetText(shop)).includes('does not let the chat float')))) errors.push(`sandboxed: not said (${(await widgetText(shop)).slice(0, 200)})`);
+  if (!(await has('Open the chat')) || (await has('Open the chat here'))) errors.push('sandboxed: the bubble still offers the chat here');
+  await widgetClick(shop, 'Open the side panel').catch((e) => errors.push(`sandboxed: ${e.message}`));
+  if (!(await waitFor(async () => !(await has('floating'))))) errors.push('sandboxed: the frame stayed');
 };
 
 RUN['widget-float-default'] = async ({ page, errors, ctx, extId, shop, action }) => {
@@ -741,6 +803,44 @@ RUN['widget-agent'] = async ({ errors, ctx, action }) => {
   await widgetClick(article, 'Go').catch((e) => errors.push(`widget: ${e.message}`));
   if (!(await waitFor(async () => (await widgetText(article)).includes('Echidna')))) errors.push(`widget: the agent's action did not run (${await widgetText(article)})`);
   await article.close();
+};
+
+// What the widget reads comes by message (storage.local is closed to it: background/page-values): its theme
+// (Settings → Appearance), shown and followed as it changes, and its place on the site, kept after a reload.
+PAGE_ACTIONS['widget-storage-closed'] = PAGE_ACTIONS['widget-move'];
+MODEL_OF['widget-storage-closed'] = 'basic';
+APPEARANCE['widget-storage-closed'] = { mode: 'dark' };
+RUN['widget-storage-closed'] = async ({ errors, shop, sw }) => {
+  await shop.bringToFront();
+  await waitFor(() => sw.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).some((c) => c.id === 'page-widget')));
+  await shop.reload();
+  if (!(await waitFor(async () => (await widgetText(shop)).includes('✦')))) return void errors.push('storage closed: no bubble on the shop');
+  const theme = () => shop.evaluate(() => document.querySelector('ba-widget')?.dataset.theme);
+  if (!(await waitFor(async () => (await theme()) === 'dark'))) errors.push(`storage closed: the widget's theme is ${await theme()}, not dark`);
+  // Changed in Settings: the widget follows.
+  await sw.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get('settings');
+    await chrome.storage.local.set({ settings: { ...settings, appearance: { ...settings.appearance, mode: 'light' } } });
+  });
+  if (!(await waitFor(async () => (await theme()) === 'light'))) errors.push(`storage closed: the theme changed did not reach the widget (${await theme()})`);
+  // Moved, kept for the site, and where it was after a reload.
+  const [x, y] = await widgetCenter(shop, 'Agent');
+  await shop.mouse.move(x, y);
+  await shop.mouse.down();
+  await shop.mouse.move(x - 200, y - 150, { steps: 6 });
+  await shop.mouse.up();
+  const place = async () => (await stored(sw, 'pageWidgetPlaces'))?.[HOST];
+  if (!(await waitFor(async () => typeof (await place())?.x === 'number'))) errors.push(`storage closed: the place moved was not kept (${JSON.stringify(await place())})`);
+  const [left, top] = await widgetBox(shop, 'Agent');
+  await shop.reload();
+  if (!(await waitFor(async () => (await widgetText(shop)).includes('✦')))) return void errors.push('storage closed: no bubble after the reload');
+  let after = [];
+  const same = await waitFor(async () => {
+    after = await widgetBox(shop, 'Agent').catch(() => []);
+    return Math.abs(after[0] - left) < 2 && Math.abs(after[1] - top) < 2;
+  });
+  if (!same) errors.push(`storage closed: at ${after.slice(0, 2)} after the reload, not ${[left, top]}`);
+  if ((await theme()) !== 'light') errors.push(`storage closed: the theme after the reload is ${await theme()}`);
 };
 
 RUN['page-widget'] = async ({ page, errors, ctx, extId, sw, action }) => {

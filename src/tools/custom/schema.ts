@@ -10,7 +10,7 @@ export interface SaveArgs {
   params?: Record<string, { fixed?: unknown; template?: string; description?: string }>;
   inputs?: Partial<CustomInput>[];
   http?: Partial<Pick<HttpRequest, 'method' | 'url' | 'body' | 'extract' | 'session' | 'headers'>>;
-  script?: { host?: string; code?: string; uses?: string[] } & Partial<Pick<HttpRequest, 'session' | 'headers'>>;
+  script?: { host?: string; code?: string; uses?: string[]; background?: boolean } & Partial<Pick<HttpRequest, 'session' | 'headers'>>;
 }
 
 const HEADERS_SCHEMA = { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'string' } }, required: ['name', 'value'] } };
@@ -67,6 +67,14 @@ export const SAVE_PROPERTIES = {
         description:
           'Tools the script calls with tool(name, args), by name (e.g. ["browser.find", "browser.type"]): only these, each one asked as when you call it. ' +
           'Without it, the script reaches only its site, with request().',
+      },
+      background: {
+        type: 'boolean',
+        description:
+          'The script goes on in the background: the call returns at once. For one that takes minutes. ' +
+          "Show its steps with plan(['…']) and step(n, detail), and log what matters with note(text). " +
+          'wake(text): makes this conversation go on now with that text, while the script goes on. At most once a minute: more calls are told together. ' +
+          'receive(seconds): waits for a message sent with background__send and gives its text, the oldest first; null when none came within that many seconds (without seconds, it waits as long as the script may run). Give seconds unless the task only waits for messages.',
       },
       session: { type: 'boolean' },
       headers: HEADERS_SCHEMA,

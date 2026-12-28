@@ -91,7 +91,24 @@ describe('action steps', () => {
     expect(reply).toEqual({ outputs: [{ label: 'P', lines: [], text: 'Low' }], badge: '✗' });
   });
 
-  it('encodes values in a URL, and runs a tool for each item of a list', async () => {
+  it('offers a model step its tools as the chat does: the description you changed, its placeholders filled', async () => {
+    const { setTextOverrides } = await import('../src/core/model-texts');
+    const seen: (string | undefined)[] = [];
+    const tools = [issue, { ...issue, name: 'jira.watch', description: 'At most {n}.', fillDescription: (d: string) => d.replace('{n}', '3') }];
+    setTextOverrides({ 'tool:jira.issue': 'Reads one issue, as you put it.' });
+    try {
+      await runSteps(action({ steps: [{ name: 'ask', prompt: 'Hi', tools: ['jira.issue', 'jira.watch'] }], outputs: [{ label: 'A', from: 'ask' }] }), values, tools, { signal }, {
+        system: '',
+        runTool: async () => ({ answer: null }),
+        ask: async (_s, _m, _json, offered) => (seen.push(...(offered ?? []).map((t) => t.description)), { answer: 'ok' }),
+      });
+    } finally {
+      setTextOverrides(undefined);
+    }
+    expect(seen).toEqual(['Reads one issue, as you put it.', 'At most 3.']);
+  });
+
+  it('encodes values in a URL, runs a tool for each item of a list, and says when the value is no list', async () => {
     const seen: unknown[] = [];
     const reply = await runSteps(action({
       steps: [

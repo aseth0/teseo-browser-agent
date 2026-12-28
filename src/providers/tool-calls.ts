@@ -6,6 +6,7 @@
 // own, or the same one).
 import type { ChatEvent } from '../core/types';
 import { unparsedArgs } from '../core/tool-args';
+import { errorText } from '../core/errors';
 
 export interface WireToolCall {
   index?: number;
@@ -26,7 +27,7 @@ export function parseArgs(s: string): unknown {
   try {
     return JSON.parse(s);
   } catch (e) {
-    return unparsedArgs(s, e instanceof Error ? e.message : String(e));
+    return unparsedArgs(s, errorText(e));
   }
 }
 

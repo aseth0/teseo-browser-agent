@@ -9,6 +9,7 @@ import { BlockText, PromptSection } from '../PromptSection';
 import { labelled, textTokens, tokensLabel } from '../request-parts';
 import { contentOf, type CallView, type Piece, type Pieces } from './calls';
 import { reported, reportedLabel } from './usage';
+import { plural } from '../../core/util';
 
 // `originOn`: how it starts (in the chat, from Settings → Appearance). In the chat it is a layer,
 // shown under the message it went out after. `reported`: its input tokens as the server reported
@@ -44,7 +45,7 @@ export function CallSection(props: {
     >
       {compaction && (
         <p className="hint conv-compacted">
-          Earlier turns went compacted: {compactionLabel(compaction)}.{' '}
+          {compaction.through ? 'Everything before went compacted' : 'Earlier turns went compacted'}: {compactionLabel(compaction)}.{' '}
           {compaction.summary ? 'Their summary is the first piece of the first message.' : leftOutSentence(compaction)}
           {compaction.short && ` ${compactionShort(compaction)}`}
         </p>
@@ -62,7 +63,7 @@ export function CallSection(props: {
             {props.toolGroups.map((g) => (
               <tr key={g.label}>
                 <td>{g.label}</td>
-                <td className="muted">{g.count} {g.count === 1 ? 'tool' : 'tools'}</td>
+                <td className="muted">{plural(g.count, 'tool')}</td>
                 <td>{tokensLabel(g.tokens)}</td>
               </tr>
             ))}

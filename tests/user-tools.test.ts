@@ -3,7 +3,7 @@ import { runAgentLoop } from '../src/core/agent-loop';
 import { stripMarks } from '../src/core/model-texts';
 import type { Message, UserRequest } from '../src/core/types';
 import { ToolRegistry } from '../src/core/tool-registry';
-import { latestPlan, planOf, planShown, questionsOf } from '../src/tools/user/shapes';
+import { latestPlan, planGoalOf, planOf, planShown, questionsOf } from '../src/tools/user/shapes';
 import { answersResult, userTools } from '../src/tools/user/user-tools';
 import { collect, loop, scripted } from './helpers';
 
@@ -16,6 +16,17 @@ describe('user tools', () => {
     expect(() => questionsOf({ questions: Array(5).fill({ question: 'x?', type: 'text' }) })).toThrow('at most 4');
     expect(planOf({ steps: [{ title: 'Find it' }] })).toEqual([{ title: 'Find it', status: 'pending' }]);
     expect(() => planOf({ steps: [{ title: 'x', status: 'later' }] })).toThrow('pending, in_progress or done');
+  });
+
+  it("keep a step's detail and the plan's goal when they are text, and leave out empty ones", () => {
+    expect(planOf({ steps: [{ title: 'Find it', status: 'done', detail: ' By its name in the search. ' }, { title: 'Buy it', detail: '  ' }, { title: 'Pay', detail: 3 }] })).toEqual([
+      { title: 'Find it', status: 'done', detail: 'By its name in the search.' },
+      { title: 'Buy it', status: 'pending' },
+      { title: 'Pay', status: 'pending' },
+    ]);
+    expect(planGoalOf({ goal: ' Buy the cheapest shirt in M. ', steps: [] })).toBe('Buy the cheapest shirt in M.');
+    expect(planGoalOf({ goal: '', steps: [] })).toBeUndefined();
+    expect(planGoalOf({ goal: ['x'], steps: [] })).toBeUndefined();
   });
 
   it('pin the plan until it is taken away, or done once the turn that sent it has ended', () => {

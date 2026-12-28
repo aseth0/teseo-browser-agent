@@ -12,36 +12,49 @@ import { toWireName } from '../../core/tool-registry';
 import type { Message, Tool, ToolContext } from '../../core/types';
 import type { CustomTool } from './types';
 import { inputValues } from './values';
-import { argumentDetails } from '../../core/argument-details';
+import { argumentDetails, editableArguments } from '../../core/argument-details';
 import type { ScriptAccess } from '../../script/request';
-import type { ScriptRun, ScriptSteps } from '../../script/quickjs';
+import type { ScriptProgress, ScriptRun, ScriptSteps } from '../../script/quickjs';
+import type { ScriptExtras } from '../../script/away';
+import { backgroundScript } from './background-script';
 
 export const SCRIPT_BASE = 'script';
 
 // Where a script runs: the background (script/away), or the page that tries it (Try).
 // `timeMs`: all it may take (scriptTimeMs); one that calls tools takes its steps' instead.
-export type ScriptRunner = (access: ScriptAccess, code: string, input: Record<string, unknown>, signal: AbortSignal, steps?: ScriptSteps, timeMs?: number) => Promise<ScriptRun>;
+export type ScriptRunner = (access: ScriptAccess, code: string, input: Record<string, unknown>, signal: AbortSignal, steps?: ScriptSteps, timeMs?: number, more?: ScriptExtras) => Promise<ScriptRun>;
 
-// The limit of Settings → Limits a script's time is: scriptStepsTime when it calls tools, else scriptTime.
-export const scriptTimeLimit = (custom: Pick<CustomTool, 'uses'>): LimitId => (custom.uses?.length ? 'scriptStepsTime' : 'scriptTime');
+// The limit of Settings → Limits a script's time is: backgroundScriptMinutes in the background, scriptStepsTime
+// when it calls tools, else scriptTime.
+type Timed = Pick<CustomTool, 'uses' | 'background'>;
+export const scriptTimeLimit = (custom: Timed): LimitId => (custom.background ? 'backgroundScriptMinutes' : custom.uses?.length ? 'scriptStepsTime' : 'scriptTime');
 const ownTimeLimit = (seconds: unknown): seconds is number => typeof seconds === 'number' && Number.isFinite(seconds);
 // Its own (timeLimit), within that limit's range, or else the one in force.
-export function scriptTimeMs(custom: Pick<CustomTool, 'uses' | 'timeLimit'>): number {
+export function scriptTimeMs(custom: Timed & Pick<CustomTool, 'timeLimit'>): number {
   const id = scriptTimeLimit(custom);
-  return (ownTimeLimit(custom.timeLimit) ? limitFrom(id, custom.timeLimit) : limit(id)) * 1000;
+  if (!ownTimeLimit(custom.timeLimit)) return scriptTimeDefault(custom) * 1000;
+  if (!custom.background) return limitFrom(id, custom.timeLimit) * 1000;
+  const [min, max] = scriptTimeRange(custom);
+  return Math.min(max, Math.max(min, custom.timeLimit)) * 1000;
 }
+// The limit in force and its range, in seconds.
+const inSeconds = (custom: Timed) => (LIMIT_DEFS[scriptTimeLimit(custom)].unit === 'minutes' ? 60 : 1);
+export const scriptTimeDefault = (custom: Timed): number => limit(scriptTimeLimit(custom)) * inSeconds(custom);
 // What a script's own time may be: the range of the limit it replaces.
-export const scriptTimeRange = (custom: Pick<CustomTool, 'uses'>): [number, number] => LIMIT_DEFS[scriptTimeLimit(custom)].range!;
+export const scriptTimeRange = (custom: Timed): [number, number] => {
+  const [min, max] = LIMIT_DEFS[scriptTimeLimit(custom)].range!;
+  return [min * inSeconds(custom), max * inSeconds(custom)];
+};
 
 // What a script returned, as text.
-const answerOf = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value, null, 1));
+export const scriptAnswer = (value: unknown) => (typeof value === 'string' ? value : JSON.stringify(value, null, 1));
 
 // What the model gets, the script's answer worded as such; cut, its whole kept for tools.read_more (in
 // `conversationId`'s). One that returned nothing says so: the model forgot its return.
-export function scriptResult(tool: string, run: ScriptRun, conversationId?: string): string {
+export function scriptResult(tool: string, run: ScriptRun, at: { conversationId?: string; resultMax?: number } = {}): string {
   const result = run.value === null
     ? text('result.script_nothing')
-    : markValue(cutAndKeep(answerOf(run.value), 'toolResult', { conversationId, source: tool, max: wrappedResultMax() }), 'tool');
+    : markValue(cutAndKeep(scriptAnswer(run.value), 'toolResult', { conversationId: at.conversationId, source: tool, max: wrappedResultMax(at) }), 'tool');
   return text('result.script', { tool, count: String(run.requests), result });
 }
 
@@ -52,7 +65,12 @@ export function scriptInput(custom: CustomTool, args: unknown): Record<string, u
   return Object.fromEntries((custom.inputs ?? []).map((i) => [i.name, given[i.name] ?? null]));
 }
 
+// One that runs in the background (tools/custom/background-script) runs in the turn where nothing hosts it.
 export function scriptTool(custom: CustomTool, inputSchema: Tool['inputSchema'], runner: ScriptRunner): Tool {
+  return custom.background ? backgroundScript(custom, turnScript({ ...custom, background: undefined }, inputSchema, runner), runner) : turnScript(custom, inputSchema, runner);
+}
+
+function turnScript(custom: CustomTool, inputSchema: Tool['inputSchema'], runner: ScriptRunner): Tool {
   const access = custom.http!;
   const site = access.url ? new URL(access.url).host : '';
   const calls = !!custom.uses?.length; // a script that calls tools (its steps, tools/custom/script-tool's tool())
@@ -69,18 +87,19 @@ export function scriptTool(custom: CustomTool, inputSchema: Tool['inputSchema'],
       summary: site ? `Run the script of ${custom.name} on ${site}` : `Run the script of ${custom.name}`,
       ...(site && { url: access.url }),
       details: [
-        ...argumentDetails(args),
+        ...argumentDetails(args, inputSchema),
         ...(calls ? [{ label: 'Tools it calls', value: custom.uses!.join(', ') }] : []),
         ...(access.session ? [{ label: 'Signed in as you', value: `Sends your browser session for ${site}` }] : []),
       ],
     }),
+    ...editableArguments(inputSchema),
     run: async (args, ctx: ToolContext) => {
       const steps = calls ? scriptSteps(custom, ctx) : undefined;
       const input = neutralizeSecrets(scriptInput(custom, args)); // the model's values cannot name a saved value
-      const run = await (steps ? runner(access, custom.script ?? '', input, ctx.signal, steps.handlers) : runner(access, custom.script ?? '', input, ctx.signal, undefined, scriptTimeMs(custom)));
+      const run = await (steps ? runner(access, custom.script ?? '', input, ctx.signal, steps.handlers, undefined, { progress: steps.progress }) : runner(access, custom.script ?? '', input, ctx.signal, undefined, scriptTimeMs(custom)));
       const data = run.value !== null ? { data: run.value } : {};
-      if (!steps) return { type: 'text', text: scriptResult(custom.name, run, ctx.conversationId), ...data };
-      return { type: 'text', text: stepsResult(custom.name, run, steps, ctx.conversationId), ...data, trace: { agent: custom.name, messages: steps.messages, steps: true } };
+      if (!steps) return { type: 'text', text: scriptResult(custom.name, run, ctx), ...data };
+      return { type: 'text', text: stepsResult(custom.name, run, steps, ctx), ...data, trace: { agent: custom.name, messages: steps.messages, steps: true } };
     },
   };
 }
@@ -117,17 +136,28 @@ function scriptSteps(custom: CustomTool, ctx: ToolContext) {
       show({ role: 'assistant', parts: [{ type: 'text', text: line }] });
     },
   };
-  return { handlers, messages, reported, taken: () => taken };
+  // Its plan, in the turn: a line under its call at each step, for the user.
+  let titles: string[] = [];
+  let at = 0;
+  const progress: ScriptProgress = {
+    plan: (list) => void ([titles, at] = [list, 0]),
+    step: (n) => {
+      if (n === at) return;
+      at = n;
+      show({ role: 'assistant', parts: [{ type: 'text', text: `Step ${n} of ${titles.length}: ${titles[n - 1]}` }] });
+    },
+  };
+  return { handlers, progress, messages, reported, taken: () => taken };
 }
 
 // What the model gets from a script that calls tools: the steps it reported, then its answer (one that
 // returned nothing and reported nothing says so).
-function stepsResult(tool: string, run: ScriptRun, steps: ReturnType<typeof scriptSteps>, conversationId?: string): string {
-  const cut = (s: string) => cutAndKeep(s, 'toolResult', { conversationId, source: tool, max: Math.floor(wrappedResultMax() / 2) });
+function stepsResult(tool: string, run: ScriptRun, steps: ReturnType<typeof scriptSteps>, at: { conversationId?: string; resultMax?: number } = {}): string {
+  const cut = (s: string) => cutAndKeep(s, 'toolResult', { conversationId: at.conversationId, source: tool, max: Math.floor(wrappedResultMax(at) / 2) });
   return text('result.script_steps', {
     tool,
     count: String(steps.taken()),
     steps: cut(steps.reported.join('\n\n')),
-    result: run.value === null && !steps.reported.length ? text('result.script_nothing') : markValue(cut(answerOf(run.value)), 'tool'),
+    result: run.value === null && !steps.reported.length ? text('result.script_nothing') : markValue(cut(scriptAnswer(run.value)), 'tool'),
   });
 }

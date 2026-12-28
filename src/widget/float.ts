@@ -4,7 +4,7 @@
 // its tabs (widget/store wakeWidget), and the chat floats once it is there.
 import { browser } from 'wxt/browser';
 import { sendTab, type MessageOf } from '../core/runtime';
-import { loadPlaces, updatePlace, widgetSite } from './places';
+import { loadPlaces, changePlace, widgetSite } from './places';
 import { WIDGET_FLOAT } from './protocol';
 
 const WAKE_WAIT_MS = 3000; // the widget put back into the page, its actions asked
@@ -17,7 +17,7 @@ export async function floatOnTab(tabId: number, message: MessageOf<typeof WIDGET
   if (await sendFloat(tabId, message)) return true;
   const site = widgetSite((await browser.tabs.get(tabId).catch(() => undefined))?.url);
   if (!site || !(await loadPlaces())[site]?.hidden) return false;
-  await updatePlace(site, { hidden: false });
+  await changePlace(site, { hidden: false });
   for (const end = Date.now() + WAKE_WAIT_MS; Date.now() < end;) {
     await new Promise((r) => setTimeout(r, WAKE_POLL_MS));
     if (await sendFloat(tabId, message)) return true;

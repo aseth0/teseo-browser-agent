@@ -46,7 +46,8 @@ export type ActionOutcome =
   | { kind: 'key'; key: string }
   | { kind: 'scroll'; direction: string }
   | { kind: 'hover' }
-  | { kind: 'drag' };
+  | { kind: 'drag' }
+  | { kind: 'files'; how: 'input' | 'drop' | 'paste'; names: string[]; taken: boolean }; // taken: the input holds them, or a script took the drop or paste
 
 export function actionNote(o: ActionOutcome): string {
   switch (o.kind) {
@@ -64,5 +65,9 @@ export function actionNote(o: ActionOutcome): string {
       return text('action.hover');
     case 'drag':
       return text('action.drag');
+    case 'files': {
+      const vars = { files: o.names.map((n) => `"${n}"`).join(', '), how: { input: 'choosing them in the file input', drop: 'dropping them', paste: 'pasting them' }[o.how] };
+      return text(o.taken ? 'action.files' : 'action.files_not_taken', vars);
+    }
   }
 }

@@ -3,6 +3,7 @@
 // as the edits before it left it.
 import { similarity } from '../core/similar';
 import { fields } from './define';
+import { ellipsis, escapeRegExp } from '../core/util';
 
 export interface TextEdit {
   old: string;
@@ -19,7 +20,7 @@ export const editsSchema = (what: string) => ({
 });
 
 const SNIPPET = 80;
-const snippet = (s: string) => (s.length > SNIPPET ? `${s.slice(0, SNIPPET)}…` : s);
+const snippet = (s: string) => ellipsis(s, SNIPPET);
 
 // Where a text is, for the errors: `field` as a sentence names it ("the instructions"), `read` the tool
 // it is read with.
@@ -54,12 +55,12 @@ function closestText(text: string, old: string): string | undefined {
   }
   return cut(likestLines(text, unescaped));
 }
-const cut = (s: string | undefined) => (s && s.length > CLOSEST_SHOWN ? `${s.slice(0, CLOSEST_SHOWN)}…` : s);
+const cut = (s: string | undefined) => s && ellipsis(s, CLOSEST_SHOWN);
 
 // The part of `text` that is `old` but for its spaces and line breaks (as many, of any kind, or none
 // between words and signs).
 function looseMatch(text: string, old: string): string | undefined {
-  const parts = old.trim().split(/\s+/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const parts = old.trim().split(/\s+/).map(escapeRegExp);
   const found = new RegExp(parts.join('\\s*')).exec(text);
   return found?.[0];
 }

@@ -8,7 +8,7 @@ import { agentTools } from '../agents/tools';
 import { bookmarksAllowed } from '../bookmarks/store';
 import { bookmarkTools } from '../bookmarks/tools';
 import { bestEffort, errorText } from '../core/errors';
-import { LIST_TOOLS, MCP_CONNECT, TOOLS_CHANGED, type ListToolsReply, type ToolInfo } from '../core/protocol';
+import { LIST_TOOLS, MCP_CONNECT, TOOLS_CHANGED, type ListToolsReply } from '../core/protocol';
 import { onRuntime, sendRuntime } from '../core/runtime';
 import { isExtensionPage } from '../core/sender';
 import { historyTools } from '../history/tools';
@@ -21,12 +21,15 @@ import { skillTools } from '../skills/tools';
 import type { Settings } from '../storage/settings';
 import { templateTools } from '../templates/tools';
 import { readTools } from '../tools/browser/read-tools';
+import { sessionTools } from '../tools/session-tools';
 import { watchTools } from '../tools/browser/watch-tools';
 import { writeTools } from '../tools/browser/write-tools';
+import { attachFileTool } from '../tools/browser/attach-file';
 import { runtimeCustomTools } from '../tools/custom/runtime';
 import { customToolStore } from '../tools/custom/store';
 import { manageCustomTools } from '../tools/custom/manage';
-import { ToolRegistry } from '../core/tool-registry';
+import { backgroundTaskTools, type TaskHost } from '../tools/custom/background-tasks';
+import { toolInfoOf, ToolRegistry } from '../core/tool-registry';
 import { userTools } from '../tools/user/user-tools';
 import { engineToolsFor } from '../tools/browser/engine-tools';
 import { SETTINGS_KEY } from '../storage/settings-types';
@@ -34,6 +37,8 @@ import { watchKey } from '../storage/watch';
 import { devtoolsOn, settingChanged } from '../storage/settings-select';
 import { askingFirst, webTools } from '../web/tools';
 import { speechTools, type Say } from '../speech/tool';
+import { roomTools } from '../rooms/tools';
+import { scheduledTools } from '../scheduled/model-tools';
 import { actionTools } from '../widget/tools';
 import { settingsNow } from './settings';
 import { tabUrl } from './tabs';
@@ -48,13 +53,13 @@ const toolsChanged = () => void bestEffort(sendRuntime({ type: TOOLS_CHANGED }),
 export type ToolsFor = ReturnType<typeof createToolCatalog>;
 
 // `say`: speech.say's reading aloud (background/speech-host); not in the catalog where Speak is not
-// available (core/build, tools/build-tools).
-export function createToolCatalog(say: Say) {
+// available (core/build, tools/build-tools). `tasks`: what hosts the tasks in the background (background/scripts).
+export function createToolCatalog(say: Say, tasks: TaskHost) {
   const tools = new ToolRegistry();
   // custom_tools.save checks a custom tool's base against what the tab is offered; actions.save, an
   // action's tool (a custom tool saved moments ago included).
   const catalog = async (tabId: number | undefined) => (await toolsFor(tabId, await settingsNow())).registry.list();
-  for (const t of [...readTools(), ...watchTools(), ...writeTools(), ...userTools(), ...historyTools(), ...memoryTools(), ...webTools(), ...skillTools(), ...templateTools(), ...manageCustomTools(catalog, runScriptAway), ...actionTools(catalog), askTool(), ...panelTools(), ...agentTools(catalog), ...(speakAvailable() ? speechTools(say) : [])]) tools.register(t);
+  for (const t of [...backgroundTaskTools(tasks, runScriptAway), ...readTools(), ...sessionTools(), ...watchTools(), ...writeTools(), attachFileTool(), ...userTools(), ...historyTools(), ...memoryTools(), ...webTools(), ...skillTools(), ...templateTools(), ...manageCustomTools(catalog, runScriptAway), ...actionTools(catalog), askTool(), ...panelTools(), ...roomTools(), ...scheduledTools(), ...agentTools(catalog), ...(speakAvailable() ? speechTools(say) : [])]) tools.register(t);
 
   // The MCP servers' tools (Settings → MCP servers): connected when first needed, and again when
   // the servers or the providers' keys change.
@@ -92,7 +97,7 @@ export function createToolCatalog(say: Say) {
     const search = tools.list().find((t) => t.name === 'web.search');
     const asking = settings.webSearch?.ask && search ? [askingFirst(search)] : [];
     // The bookmarks' tools only once the user allows them (Settings → Bookmarks); while Settings →
-    // Chromium DevTools is on, the browser.* tools on the DevTools engine in place of the synthetic ones.
+    // Chromium DevTools is on, the devtools.* tools (real input) beside the synthetic browser.* ones.
     const steady = tools.with([...fromMcp.tools, ...asking, ...(bookmarks ? bookmarkTools() : []), ...engineToolsFor(settings)]);
     const made = runtimeCustomTools(customs, [...steady.list(), ...fromPage], runScriptAway);
     // The page's own tools last: they change as the tab moves, and what goes before them stays the
@@ -104,7 +109,7 @@ export function createToolCatalog(say: Say) {
     !isExtensionPage(sender) ? undefined :
     settingsNow().then((settings) => toolsFor(msg.tabId, settings, { waitMs: LIST_WAIT_MS })).then(({ registry: all, mcpPending }): ListToolsReply => {
       void mcpPending?.then(toolsChanged);
-      return { tools: all.list().map(({ name, description, inputSchema, source, group, effect, repeatable, via }): ToolInfo => ({ name, description, inputSchema, source, group, effect, ...(repeatable && { repeatable }), ...(via && { via }) })) };
+      return { tools: all.list().map(toolInfoOf) };
     }).catch((e): ListToolsReply => {
       console.error('[tools]', e);
       return { error: errorText(e) };

@@ -1,6 +1,6 @@
 // Saved conversations and web search.
 import fs from 'node:fs';
-import { AFTER, CONVERSATIONS, DISABLED_TOOLS, EXPECT, MESSAGES, REJECT, TEMPLATES, WEB_SEARCH } from './tables.mjs';
+import { ACTIONS, AFTER, CONVERSATIONS, DISABLED_TOOLS, EXPECT, MESSAGES, REJECT, TEMPLATES, WEB_SEARCH } from './tables.mjs';
 
 // Text that must NOT be in the model's reply for a scenario.
 Object.assign(REJECT, { 'tools-offered': /TOOLS [^ ]*browser__find(?!_)/, markdown: /\*\*|onerror|<img/, 'message-actions': /CONTEXT x/ });
@@ -9,18 +9,28 @@ Object.assign(DISABLED_TOOLS, { 'tools-offered': ['browser.find'] });
 // attaches one with #.
 const LAMPS = {
   id: 'aaaaaaaa-0000-4000-8000-000000000001', title: 'About lamps', createdAt: Date.now() - 86_400_000, updatedAt: Date.now() - 86_400_000,
-  site: 'shop.test', model: 'mock-model', turns: 1, tokens: 3200,
-  history: [{ role: 'user', parts: [{ type: 'text', text: 'Which lamp is cheapest?' }] }, { role: 'assistant', parts: [{ type: 'text', text: 'The brass lamp is 40 €.' }] }],
+  site: 'shop.test', model: 'mock-model', turns: 2, tokens: 3200,
+  history: [
+    { role: 'user', parts: [{ type: 'text', text: 'Which lamp is cheapest?' }] },
+    { role: 'assistant', parts: [{ type: 'tool_call', id: 'c1', name: 'web.read', args: { url: 'https://shop.example.com/lamps' } }] },
+    { role: 'tool', parts: [{ type: 'tool_result', toolCallId: 'c1', content: 'Brass lamp 40 €, steel lamp 55 €' }] },
+    { role: 'assistant', parts: [{ type: 'text', text: 'The brass lamp is 40 €.' }] },
+    { role: 'user', parts: [{ type: 'text', text: 'And a bulb for it?' }] },
+    { role: 'assistant', parts: [{ type: 'text', text: 'A warm bulb.' }] },
+  ],
 };
-Object.assign(CONVERSATIONS, { 'history-tools': [LAMPS], 'history-mention': [LAMPS], 'history-auto': [{ ...LAMPS, pinned: true }] });
+Object.assign(CONVERSATIONS, { 'history-tools': [LAMPS], 'history-mention': [LAMPS], 'history-auto': [{ ...LAMPS, pinned: true }], 'history-auto-whole': [LAMPS] });
 MESSAGES['history-auto'] = 'which brass lamp was cheapest?';
 EXPECT['history-auto'] = ['AUTO OK'];
+MESSAGES['history-auto-whole'] = 'which brass lamp was cheapest?';
+EXPECT['history-auto-whole'] = ['AUTO WHOLE OK'];
 // Under the message, a quiet pill: what went on its own, listed in its title.
 AFTER['history-auto'] = async (page) => {
   const title = await page.locator('.msg-auto-pill').first().getAttribute('title');
   if (!title.includes('Saved conversations that match your message') || !title.includes('• About lamps')) throw new Error(`pill title: ${title}`);
 };
-EXPECT['history-tools'] = ['HISTORY OK', 'history__search', 'history__read'];
+// Its turns are read without asking; one of its results (a reference) only once the user allows it.
+ACTIONS['history-tools'] = { model: 'history-tools', answer: 'Allow', expect: ['HISTORY OK', 'history__search', 'history__read'] };
 
 // Web search: the built-in DuckDuckGo template's results view, here for the test server's engine
 // (http://localhost/?q=…); the live scenario uses the browser's own engine.

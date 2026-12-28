@@ -2,6 +2,7 @@
 // Most can be changed in Settings → Limits; the background (and the pages that preview requests)
 // apply those with setLimitOverrides() before building anything. The page scripts have no overrides:
 // a limit they apply comes with the request (maxNodes, maxChars…).
+import { numberText } from './util';
 
 // Model requests in one run, unless the caller sets maxSteps (core/agent-loop).
 export const DEFAULT_MAX_STEPS = 15;
@@ -33,6 +34,7 @@ export type LimitId =
   | 'imageSize'
   | 'memory'
   | 'toolResult'
+  | 'toolResultShare'
   | 'pageText'
   | 'actionPageText'
   | 'structuredData'
@@ -57,6 +59,9 @@ export type LimitId =
   | 'scriptSteps'
   | 'scriptRequests'
   | 'scriptStepsTime'
+  | 'backgroundScripts'
+  | 'backgroundScriptCalls'
+  | 'backgroundScriptMinutes'
   | 'screenshotSize'
   | 'pageTextMax'
   | 'summaryText'
@@ -71,7 +76,7 @@ interface LimitDef {
   value: number; // the default
   // 'tokens': as estimated (context/budget), not corrected for the model (context/token-ratio), so a
   // limit cuts the same text whatever the model and does not move as a ratio is learned.
-  unit: 'tokens' | 'characters' | 'elements' | 'levels' | 'records' | 'mentions' | 'tools' | 'images' | 'pixels' | 'seconds' | 'watches' | 'minutes' | 'steps' | 'items' | 'agents' | 'notices' | 'tool calls' | 'requests';
+  unit: 'tokens' | 'characters' | 'elements' | 'levels' | 'records' | 'mentions' | 'tools' | 'images' | 'pixels' | 'seconds' | 'watches' | 'scripts' | 'calls' | 'minutes' | 'steps' | 'items' | 'agents' | 'notices' | 'tool calls' | 'requests' | '% of the window';
   over: string; // what happens past it
   range?: [min: number, max: number]; // can be changed in Settings → Limits, within these
 }
@@ -104,6 +109,13 @@ export const LIMIT_DEFS: Record<LimitId, LimitDef> = {
   imageSize: { label: 'Attached image, longest side', value: 1568, unit: 'pixels', over: 'made smaller (and sent as JPEG) before it goes', range: [512, 4096] },
   mentions: { label: '::site mentions per message', value: 3, unit: 'mentions', over: 'the rest are not read (the message box warns)', range: [1, 10] },
   toolResult: { label: 'Tool result', value: 8000, unit: 'characters', over: 'cut, with a note', range: [2000, 200000] },
+  toolResultShare: {
+    label: "Tool result, share of the model's context window",
+    value: 10,
+    unit: '% of the window',
+    over: 'where the window of the model is known, a tool result may be as long as this share of it, when that is more than the tool result limit (0: that limit alone)',
+    range: [0, 50],
+  },
   pageText: { label: 'Page text (browser__get_page_text)', value: 7000, unit: 'characters', over: 'cut, with a note (the model can ask for another size)', range: [2000, 100000] },
   actionPageText: { label: 'Page text for a page widget action ({{page}})', value: 10000, unit: 'characters', over: 'cut, with a note', range: [2000, 100000] },
   structuredData: { label: 'Structured data (browser__get_structured_data)', value: 15000, unit: 'characters', over: 'cut, with a note', range: [2000, 200000] },
@@ -121,14 +133,14 @@ export const LIMIT_DEFS: Record<LimitId, LimitDef> = {
   waitFor: { label: 'Waiting on a page (browser.wait_for)', value: 120, unit: 'seconds', over: 'it stops waiting and says what has not happened', range: [10, 600] },
   watches: { label: 'Tab watches running at once (browser.watch)', value: 5, unit: 'watches', over: 'a new one is refused', range: [1, 20] },
   panelAgents: {
-    label: 'Agents a conversation starts in the Agents Panel (panel.start)',
+    label: 'Agents a conversation starts at once (agent.start)',
     value: 3,
     unit: 'agents',
-    over: 'a new one is refused until one of its rows is removed',
+    over: 'a new one is refused until one of them is removed',
     range: [1, 10],
   },
   panelNotices: {
-    label: 'Times the agents it started wake a conversation of the Agents Panel, until you write',
+    label: 'Times agents it started, tab watches or scripts wake a conversation, until you write',
     value: 5,
     unit: 'notices',
     over: 'the next notice waits for your next message (0: never woken)',
@@ -143,6 +155,9 @@ export const LIMIT_DEFS: Record<LimitId, LimitDef> = {
   scriptRequests: { label: 'Requests of a script tool', value: 50, unit: 'requests', over: 'the script stops with an error', range: [10, 1000] },
   scriptSteps: { label: 'Steps of a script tool (tool())', value: 30, unit: 'steps', over: 'the script stops with an error', range: [1, 100] },
   scriptStepsTime: { label: 'Time of a script tool that calls tools', value: 300, unit: 'seconds', over: 'the script stops with an error', range: [30, 1800] },
+  backgroundScripts: { label: 'Scripts running in the background at once', value: 3, unit: 'scripts', over: 'a new one is refused', range: [1, 10] },
+  backgroundScriptCalls: { label: 'Calls of a script in the background (tool(), and request())', value: 500, unit: 'calls', over: 'the script stops with an error', range: [10, 5000] },
+  backgroundScriptMinutes: { label: 'Time of a script in the background, but what it waits for you', value: 60, unit: 'minutes', over: 'the script stops with an error', range: [1, 720] },
   screenshotSize: { label: 'Screenshot (browser__screenshot), longest side', value: 1568, unit: 'pixels', over: 'made smaller before it goes', range: [512, 4096] },
   pageTextMax: { label: 'Page text a call may ask for (browser__get_page_text maxChars)', value: 50000, unit: 'characters', over: 'a larger maxChars comes to this', range: [5000, 500000] },
   summaryText: { label: 'Conversation sent to be summarized (Compaction)', value: 60000, unit: 'characters', over: 'its oldest part is left out', range: [5000, 500000] },
@@ -178,7 +193,27 @@ export const limit = (id: LimitId): number => limitFrom(id, overrides[id]);
 // What a tool result may carry of a text it wraps (a part read on, an answer, markup): the tool
 // result limit, less room for the block around it.
 const WRAP_ROOM = 300;
-export const wrappedResultMax = () => limit('toolResult') - WRAP_ROOM;
+export const wrappedResultMax = (at?: { resultMax?: number }) => resultMax(at) - WRAP_ROOM;
+
+// What a tool result may be for a run on a model with this window (in tokens; none: not known, or a guess):
+// the share of it Settings → Limits gives a tool result, never less than the tool result limit nor more
+// than that limit may be set to. A model with a large window reads a long result at once, one with a
+// small window still gets it in parts.
+export const CHARS_PER_TOKEN = 4; // as context/budget estimates Latin text
+export function toolResultFor(windowTokens: number | undefined): number {
+  const fixed = limit('toolResult');
+  if (!windowTokens) return fixed;
+  const share = Math.floor((windowTokens * CHARS_PER_TOKEN * limit('toolResultShare')) / 100);
+  return Math.min(LIMIT_DEFS.toolResult.range![1], Math.max(fixed, share));
+}
+
+// A run's tool result limit (`base`, toolResultFor) held to the room left in the model's window, in
+// characters: several long results in a turn do not fill it. Never less than the tool result limit: a
+// result is cut there as it always was, and what came earlier in the turn is shortened to make room.
+export const resultMaxWithin = (base: number, roomChars: number) => Math.max(limit('toolResult'), Math.min(base, Math.floor(roomChars)));
+
+// The tool result limit in force where a tool runs: its run's (ToolContext.resultMax), else the one set.
+export const resultMax = (at?: { resultMax?: number }) => at?.resultMax ?? limit('toolResult');
 
 // What a read of a page's text carries when the call asks for no size: the default, at most what a
 // call may ask for.
@@ -191,13 +226,11 @@ export function limitFrom(id: LimitId, set: number | undefined): number {
   return Math.min(def.range[1], Math.max(def.range[0], Math.round(set)));
 }
 
-const n = (x: number) => x.toLocaleString('en-US');
-
 // "4,000 characters"
-export const limitText = (id: LimitId) => `${n(limit(id))} ${LIMIT_DEFS[id].unit}`;
+export const limitText = (id: LimitId) => `${numberText(limit(id))} ${LIMIT_DEFS[id].unit}`;
 
 // What a cut says in the chat and Layers: where it was cut and of how much ("of" when known).
 export function cutDetail(id: LimitId, total?: number, max = limit(id)): string {
   const { label, unit } = LIMIT_DEFS[id];
-  return `${label}: cut at ${n(max)}${total !== undefined ? ` of ${n(total)}` : ''} ${unit}`;
+  return `${label}: cut at ${numberText(max)}${total !== undefined ? ` of ${numberText(total)}` : ''} ${unit}`;
 }

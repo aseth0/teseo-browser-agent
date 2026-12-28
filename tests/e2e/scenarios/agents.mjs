@@ -1,7 +1,7 @@
 // Site policies, turns, actions answered in their card, agents and sub-agents.
 import { HOST, setSecret, stored, storedSecret, T, waitFor } from '../lib.mjs';
 import { chooseAgent, chosenAgent, editedSkillSaved, editSkillOnCard, toolCount } from './helpers.mjs';
-import { ACTIONS, AFTER, AGENT_PROFILES, BEFORE, CARD, EXPECT, MESSAGES, REJECT, SITE_POLICIES, TEMPLATES, TURNS, WORD_BLACKLIST } from './tables.mjs';
+import { ACTIONS, AFTER, AGENT_PROFILES, BEFORE, CARD, EXPECT, MESSAGES, MODEL_OF, REJECT, RUN, SITE_POLICIES, TEMPLATES, TURNS, WORD_BLACKLIST } from './tables.mjs';
 
 // Site policies a scenario starts with (none: every site asks).
 Object.assign(SITE_POLICIES, { 'web-search': { localhost: 'auto' }, 'web-read': { localhost: 'auto' }, 'web-sign-in': { localhost: 'auto' }, 'custom-tool': { localhost: 'auto' } });
@@ -11,9 +11,9 @@ Object.assign(ACTIONS, {
   'click-deny': { model: 'act-click', answer: 'Deny', expect: 'DENIED OK' },
   'click-allow-comment': { model: 'act-click', answer: 'Allow', comment: 'then checkout', expect: ['ALLOW COMMENT OK', 'then checkout'] },
   'click-deny-comment': { model: 'act-click', answer: 'Deny', comment: 'use the white ones', expect: ['DENY COMMENT OK', 'use the white ones'] },
-  'click-always': { model: 'act-click', answer: [{ button: `Allow on ${HOST} ▾` }, { menuitem: 'Always (site policy)' }], expect: 'ACT OK', policy: 'auto' },
+  'click-always': { model: 'act-click', answer: [{ button: "On this site ▾" }, { menuitem: 'Always (site policy)' }], expect: 'ACT OK', policy: 'auto' },
   // Allowed for this conversation only: the site's policy stays "ask", a chip says so.
-  'click-session': { model: 'act-click', answer: [{ button: `Allow on ${HOST} ▾` }, { menuitem: 'In this conversation' }], expect: ['ACT OK', 'this conversation'], policy: 'ask' },
+  'click-session': { model: 'act-click', answer: [{ button: "On this site ▾" }, { menuitem: 'In this conversation' }], expect: ['ACT OK', 'this conversation'], policy: 'ask' },
   'type-submit': { model: 'act-type', answer: 'Allow', expect: 'ACT OK' },
   // The word blacklist: the model gets the placeholder, the page (and the chat) the real term.
   'word-blacklist': { model: 'word-blacklist', answer: 'Allow', expect: 'WBL OK for Acme Labs.' },
@@ -24,11 +24,16 @@ Object.assign(ACTIONS, {
   'select-option': { model: 'act-select', answer: 'Allow', expect: 'ACT OK' },
   navigate: { model: 'navigate', answer: 'Allow', expect: 'NAV OK' },
   'link-click': { model: 'act-link', answer: 'Allow', expect: 'LINK OK' },
-  'webmcp-allow': { model: 'webmcp', answer: 'Allow', expect: ['WEBMCP OK', '1 page tool'] },
-  // Navigated to in the turn: the page's tool is offered from the next request on (and takes JSON text).
-  'webmcp-navigate': { model: 'webmcp-navigate', answer: [{ button: 'Allow' }, { button: 'Allow' }], expect: 'WEBMCP NAV OK' },
+  'webmcp-allow': { model: 'webmcp', answer: 'Allow', expect: ['WEBMCP OK'] }, // and the page bar's matches say its tool (AFTER)
+  // Opened in the turn and moved to: the page's tool is offered from the next request on (and takes JSON text).
+  'webmcp-navigate': { model: 'webmcp-navigate', answer: [{ button: 'Allow' }, { button: 'Allow' }, { button: 'Allow' }], expect: 'WEBMCP NAV OK' },
   mcp: { model: 'mcp', answer: 'Allow', expect: ['MCP OK echo', 'MCP 4/4'] }, // two more servers added at the end (AFTER.mcp)
   'mcp-on-demand': { model: 'mcp-on-demand', answer: 'Allow', expect: ['MCP ON DEMAND OK'] },
+  'tools-by-name': { model: 'tools-by-name', answer: [{ button: 'Allow' }, { button: 'Allow' }], expect: ['TOOLS BY NAME OK'] },
+  // The call shows as the tool it names.
+  'tools-through-call': { model: 'tools-through-call', answer: 'Allow', expect: ['TOOLS CALL OK', 'mcp__notes__echo'] },
+  // An argument edited on the card first: the call runs with it, and the model is told.
+  'mcp-edit': { model: 'mcp-edit', answer: 'Allow with 1 edit', expect: ['MCP EDIT OK'] },
   'tool-match': { model: 'tool-match', answer: 'Allow', expect: ['TOOL MATCH OK'] },
   'site-access': { model: 'site-access', answer: 'Allow', expect: 'SITE ACCESS OK' },
   'mcp-oauth': { model: 'mcp', answer: 'Allow', expect: ['MCP OK echo', 'notes'] }, // with a warning: signed out at the end
@@ -36,10 +41,10 @@ Object.assign(ACTIONS, {
   // The card and the tool call say which tab, by its title.
   'find-other-tab': { model: 'find-other', answer: 'Allow', expect: ['OTHER TAB OK', 'Deals'] },
   'tech-view': { model: 'act-click', answer: 'Allow', expect: 'ACT OK' },
-  'skill-save': { model: 'skill-save', answer: 'Allow', expect: ['SAVE OK', 'shop-buy'] },
+  'skill-save': { model: 'skill-save', answer: 'Allow', expect: ['SAVE OK'] }, // and in the page bar's matches (AFTER)
   // Edited on the card before it is allowed (CARD): the model is told what changed.
   'skill-edit': { model: 'skill-edit', answer: [], expect: 'EDIT SAVE OK' },
-  'template-save': { model: 'template-save', answer: 'Allow', expect: ['TSAVE OK', 'shop-product'] },
+  'template-save': { model: 'template-save', answer: 'Allow', expect: ['TSAVE OK'] }, // and in the page bar's matches (AFTER)
   'template-edit': { model: 'template-edit', answer: 'Allow', expect: 'TEDIT OK' },
   'custom-save': { model: 'custom-save', answer: 'Allow', expect: 'CUSTOM SAVED OK' },
   // Tried twice before it is saved: each try is asked, its whole draft and sample on the card.
@@ -51,6 +56,8 @@ Object.assign(ACTIONS, {
   'agent-save': { model: 'agent-save', answer: 'Allow', expect: 'AGENT SAVED OK' },
   'memory-save': { model: 'memory-save', answer: 'Allow', expect: 'MEMORY SAVED OK' },
   'memory-delete': { model: 'memory-delete', answer: 'Allow', expect: 'MEMORY DELETED OK' },
+  // scheduled.create: its card shows the task, its When changed there before it is allowed (CARD).
+  'scheduled-create': { model: 'scheduled-create', answer: [], expect: 'SCHEDULED CREATE OK' },
 });
 // A saved template with two views, one of which the model edits by find/replace.
 TEMPLATES['template-edit'] = [{ id: 'sf', name: 'shop-facts', description: '', matches: ['*://shop.example.test/*'], enabled: true, views: [
@@ -73,7 +80,7 @@ Object.assign(CARD, {
   // Saving a template: each field of the card apart, the view's code in a block.
   'template-save': async ({ page, errors }) => {
     const fields = await cardFields(page);
-    if (!fields.includes('Action') || !fields.includes('Websites') || !fields.some((f) => f.startsWith('View "main"')) || !(await page.locator('.confirm-details .confirm-box.code').count())) errors.push(`card fields: ${fields.join('|')}`);
+    if (!fields.includes('Websites') || !fields.some((f) => f.startsWith('View "main"')) || !(await page.locator('.confirm-details .confirm-box.code').count())) errors.push(`card fields: ${fields.join('|')}`);
   },
   // Editing one line of a saved template: the card shows that line removed and added, the other view unchanged.
   'template-edit': async ({ page, errors }) => {
@@ -86,9 +93,9 @@ Object.assign(CARD, {
   // Typing: the action in a row, the text in a block of its own (not in the summary).
   'type-submit': async ({ page, errors }) => {
     const fields = await cardFields(page);
-    const actionRow = await page.locator('.confirm-action dd').innerText().catch(() => '');
+    const actionRow = await page.locator('.confirm-what strong').innerText().catch(() => '');
     const block = await page.locator('.confirm-details .confirm-box.code').innerText().catch(() => '');
-    if (!fields.includes('Action') || !fields.some((f) => /^Text\b.*\b5 chars$/.test(f)) || actionRow.includes('cable') || !/then press Enter$/.test(actionRow) || block.trim() !== 'cable') errors.push(`type card: ${fields.join('|')} / ${actionRow} / ${block}`);
+    if (!fields.some((f) => /^Text\b.*\b5 chars$/.test(f)) || actionRow.includes('cable') || !/then press Enter$/.test(actionRow) || block.trim() !== 'cable') errors.push(`type card: ${fields.join('|')} / ${actionRow} / ${block}`);
   },
   // The card asks about the real term: the tool's arguments are restored before the policy sees them.
   'word-blacklist': async ({ page, errors }) => {
@@ -117,7 +124,7 @@ Object.assign(CARD, {
   // Memory: the card shows the item whole (the site as a host), and what is deleted.
   'memory-save': async ({ page, errors }) => {
     await cardLacks(page, errors, ['Save to memory', 'Prices in euros.', 'Always with VAT.', 'Yes: sent whole while one of its sites is open', 'localhost (reaches the model while one is open)', 'Every agent']);
-    if (await page.getByRole('alertdialog').getByRole('button', { name: /^Allow on / }).count()) errors.push('a memory save offers "always"');
+    if (await page.getByRole('alertdialog').getByRole('button', { name: /^On this site/ }).count()) errors.push('a memory save offers "always"');
   },
   'memory-delete': ({ page, errors }) => cardLacks(page, errors, ['Delete the memory item m-del', 'Forget me.']),
 });
@@ -199,7 +206,7 @@ AFTER['agent-save'] = async (page) => {
   if (off - on !== 12) throw new Error(`Browser's tools: ${on} with Builder on, ${off} with it off (the 12 creating ones are Builder's)`);
 };
 EXPECT['agent-mention'] = ['AGENT MENTION OK', 'mm'];
-EXPECT['sub-agent'] = 'SUB OK'; // the mock checks its tools: the skill loaders and agents.ask, with someone to ask
+EXPECT['sub-agent'] = 'SUB OK'; // the mock checks its tools: the skill loaders and agent.ask, with someone to ask
 // The sub-agent's run is kept with the call, for the user.
 AFTER['sub-agent'] = async (page) => {
   const savedTrace = async () => {
@@ -215,6 +222,13 @@ AFTER['sub-agent'] = async (page) => {
   await waitFor(async () => (await page.locator('#root').innerText()).includes('MM FOUND the button'), T.short);
   const shown = (await page.locator('#root').innerText()).replace(/\s+/g, ' ');
   if (!shown.includes('🛰 mm') || !shown.includes('browser__find') || !shown.includes('MM FOUND the button')) throw new Error(`the sub-agent's step: ${shown.slice(0, 400)}`);
+  // And it is one of the chat's agents, in the top bar's panel of them: done, with its task.
+  await page.locator('.topbar .started-button > button').click();
+  const row = (await page.locator('.started-list li').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
+  if (!row.includes('mm') || !/done/i.test(row)) throw new Error(`the asked agent's row: ${JSON.stringify(row)}`);
+  // Its own tab (the shop's page loaded again) closed once its call had the answer: the user's alone is left.
+  const shops = page.context().pages().filter((p) => p.url().includes('/shop.html')).length;
+  if (shops !== 1) throw new Error(`the asked agent's tab is still open: ${shops} shop pages`);
 };
 EXPECT.agent = ['AGENT OK', 'Not given to jira']; // the mock checks its tools (its one, and the skill loaders it always has); the page bar, its site
 // The conversation is saved as the agent's.
@@ -292,5 +306,51 @@ REJECT['word-blacklist-manual'] = /CLIENT_A/;
 CARD['word-blacklist-manual'] = CARD['word-blacklist'];
 CARD['skill-edit'] = ({ page, errors }) => editSkillOnCard(page).catch((e) => errors.push(`card: ${e.message.split('\n')[0]}`));
 AFTER['skill-edit'] = editedSkillSaved;
+CARD['scheduled-create'] = async ({ page, errors }) => {
+  const card = page.getByRole('alertdialog');
+  await card.getByText('Schedule the task "Order check"').waitFor({ timeout: T.medium }).catch(() => errors.push('scheduled-create: no card'));
+  for (const shown of ['Check the status of order 42.', 'asks before acting', 'Only while the browser is open']) if (!(await card.getByText(shown, { exact: false }).count())) errors.push(`scheduled-create: the card lacks "${shown}"`);
+  await card.getByRole('button', { name: 'Edit', exact: true }).click();
+  await card.getByLabel('When', { exact: true }).fill('0 9 * * 1-5');
+  await card.getByRole('button', { name: 'Allow', exact: true }).click();
+};
+AFTER['scheduled-create'] = async (page) => {
+  const task = ((await stored(page, 'scheduledTasks')) ?? { user: [] }).user?.find((t) => t.name === 'Order check');
+  if (task?.when?.cron !== '0 9 * * 1-5' || task.then?.mode !== 'ask' || task.createdBy !== 'model' || task.check?.kind !== 'none' || !task.enabled) throw new Error(`scheduled task: ${JSON.stringify(task)}`);
+};
+// The page's tool, among the site's matches in the page bar: counted on the button, named in its list.
+AFTER['webmcp-allow'] = async (page) => {
+  const matches = page.getByRole('button', { name: /^Matches on this site: 1 page tool$/ });
+  await matches.click();
+  const tools = page.getByRole('group', { name: 'Matches on this site' }).locator('section[aria-label="Page tools"]');
+  if (!(await tools.innerText()).includes('1 page tool')) throw new Error(`page tools: ${await tools.innerText()}`);
+  await page.keyboard.press('Escape');
+};
 BEFORE['word-blacklist-manual'] = async (page) => page.getByRole('button', { name: 'Word blacklist: off' }).click({ timeout: T.medium });
 AFTER['word-blacklist-manual'] = AFTER['word-blacklist'];
+
+// browser.navigate never takes the tab the user is looking at, nor the one the agent works on: the page opens in a
+// new tab, in the background, and the user's tab stays in front with its page; browser.switch_to_tab then moves the
+// agent there and shows it.
+MODEL_OF['navigate-own-tab'] = 'navigate-show';
+EXPECT['navigate-own-tab'] = 'SHOW OK';
+TURNS['navigate-own-tab'] = 0;
+RUN['navigate-own-tab'] = async ({ page, errors, ctx, sw, shop }) => {
+  const front = () => sw.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.url ?? '');
+  const deals = () => ctx.pages().filter((p) => p.url().endsWith('/deals'));
+  await shop.bringToFront(); // the user looks at the shop, the chat beside it
+  const box = page.getByPlaceholder(/Ask something/);
+  await box.fill('open the deals, then show me');
+  await box.press('Enter');
+  const allow = () => page.getByRole('alertdialog').getByRole('button', { name: 'Allow', exact: true }).click({ timeout: T.turn });
+  await allow().catch(() => errors.push('navigate: no card to allow'));
+  // Opened apart, in the background: the shop stays in front, on its page.
+  if (!(await waitFor(async () => deals().length === 1, T.turn))) errors.push(`navigate: ${deals().length} tabs on the deals`);
+  if (!shop.url().endsWith('/shop.html')) errors.push(`navigate: the user's tab went to ${shop.url()}`);
+  if (!(await front()).endsWith('/shop.html')) errors.push(`navigate: the tab in front is ${await front()}`);
+  // Moved there and shown when the agent says so (asked as the site's policy says); its next read is there.
+  await allow().catch(() => errors.push('switch_to_tab: no card to allow'));
+  if (!(await waitFor(async () => (await front()).endsWith('/deals'), T.turn))) errors.push(`switch_to_tab: the tab in front is ${await front()}`);
+  if (deals().length !== 1) errors.push(`switch_to_tab: ${deals().length} tabs on the deals`);
+  await page.getByText('SHOW OK').waitFor({ timeout: T.turn }).catch(() => errors.push('no answer'));
+};

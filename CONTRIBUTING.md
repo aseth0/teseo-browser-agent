@@ -25,7 +25,9 @@ folder yourself.
 **A provider from the environment.** An extension cannot read the shell's environment, so the build injects it:
 with `EXTERNAL_MODEL_API_KEY` set (and optionally `EXTERNAL_MODEL_BASE_URL`, `EXTERNAL_MODEL_NAME`), the build
 adds a preconfigured *Environment* provider. The key is compiled into the background worker only, never into
-files web pages can load; `dist/` is git-ignored, and such a build must not be shared. CI never sets it.
+files web pages can load; `dist/` is git-ignored, and such a build must not be shared. CI never sets it. Such a
+build says so beside its version in `chrome://extensions` and on the icon's tooltip (*with a key*), and is never
+zipped: `pnpm zip`, `zip:store` and `zip:firefox` stop with it set, the build left in `dist/`.
 
 **The project's links.** Every link out of the extension (Settings → About, the notices of what a version leaves
 out) comes from `src/core/links.ts`, built on the repository in `package.json` (`repository`, else `homepage`). A
@@ -64,7 +66,7 @@ highlight.js and zod.
 
 ```bash
 pnpm compile    # typecheck
-pnpm lint       # eslint: hooks and promises
+pnpm lint       # eslint: layers, hooks and promises
 pnpm security   # Semgrep's security rules and pnpm audit (needs semgrep, uvx or pipx)
 pnpm test       # vitest (tests/**/*.test.ts)
 ```
@@ -102,7 +104,7 @@ store and a few demo sites, all served locally under `example.com` names. It run
 `EXTERNAL_MODEL_API_KEY` (the script refuses to run with it set):
 
 ```bash
-pnpm build && CHROMIUM_PATH=/path/to/chromium node scripts/docs-screenshots/index.mjs
+pnpm build && CHROMIUM_PATH=/path/to/chromium node scripts/docs-screenshots/index.mjs [chat widget popup tab-picker ask recording manager settings]
 ```
 
 ## Conventions
@@ -115,6 +117,9 @@ pnpm build && CHROMIUM_PATH=/path/to/chromium node scripts/docs-screenshots/inde
   request description. Concrete error messages are exempt.
 - **Nothing personal, nothing from a company**: no real hosts, names, paths, accounts, tokens, screenshots or logs
   in code, tests, docs or commits. Examples use `example.com` or `.test` hosts.
+- **Layers**: a folder of `src/` imports values only from its own layer or below: core, storage, platform,
+  features, hosts, entry points (`eslint-rules/layers.mjs`, which places every folder; types are free). What a
+  lower layer needs moves down; an exception is an `eslint-disable` comment at the import saying why.
 - **Dependencies pinned** to exact versions.
 - The side panel never shows native `confirm()` / `alert()`: it confirms inside its own UI.
 
@@ -140,7 +145,7 @@ The tag runs `release.yml`, one job after another:
 | Job | Does |
 |---|---|
 | `version` | Stops at once unless the tag is `v` + `package.json`'s version |
-| `checks` | Typecheck, lint, tests and security checks (`checks.yml`; the development repository runs it on every push too) |
+| `checks` | Typecheck, lint, tests and security checks (`checks.yml`; the development repository runs it on every push too), among them a scan of every tracked file for what looks like a key, a token or a key file (`scripts/scan-secrets.sh`) |
 | `build` · `build-store` · `build-firefox` | In parallel, each in its own runner: `pnpm zip` (the downloadable zip, everything), `pnpm zip:store` (the Chrome Web Store's: no manifest `key`, no sources of custom tools) and `pnpm zip:firefox` (Firefox's trial build, unsigned, and its sources zip for addons.mozilla.org: [Firefox's build](#building-from-source)) |
 | `publish` | Creates the GitHub release `Teseo X.Y.Z` with the notes (the page above, plus the four zips' SHA-256) and attaches the four zips |
 | `dist-branch` | Puts the downloadable build, unzipped, on the `dist` branch, one commit per version |

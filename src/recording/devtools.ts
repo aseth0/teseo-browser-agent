@@ -6,13 +6,13 @@
 // Only the user starts it (recording/recorder, from the side panel, the popup or a shortcut); the model cannot.
 import { browser } from 'wxt/browser';
 import { errorText } from '../core/errors';
-import { hostOf } from '../core/util';
+import { fromBase64, hostOf } from '../core/util';
 import { holdForRecording, type RecordingSession } from '../devtools/cdp';
 import { hasAccess } from '../page/access';
 import { callPage } from '../page/bridge';
 import { onRuntime } from '../core/runtime';
 import { hideSecretsInUrl, type RecordedCall } from './recording';
-import { bodyText, fromBase64, joined, readBody, sentBodyOf } from './bodies';
+import { bodyText, joined, readBody, sentBodyOf } from './bodies';
 import { typeOfCdp } from './filter';
 import { ledger, type CaptureMessage, type CaptureMode, type Ledger } from './ledger';
 import type { RecordingPreset } from './presets';

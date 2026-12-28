@@ -8,6 +8,7 @@ import { phrasesOf, terms, type MatchOptions } from '../search/bm25';
 import { browser } from 'wxt/browser';
 import { forgetIndexed, rank, searchDocFor } from './rank';
 import { asSearchDoc, docVersion, rankDocs, type SearchDoc } from './search-doc';
+import { listProjects } from '../projects/store';
 import { listConversations, loadConversations, searchDocKey, writeSearchDocs, type Conversation, type ConversationMeta } from './store';
 
 const REBUILD_MAX = 100; // documents a search stores, at most
@@ -68,16 +69,34 @@ export async function wholeOf(ids: string[], loaded: Map<string, Conversation>):
 }
 
 // The best `limit` matches, whole (history.search, with their snippets).
-export async function searchConversations(query: string, { limit = Infinity, ...options }: MatchOptions & { except?: string; limit?: number } = {}): Promise<Conversation[]> {
+// `only`: those of that project alone; `first`: those of that project before the rest (a chat of it).
+export async function searchConversations(query: string, { limit = Infinity, only, first, ...options }: MatchOptions & { except?: string; limit?: number; only?: string; first?: string } = {}): Promise<Conversation[]> {
   const { ranked, loaded } = await rankSaved(query, options);
-  const top = ranked.slice(0, limit).map((r) => r.meta.id);
+  const metas = ranked.map((r) => r.meta).filter((m) => only === undefined || m.projectId === only);
+  const ordered = first === undefined ? metas : [...metas.filter((m) => m.projectId === first), ...metas.filter((m) => m.projectId !== first)];
+  const top = ordered.slice(0, limit).map((m) => m.id);
   const whole = await wholeOf(top, loaded);
   return top.flatMap((id) => whole.get(id) ?? []);
 }
 
-// Every match, the best `whole` of them whole (the 🕘 list, their snippets), the others as listed.
+// Every match, the best `whole` of them whole (the 🕘 list, their snippets), the others as listed. A query
+// that is in a project's name finds that project's conversations too, before the others: its matches, then
+// the rest of it, the latest first.
 export async function searchList(query: string, { whole, prefix }: MatchOptions & { whole: number }): Promise<(Conversation | ConversationMeta)[]> {
   const { ranked, loaded } = await rankSaved(query, { prefix });
-  await wholeOf(ranked.slice(0, whole).map((r) => r.meta.id), loaded);
-  return ranked.map((r) => loaded.get(r.meta.id) ?? r.meta);
+  const named = await projectsNamed(query);
+  const matches = ranked.map((r) => r.meta);
+  const found = new Set(matches.map((m) => m.id));
+  const ofNamed = (m: ConversationMeta) => !!m.projectId && named.has(m.projectId);
+  const others = named.size ? (await listConversations()).filter((m) => ofNamed(m) && !found.has(m.id)) : [];
+  const list = named.size ? [...matches.filter(ofNamed), ...others, ...matches.filter((m) => !ofNamed(m))] : matches;
+  await wholeOf(matches.slice(0, whole).map((m) => m.id), loaded);
+  return list.map((m) => loaded.get(m.id) ?? m);
+}
+
+// The projects whose name has the query in it (two characters or more), by id.
+async function projectsNamed(query: string): Promise<Set<string>> {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2) return new Set();
+  return new Set((await listProjects()).filter((p) => p.name.toLowerCase().includes(q)).map((p) => p.id));
 }

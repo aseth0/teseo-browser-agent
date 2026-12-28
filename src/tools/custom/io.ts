@@ -6,7 +6,8 @@
 // same name that had them.
 import type { Tool } from '../../core/types';
 import { SCRIPT_BASE } from './script-tool';
-import { customProblems } from './validate';
+import { customProblems, usesNotIn } from './validate';
+import { hostOf } from '../../core/util';
 import type { CustomTool } from './types';
 import { cookiesIn, type HttpRequest } from '../http';
 import { importNamed, listFrom, type ImportRow } from '../../storage/import';
@@ -29,6 +30,7 @@ export function exportCustomTools(customs: CustomTool[], withKeys = false): stri
 // leaves that source: it comes in as yours).
 export function importCustomTools(json: string, existing: CustomTool[], catalog: Pick<Tool, 'name' | 'source' | 'inputSchema'>[]): { tools: CustomTool[]; skipped: string[]; needSession: string[]; named: string[]; rows: ImportRow<CustomTool>[] } {
   const list = listFrom(json, 'customTools');
+  const named = list.map((loose) => String(asExported(loose as Loose)?.name ?? '').trim());
   // A header takes a cookie, and the session is not ticked.
   const needs = (tool: CustomTool) => !tool.http?.session && (tool.http?.headers ?? []).some((h) => cookiesIn(h.value).length > 0);
   const { items: tools, skipped, rows: built } = importNamed<CustomTool>({
@@ -43,7 +45,9 @@ export function importCustomTools(json: string, existing: CustomTool[], catalog:
         params: item?.params ?? {},
         ...(item?.inputs && { inputs: item.inputs }),
         ...(typeof item?.script === 'string' && { script: item.script }),
+        ...(Array.isArray(item?.uses) && item.uses.length > 0 && { uses: item.uses.map(String) }), // without them a script that calls tools has neither tools nor site
         ...(item?.timeLimit !== undefined && item.timeLimit !== null && { timeLimit: item.timeLimit }), // checked below
+        ...(item?.background === true && { background: true }),
         ...(Array.isArray(item?.labels) && { labels: item.labels.map(String) }),
         ...(typeof item?.group === 'string' && item.group.trim() && { group: item.group.trim() }),
         ...(item?.http && { http: { ...withoutUserChoices(item.http), ...userChoices(item.http, old?.http) } }),
@@ -51,15 +55,28 @@ export function importCustomTools(json: string, existing: CustomTool[], catalog:
         enabled: false,
       };
     },
-    // Checked as with the session: wanting it is no reason to leave it out (it comes in off).
-    problems: (tool, others) => customProblems(needs(tool) ? { ...tool, http: { ...tool.http!, session: true } } : tool, others, catalog),
+    // Checked as with the session: wanting it is no reason to leave it out (it comes in off). A script
+    // calls only tools there are, as one the model saves (draft): those here, or in the file.
+    problems: (tool, others) => [
+      ...customProblems(needs(tool) ? { ...tool, http: { ...tool.http!, session: true } } : tool, others, catalog),
+      ...usesNotIn(tool.uses, [...catalog.map((t) => t.name), ...named]).map((u) => `"${u}" in uses is not a tool here: the script could not call it.`),
+    ],
   });
-  const named = list.map((loose) => String(asExported(loose as Loose)?.name ?? '').trim());
   const rows = built.map((row): ImportRow<CustomTool> => {
     const from = row.status === 'replaces' ? existing.find((e) => e.id === row.item!.id)?.source : undefined;
-    return from ? { ...row, status: 'leaves-source', sourceId: from.id } : row;
+    const detail = row.item && scriptDetail(row.item);
+    return { ...row, ...(from && { status: 'leaves-source', sourceId: from.id }), ...(detail && { detail }) };
   });
   return { tools, skipped, needSession: tools.filter(needs).map((t) => t.name), named, rows };
+}
+
+// What a script does beyond its code, for the user to see before importing it (and switching it on):
+// the tools it calls and the site its requests go to.
+function scriptDetail(tool: CustomTool): string | undefined {
+  if (tool.base !== SCRIPT_BASE) return undefined;
+  const host = tool.http?.url ? hostOf(tool.http.url) || tool.http.url : '';
+  const parts = [tool.background ? 'runs in the background' : '', tool.uses?.length ? `calls ${tool.uses.join(', ')}` : '', host ? `requests to ${host}` : ''].filter(Boolean);
+  return parts.length ? `Script: ${parts.join('; ')}` : undefined;
 }
 
 // A tool as written by hand or by a model, in the exported shape: a script's site as "site" or "host"
@@ -67,7 +84,7 @@ export function importCustomTools(json: string, existing: CustomTool[], catalog:
 // list, beside "http" or in it.
 type Header = { name: string; value: string };
 type Loose = Partial<Omit<CustomTool, 'script' | 'http'>> & {
-  script?: string | { host?: string; code?: string; headers?: unknown; uses?: unknown };
+  script?: string | { host?: string; code?: string; headers?: unknown; uses?: unknown; background?: unknown };
   http?: Partial<HttpRequest> & { headers?: unknown };
   site?: string;
   host?: string;
@@ -84,7 +101,8 @@ function asExported(loose: Loose): Partial<CustomTool> {
     : undefined;
   // The tools a script calls, in "script" too (as custom_tools.save takes them).
   const uses = Array.isArray(asObject?.uses) ? asObject.uses.map(String) : rest.uses;
-  return { ...rest, ...(code !== undefined && { script: String(code) }), ...(uses?.length && { uses }), ...(request && { http: request }) };
+  const background = asObject?.background === true || rest.background === true;
+  return { ...rest, ...(background && { background }), ...(code !== undefined && { script: String(code) }), ...(uses?.length && { uses }), ...(request && { http: request }) };
 }
 const headerList = (headers: unknown): Header[] | undefined =>
   Array.isArray(headers) ? headers.map((h: Partial<Header>) => ({ name: String(h?.name ?? ''), value: String(h?.value ?? '') }))

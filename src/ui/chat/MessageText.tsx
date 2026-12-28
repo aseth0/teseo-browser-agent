@@ -1,5 +1,5 @@
 // The model's own text and reasoning, as the chat shows them (ui/chat/MessageView, ToolCallView).
-import { useContext, useMemo } from 'react';
+import { memo, useContext, useMemo } from 'react';
 import type { TextFormat } from '../../storage/settings-types';
 import { markdownToJira } from '../jira-markup';
 import { Markdown } from '../Markdown';
@@ -21,7 +21,8 @@ export function Reasoning({ text, active }: { text: string; active: boolean }) {
 }
 
 // The model's text, as Markdown, exactly as it came, or as Jira markup.
-export function AssistantText({ text, format }: { text: string; format: TextFormat }) {
+// Memoized: what streams renders again on each token, and a text that did not change is not parsed again.
+export const AssistantText = memo(function AssistantText({ text, format }: { text: string; format: TextFormat }) {
   const raw = useMemo(() => (format === 'jira' ? markdownToJira(text) : text.trim()), [text, format]);
   return format === 'markdown' ? <div className="msg assistant"><Markdown text={text} foldable /></div> : <div className="msg assistant raw">{raw}</div>;
-}
+});

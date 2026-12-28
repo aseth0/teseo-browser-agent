@@ -22,6 +22,13 @@ export interface VoiceTarget {
   temperature?: number;
   silenceLevel: number;
   silenceStopMs: number; // Infinity: never
+  compareModel?: string; // Compare transcriptions (voice/compare): the second model; none: off
+}
+
+// Compare transcriptions' second model: on, named, and not the main one (the same model twice tells nothing).
+export function compareModelOf(v: { compare?: unknown; compareModel?: unknown }, model: string | undefined): string | undefined {
+  const second = v.compare === true && typeof v.compareModel === 'string' ? v.compareModel.trim() : '';
+  return second && second !== model ? second : undefined;
 }
 
 // The user's words for the model: at most this many characters, so that with dictation's tail
@@ -88,9 +95,11 @@ export const tabAudioView = (s: Settings): TabAudioView => {
 export function voiceTarget(s: Settings): VoiceTarget {
   const v = s.voice ?? {};
   const provider = s.providers.find((p) => p.id === v.providerId);
+  const model = v.model?.trim() || undefined;
+  const compareModel = compareModelOf(v, model);
   return {
     provider,
-    model: v.model?.trim() || undefined,
+    model,
     language: v.language?.trim() || undefined,
     deviceId: v.deviceId || undefined,
     chunkSeconds: clampChunk(v.chunkSeconds),
@@ -98,5 +107,6 @@ export function voiceTarget(s: Settings): VoiceTarget {
     temperature: clampTemperature(v.temperature),
     silenceLevel: clampSilenceLevel(v.silenceLevel),
     silenceStopMs: silenceStopMs(clampSilenceStop(v.silenceStopSeconds)),
+    ...(compareModel && { compareModel }),
   };
 }

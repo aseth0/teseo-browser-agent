@@ -59,6 +59,25 @@ describe('the streamed text', () => {
     act(() => root.unmount());
   });
 
+  it('a sub-agent’s streamed text renders only what shows it too; its thinking or writing does reach the chat', async () => {
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(createElement(Owner)));
+    act(() => agent.send('Hi', run));
+    const sub = (event: object) => act(() => deliver({ type: 'sub', callId: 'c1', agent: 'Helper', event }));
+    sub({ type: 'text-delta', text: 'x' }); // a new run, and it writes: the chat shows both
+    const before = renders.owner;
+    for (let i = 0; i < 100; i++) sub({ type: 'text-delta', text: 'x' });
+    expect(renders.owner - before).toBe(0);
+    expect(agent.live.get().subs).toEqual({ c1: [{ kind: 'text', text: 'x'.repeat(101) }] });
+    sub({ type: 'reasoning-delta', text: 'hmm' }); // now it thinks
+    expect(renders.owner - before).toBe(1);
+    expect(agent.subs.c1?.live.map((l) => l.kind)).toEqual(['text', 'reasoning']);
+    sub({ type: 'message', message: { role: 'assistant', parts: [{ type: 'text', text: 'Done' }] } });
+    expect(renders.owner - before).toBe(2);
+    expect(agent.live.get().subs).toEqual({ c1: [] });
+    act(() => root.unmount());
+  });
+
   it('is saved with its conversation when another replaces it mid-turn', async () => {
     const root = createRoot(document.createElement('div'));
     await act(async () => root.render(createElement(Owner)));

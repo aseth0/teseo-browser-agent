@@ -31,8 +31,8 @@ const { estimateRequest } = await import('../src/context/usage');
 const { DEFAULT_SYSTEM_PROMPT } = await import('../src/storage/settings-types');
 type ToolInfo = import('../src/core/protocol').ToolInfo;
 
-const MAX_TOOLS = 6500; // estimated tokens; ~6.1k on 0.72
-const MAX_SYSTEM = 1200; // ~1.0k
+const MAX_TOOLS = 7300; // estimated tokens; ~6.1k on 0.72, ~6.63k with chat.compact_turn, ~6.75k with user.plan's goal and detail, ~6.94k with browser.type's edits and browser.read_page on a field, ~7.14k with browser.navigate and the web tools saying what each does to the user's tabs and when to use it, ~7.22k with browser.navigate opening new tabs and browser.switch_to_tab moving the agent
+const MAX_SYSTEM = 1350; // ~1.2k (system.page says what a ref names, for how long), ~1.28k with the open page being the user's, ~1.32k with browser.navigate opening new tabs and browser.switch_to_tab
 
 it('keeps the first request of a new profile small', async () => {
   const none = async () => [];
@@ -44,5 +44,23 @@ it('keeps the first request of a new profile small', async () => {
   const b = estimateRequest(system, req.specs, []);
   expect(req.specs.map((t) => t.name)).toContain('tools__load');
   expect(b.tools).toBeLessThan(MAX_TOOLS);
+  // As the run sends it: a description's placeholders for Settings → Limits filled (core/tool-registry LIMIT_FILLS).
+  expect(req.specs.find((t) => t.name === 'browser__watch')?.description).toMatch(/At most \d+ watches at once, up to \d+ minutes each/);
   expect(b.system).toBeLessThan(MAX_SYSTEM);
+});
+
+it('lists the tools that read on after a cut as the run offers them (session-store/offer)', async () => {
+  const { sessionTools } = await import('../src/tools/session-tools');
+  const catalog = [...readTools(), ...sessionTools()] as ToolInfo[];
+  const sources = { skills: [], templates: [], catalog, agents: [], memory: [] };
+  const names = (settings: object, skip?: ['sessionStore']) => {
+    const req = requestAs(undefined, { providers: [], systemPrompt: DEFAULT_SYSTEM_PROMPT, ...settings }, sources, { skip });
+    return { names: req.specs.map((t) => t.name).filter((n) => /^(session|tools)__/.test(n)), store: req.sessionStore };
+  };
+  const on = { sessionStore: { enabled: true } };
+  expect(names({})).toEqual({ names: ['tools__read_more'], store: false });
+  expect(names(on)).toEqual({ names: ['session__search', 'session__read', 'session__count'], store: true });
+  expect(names(on, ['sessionStore'])).toEqual({ names: ['tools__read_more'], store: false });
+  expect(names({ ...on, disabledTools: ['session.read'] })).toEqual({ names: ['tools__read_more'], store: false });
+  expect(names({ ...on, disabledTools: ['session.count'] })).toEqual({ names: ['session__search', 'session__read'], store: true });
 });

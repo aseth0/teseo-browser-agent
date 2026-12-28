@@ -5,12 +5,14 @@ import { describe, expect, it, vi } from 'vitest';
 // Readability there), which reads it on the action's tab at Settings → Limits' size; the page script
 // reads it for a site skill too. The other values are still the widget's, cut to 1,000 characters.
 vi.mock('wxt/browser', async () => (await import('./fakes/browser')).emptyBrowser());
-const { parseVariable, findVariables } = await import('../src/skills/variables');
+const callPage = vi.hoisted(() => vi.fn(async (_tabId: number, _req: object) => ({ markdown: { text: '# Prices', truncated: false } })));
+vi.mock('../src/page/bridge', () => ({ callPage }));
+const { parseVariable, findVariables } = await import('../src/content/variables');
 const { actionProblems, newAction, pageTextNames, widgetReads } = await import('../src/widget/actions');
 const { withPageText } = await import('../src/background/widget-page-text');
 const { variableValues } = await import('../src/content/extractors');
 const { resolveVariable } = await import('../src/content/page-values');
-const { LIMIT_DEFS } = await import('../src/core/limits');
+const { LIMIT_DEFS, setLimitOverrides } = await import('../src/core/limits');
 
 const action = (more: object) => ({ ...newAction(), id: 'a', name: 'Summarize', input: 'none' as const, prompt: 'Summarize: {article}', ...more });
 
@@ -26,8 +28,18 @@ describe('the variable', () => {
     expect(read.truncated).toBe(true);
   });
 
-  it('has a limit of its own, which Settings → Limits changes', () => {
+  it('has a limit of its own, which Settings → Limits changes: the page is read at it', async () => {
     expect(LIMIT_DEFS.actionPageText).toMatchObject({ value: 10000, unit: 'characters', range: [2000, 100000] });
+    const a = action({ reads: { article: '{{page}}' } });
+    await withPageText(a, { input: '' }, 7);
+    expect(callPage).toHaveBeenLastCalledWith(7, { op: 'text', maxChars: 10000 });
+    setLimitOverrides({ actionPageText: 2500 });
+    try {
+      expect(await withPageText(a, { input: '' }, 7)).toEqual({ input: '', reads: { article: '# Prices' } });
+      expect(callPage).toHaveBeenLastCalledWith(7, { op: 'text', maxChars: 2500 });
+    } finally {
+      setLimitOverrides(undefined);
+    }
   });
 });
 

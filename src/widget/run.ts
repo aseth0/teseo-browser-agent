@@ -5,16 +5,17 @@
 // widget, but it decides what the user sees and selects).
 import { neutralizeTags, stripMarks, text, truncate } from '../core/model-texts';
 import { AccessRequiredError, type ToolSpec, type CallSeen, type LLMProvider, type Message, type Part, type ThinkingLevel, type Tool, type ToolContext, type ToolResult } from '../core/types';
-import type { ToolCallLog } from '../core/types';
+import type { SiteCheck, ToolCallLog } from '../core/types';
 import { baseParams, buildValue } from '../tools/custom/runtime';
 import { answersInJson, askedPrompt, filledPrompt, onLoad, type WidgetAction } from './actions';
 import { outputLines } from './output-lines';
-import { STOPPED, type ActionConfirm, type CardDecision, type WidgetOutputs, type WidgetRunReply } from './protocol';
+import { STOPPED, cardAnswer, type ActionConfirm, type CardAnswer, type WidgetOutputs, type WidgetRunReply } from './protocol';
 import { agentAllows, agentOffers, type AgentProfile } from '../agents/profiles';
 import { hasSteps, parseJsonObject, runSteps, type StepTrace } from './steps';
 import { authorize } from '../policy/engine';
 import type { SitePolicy } from '../policy/store';
 import { errorText } from '../core/errors';
+import { argsProblemText, checkedArgs, runToolCall } from '../core/tool-call';
 
 // What an action with steps says as it runs: each step (Try), and its conversation (the chat's buttons).
 export interface StepHooks {
@@ -30,38 +31,39 @@ export interface ActionAccess {
   tabUrl(tabId: number | undefined): Promise<string | undefined>;
   getPolicy?(host: string): Promise<SitePolicy>; // none: ask
   setPolicy?(host: string, policy: SitePolicy): Promise<void>;
-  confirm?(request: ActionConfirm, signal: AbortSignal): Promise<CardDecision>; // 'deny' once the signal aborts
+  confirm?(request: ActionConfirm, signal: AbortSignal): Promise<CardAnswer>; // 'deny' once the signal aborts
   log?(call: ToolCallLog): void; // the action's tool call, as it ends (the action log)
 }
 
 // Why this call may not run; none: it may (asked in the card when it writes and the site says so),
-// on the site it was allowed on (ToolContext.approvedHost).
-async function accessRefusal(access: ActionAccess | undefined, tool: Tool, args: unknown, ctx: ToolContext, seen: CallSeen): Promise<{ refusal?: string; approvedHost?: string }> {
+// on the site it was allowed on (ToolContext.approvedHost), with the arguments the user edited on the
+// card (`args`), when they did.
+async function accessRefusal(access: ActionAccess | undefined, tool: Tool, args: unknown, ctx: ToolContext, seen: CallSeen): Promise<{ refusal?: string; approvedHost?: string; onlySites?: SiteCheck; args?: unknown }> {
   const writes = tool.effect === 'write';
   if (!writes && !access?.agent) return {};
   if (!access || (writes && !access.confirm)) return { refusal: `"${tool.name}" changes things, and there is no card to ask you in here.` };
   const { agent, confirm } = access;
   let denied = false;
-  const { refused, approvedHost } = await authorize({
+  const { refused, approvedHost, onlySites, args: edited } = await authorize({
     getPolicy: async (host) => (await access.getPolicy?.(host)) ?? 'ask',
     setPolicy: async (host, policy) => access.setPolicy?.(host, policy),
     tabUrl: access.tabUrl,
     confirm: async (req) => {
-      const decision = confirm ? await confirm(req, ctx.signal) : 'deny';
-      denied = decision === 'deny';
-      return { decision };
+      const answer = cardAnswer(confirm ? await confirm(req, ctx.signal) : 'deny');
+      denied = answer.decision === 'deny';
+      return answer;
     },
     ...(agent && { agent: { name: agent.name, allows: (host: string) => agentAllows(agent, host) } }),
   }, tool, args, ctx, seen);
   if (denied) return { refusal: 'Not done: you denied it.' };
-  return refused ? { refusal: stripMarks(refused) } : { approvedHost };
+  return refused ? { refusal: stripMarks(refused) } : { approvedHost, onlySites, ...(edited !== undefined && { args: edited }) };
 }
 
 // Why a tool cannot run from the widget; none: it can. Those that ask the user something, and those
 // always confirmed (saving a skill, an agent…) are the chat's.
 export function widgetRefusal(tool: Tool | undefined, name: string): string | undefined {
   if (!tool) return `The tool "${name}" is not available: it is switched off, or its MCP server is not connected.`;
-  if (tool.effect === 'interact' || tool.alwaysAsk) return `"${name}" is for the chat: the page widget runs tools that read or act on a site.`;
+  if (tool.effect === 'interact' || tool.alwaysAsk || tool.asksEachTime) return `"${name}" is for the chat: the page widget runs tools that read or act on a site.`;
   return undefined;
 }
 
@@ -147,29 +149,45 @@ async function callTool(name: string, argsOf: (tool: Tool) => Record<string, unk
   if (access?.agent && !agentOffers(access.agent, [tool], []).length) return { error: `"${tool.name}" is not among the tools of the agent "${access.agent.name}".` };
   // On load nothing is asked: only a tool that reads (the page decides when it runs).
   if (loads && tool.effect !== 'read') return { error: `"${tool.name}" changes things: an action on page load only reads.` };
-  const args = argsOf(tool);
-  const target = tool.tabOf?.(args);
+  const given = argsOf(tool);
+  // Its own tab only, judged on the arguments as the tool reads them (the shared check coerces them
+  // the same way; one that does not fit is refused there, before anything runs).
+  const checked = checkedArgs(tool, given);
+  const target = tool.tabOf?.(checked.kind === 'fits' ? checked.args : given);
   if (target !== undefined && target !== ctx.tabId) return { error: 'The action reads another tab: the page widget only reads its own.' };
-  const at = Date.now();
   const seen: CallSeen = {};
-  const done = <T extends { error: string } | { answer: unknown; text: string }>(ran: T, refused?: string): T => {
-    access?.log?.({ tool: tool.name, at, ms: Date.now() - at, seen, ...(refused ? { refused } : 'error' in ran ? { error: ran.error } : { size: ran.text.length }) });
-    return ran;
-  };
-  const { refusal, approvedHost } = await accessRefusal(access, tool, args, ctx, seen);
-  // Stopped while it was being asked (the card closed, or the time was up): never run.
-  if (ctx.signal.aborted) return done({ error: STOPPED }, STOPPED);
-  if (refusal) return done({ error: refusal }, refusal);
-  let result: ToolResult;
-  try {
-    result = await tool.run(args, approvedHost ? { ...ctx, approvedHost } : ctx);
-  } catch (e) {
-    if (e instanceof AccessRequiredError) throw e;
-    return done({ error: errorText(e) });
-  }
-  if (result.type === 'image') return done({ error: `"${tool.name}" answers with an image, which the page widget does not show yet.` });
-  if (result.type === 'text' && result.isError) return done({ error: stripMarks(result.text) });
-  return done({ answer: answerOf(result), text: result.type === 'json' ? JSON.stringify(result.value) : stripMarks(result.text) });
+  type Ran = { answer: unknown; text: string } | { error: string };
+  // The arguments' check, the policy and the run are the chat's too (core/tool-call); the answer is the card's.
+  return runToolCall<Ran>(tool, given, ctx, {
+    authorize: async (t, args, on) => {
+      const { refusal, approvedHost, onlySites, args: edited } = await accessRefusal(access, t, args, on, seen);
+      // Stopped while it was being asked (the card closed, or the time was up): never run.
+      if (on.signal.aborted) return { refused: STOPPED, seen };
+      return refusal ? { refused: refusal, seen } : { seen, ...(approvedHost && { approvedHost }), ...(onlySites && { onlySites }), ...(edited !== undefined && { args: edited }) };
+    },
+    answer: (end) => {
+      switch (end.kind) {
+        case 'wire':
+        case 'invalid':
+        case 'missing':
+          return { error: `The arguments do not fit "${tool.name}" (${argsProblemText(end)}), so it did not run.` };
+        case 'refused':
+          return { error: end.auth.refused };
+        case 'threw':
+          // A site it may not reach yet: from the chat, the user is asked for it (tryWidgetAction).
+          if (end.error instanceof AccessRequiredError) throw end.error;
+          return { error: errorText(end.error) };
+        case 'ran': {
+          const { result } = end;
+          if (result.type === 'image') return { error: `"${tool.name}" answers with an image, which the page widget does not show yet.` };
+          if (result.type === 'text' && result.isError) return { error: stripMarks(result.text) };
+          return { answer: answerOf(result), text: result.type === 'json' ? JSON.stringify(result.value) : stripMarks(result.text) };
+        }
+      }
+    },
+    outcome: (ran) => ('error' in ran ? { error: ran.error } : { size: ran.text.length }),
+    log: (call) => access?.log?.(call),
+  });
 }
 
 // The system prompt of an action's requests: the widget's and its agent's.

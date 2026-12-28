@@ -43,4 +43,13 @@ describe("the widget card's confirmation", () => {
     answer({ type: 'confirm-reply', id: (sent[0] as { id: string }).id, decision: 'always' });
     expect(await decision).toBe('allow');
   });
+
+  it('from a card in a page, takes any other site policy as a one-time allow too', async () => {
+    const sent: WidgetRunEvent[] = [];
+    const { confirm, answer } = cardConfirms((e) => sent.push(e), true);
+    const decision = confirm(request, new AbortController().signal);
+    // A page's renderer could send what its card never offers.
+    answer({ type: 'confirm-reply', id: (sent[0] as { id: string }).id, decision: 'reads' as 'always' });
+    expect(await decision).toBe('allow');
+  });
 });

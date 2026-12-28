@@ -20,7 +20,7 @@ const tool = (name: string, description: string, source: Tool['source'], group?:
 const TOOLS = [
   tool('browser.click', 'Clicks an element of the page.', 'browser'),
   tool('user.ask', 'Asks the user questions.', 'user'),
-  tool('agents.ask', 'Asks another agent.', 'agent'),
+  tool('agent.ask', 'Asks another agent.', 'agent'),
   tool('web.search', 'Searches the web with the search engine and returns the results.', 'web'),
   tool('web.read', 'Reads a web page by its URL.', 'web'),
   tool('bookmarks.search', 'Searches the browser bookmarks by title or address.', 'bookmarks'),
@@ -129,10 +129,13 @@ describe('Only matching', () => {
     const held = heldGroups(m, groups);
     const offered = withOnDemand(opts, [ask('click the element of the page')], [], held);
     const names = offered.tools.registry.list().map((t) => t.name);
-    expect(names).toEqual(['browser.click', 'user.ask', 'agents.ask', 'custom_tools.read', LOAD_TOOL]);
+    expect(names).toEqual(['browser.click', 'user.ask', 'agent.ask', 'custom_tools.read', LOAD_TOOL]);
     const load = offered.tools.registry.list().find((t) => t.name === LOAD_TOOL)!;
     expect(load.description).toContain('- web: Web (search and read) (web__search, web__read)');
     expect(load.description).toContain('- mcp:tracker: the 2 tools of the MCP server tracker (create_issue, list_issues)');
+    // With the server's "What it is for" among what was matched, its line says so.
+    const withAbout = heldGroups(m, matchGroups(TOOLS, new Set(), { about: new Map([['mcp:tracker', 'issues of the team']]) }));
+    expect(withAbout.find((g) => g.id === 'mcp:tracker')!.what()).toBe('the 2 tools of the MCP server tracker (issues of the team): create_issue, list_issues');
     expect(load.description).toContain('- custom:Weather: Weather (custom__weather)');
   });
 

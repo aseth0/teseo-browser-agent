@@ -12,6 +12,7 @@ export interface ImportRow<T> {
   item?: T; // none when left out
   why?: string;
   sourceId?: string; // of the source it leaves
+  detail?: string; // what to see of it before importing it (a script's tools and site)
 }
 
 // The list in the JSON: { "<key>": [...] }, a list, or (`single`) one item alone; another section's

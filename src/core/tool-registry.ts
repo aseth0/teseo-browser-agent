@@ -1,5 +1,11 @@
+import { limit } from './limits';
 import { toolDescription } from './model-texts';
+import { currentToolName } from './renamed-tools';
+import type { ToolInfo } from './protocol';
 import type { Tool, ToolSpec } from './types';
+
+// What the pages see of a tool (the catalog, LIST_TOOLS).
+export const toolInfoOf = ({ name, description, inputSchema, source, group, effect, repeatable, via }: Tool): ToolInfo => ({ name, description, inputSchema, source, group, effect, ...(repeatable && { repeatable }), ...(via && { via }) });
 
 // APIs only accept ^[a-zA-Z0-9_-]{1,64}$ as function names,
 // so "browser.click" travels as "browser__click".
@@ -11,6 +17,20 @@ export const toolNamed = (names: string[]) => (written: string) => names.find((n
 // A name a page (WebMCP) or an MCP server gives its tool: it goes into the tool list, the tools menus'
 // texts and the attributes of its result's block, so a tool with any other name is left out.
 export const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+
+// The placeholders a fixed tool's description has for what Settings → Limits says, filled as it is sent:
+// by dotted name, for the tool itself (its fillDescription) and for the views that build a spec from the
+// catalog (ui/request-parts toSpec), which gets a tool without its functions.
+export const LIMIT_FILLS: Record<string, (description: string) => string> = {
+  'browser.watch': (d) => d.replaceAll('{watches}', String(limit('watches'))).replaceAll('{minutes}', String(limit('watchMinutes'))),
+};
+
+// A tool as the model is offered it: its description as you changed it (Settings → Tools), unless it is
+// a text of its own (ownText), with its placeholders filled.
+export function toolSpec(t: Tool): ToolSpec {
+  const description = t.ownText ? t.description : toolDescription(t.name, t.description);
+  return { name: toWireName(t.name), description: t.fillDescription ? t.fillDescription(description) : description, inputSchema: t.inputSchema };
+}
 
 // Single catalog: browser, MCP, site adapters, WebMCP and skills register here.
 export class ToolRegistry {
@@ -29,8 +49,10 @@ export class ToolRegistry {
     this.tools.set(wire, tool);
   }
 
+  // Also by the name it had in earlier builds (core/renamed-tools): the model may write one it read in an
+  // old conversation.
   get(wireName: string): Tool | undefined {
-    return this.tools.get(wireName);
+    return this.tools.get(wireName) ?? this.tools.get(currentToolName(wireName));
   }
 
   wireNames(): string[] {
@@ -57,9 +79,6 @@ export class ToolRegistry {
   }
 
   specs(): ToolSpec[] {
-    return [...this.tools.entries()].map(([wire, t]) => {
-      const description = t.ownText ? t.description : toolDescription(t.name, t.description);
-      return { name: wire, description: t.fillDescription ? t.fillDescription(description) : description, inputSchema: t.inputSchema };
-    });
+    return [...this.tools.values()].map(toolSpec);
   }
 }

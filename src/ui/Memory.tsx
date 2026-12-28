@@ -2,12 +2,14 @@
 // pin and delete only. Pinning is the same in both: a pinned item goes whole with every request (with
 // its sites, while one is open).
 // Deleting is confirmed inside the page (a side panel shows no confirm()).
+import { projectOf, type Project } from '../projects/store';
+import { useProjects } from './useProjects';
 import { useMemo, useState } from 'react';
 import { agentNameById, agentStore, type AgentProfile } from '../agents/profiles';
 import { DEFAULT_AGENT_ID, DEFAULT_AGENT_NAME } from '../agents/builtins';
 import { exportMemory, importMemory } from '../memory/io';
-import { MAX_TITLE, memoryFor, memoryLabel, memoryStore, memoryTitle, newMemoryItem, onDomain, type MemoryItem } from '../memory/store';
-import { domainsFrom, memoryAttachMatches, MEMORY_AUTO_DEFAULTS, memoryMatches, memoryProblems, searchMemory, withMeaning, type MeaningMatch } from '../memory/items';
+import { MAX_TITLE, memoryFor, memoryLabel, memorySites, memoryStore, memoryTitle, newMemoryItem, onPage, sitesFrom, type MemoryItem } from '../memory/store';
+import { memoryAttachMatches, MEMORY_AUTO_DEFAULTS, memoryMatches, memoryProblems, searchMemory, withMeaning, type MeaningMatch } from '../memory/items';
 import { MEANING_FAILED_NOTICE } from '../memory/query-meaning';
 import { indexable, semanticTarget } from '../memory/semantic';
 import { memoryBudget, memoryPicks } from '../memory/prompt';
@@ -41,7 +43,7 @@ const agentName = (agents: AgentProfile[], id: string) => agentNameById(agents, 
 // How one linked to sites goes while one is open. `matching`: only those that match go whole
 // (Settings → Auto-inject).
 const onItsSites = (m: MemoryItem, matching: boolean) =>
-  m.pinned || !matching ? `whole on ${m.domains.join(', ')}` : `on ${m.domains.join(', ')}: whole if your message matches, else by its title`;
+  m.pinned || !matching ? `whole on ${memorySites(m).join(', ')}` : `on ${memorySites(m).join(', ')}: whole if your message matches, else by its title`;
 
 // Where it goes, in a few words: pinned, its sites, its agents.
 export function memoryScope(m: MemoryItem, agents: AgentProfile[], matching: boolean): string {
@@ -53,9 +55,9 @@ export function memoryScope(m: MemoryItem, agents: AgentProfile[], matching: boo
 }
 
 // The ones that go with the next message first, whole or by title (for that agent and site), then the
-// rest; latest first.
-export function memoryOrder(items: MemoryItem[], agentId: string | undefined, host: string | undefined): MemoryItem[] {
-  const now = new Set(memoryFor(items, agentId).filter((m) => (m.pinned && !m.domains.length) || onDomain(m, host)).map((m) => m.id));
+// rest; latest first. `url`: the open page's (its host, and its path for an item with paths).
+export function memoryOrder(items: MemoryItem[], agentId: string | undefined, url: string | undefined): MemoryItem[] {
+  const now = new Set(memoryFor(items, agentId).filter((m) => (m.pinned && !m.domains.length) || onPage(m, url)).map((m) => m.id));
   return [...items].sort((a, b) => Number(now.has(b.id)) - Number(now.has(a.id)) || b.updatedAt - a.updatedAt);
 }
 
@@ -92,13 +94,16 @@ const REACH: Record<MemoryReach, { label: string; tone: ChipTone; about: string 
 };
 const REACH_ORDER: MemoryReach[] = ['always', 'site', 'match', 'title'];
 
-// Under its title in the list: its sites and its agents.
-const whereFor = (m: MemoryItem, agents: AgentProfile[]) =>
-  [m.domains.length ? m.domains.join(', ') : 'Every site', m.agents.length ? `for ${m.agents.map((id) => agentName(agents, id)).join(', ')}` : ''].filter(Boolean).join(' · ');
+// Under its title in the list: its sites, its agents and its project (the Agents Panel's, while it exists).
+const whereFor = (m: MemoryItem, agents: AgentProfile[], projects: Project[] = []) => {
+  const project = projectOf(m, projects);
+  return [m.domains.length ? memorySites(m).join(', ') : 'Every site', m.agents.length ? `for ${m.agents.map((id) => agentName(agents, id)).join(', ')}` : '', project ? `project ${project.name}` : ''].filter(Boolean).join(' · ');
+};
 
 export function MemorySection({ settings, onChange }: Props) {
   const { items, loaded, target, editing, missing, open, close } = useCollectionScreen(memoryStore, { route: 'memory', fresh: newMemoryItem });
   const agents = useCollection(agentStore);
+  const projects = useProjects();
   const [query, setQuery] = useState('');
   const [reach, setReach] = useState<MemoryReach | 'all'>('all');
   const on = memoryOn(settings);
@@ -107,7 +112,7 @@ export function MemorySection({ settings, onChange }: Props) {
   const shown = reach === 'all' ? searched : searched.filter((m) => memoryReach(m, matching) === reach);
 
   const selection = useSelection(items.map((m) => m.id));
-  if (editing) return <MemoryEditor key={editing.id} item={editing} items={items} agents={agents} onClose={close} />;
+  if (editing) return <MemoryEditor key={editing.id} item={editing} items={items} agents={agents} projects={projects} onClose={close} />;
   if (missing) return <NoSuchItem route="memory" noun="memory item" target={target} />;
   if (target) return null; // still loading
   const budget = memoryBudget(items);
@@ -132,7 +137,7 @@ export function MemorySection({ settings, onChange }: Props) {
           const r = REACH[memoryReach(m, matching)];
           return <><ToneChip tone={r.tone} title={r.about}>{r.label}</ToneChip><ByModelBadge by={m.source} /></>;
         }}
-        description={(m) => whereFor(m, agents)}
+        description={(m) => whereFor(m, agents, projects)}
         after={[{ head: '', className: 'switch', cell: (m) => <MemoryActions item={m} /> }]} />
       <EmptyCollection shown={shown.length} total={items.length} one="item" many="memory" none="No memory yet: add one, or ask the model to remember something." loaded={loaded} />
       <p className="hint reach-legend">{REACH_ORDER.map((r) => `${REACH[r].label}: ${REACH[r].about.toLowerCase()}.`).join(' ')}</p>
@@ -260,12 +265,12 @@ function MemoryTry({ settings, items, agents }: Pick<Props, 'settings'> & { item
   );
 }
 
-function MemoryEditor({ item, items, agents, onClose }: { item: MemoryItem; items: MemoryItem[]; agents: AgentProfile[]; onClose: () => void }) {
+function MemoryEditor({ item, items, agents, projects, onClose }: { item: MemoryItem; items: MemoryItem[]; agents: AgentProfile[]; projects: Project[]; onClose: () => void }) {
   const [draft, setDraft] = useState(item);
-  const [domains, setDomains] = useState(item.domains.join(', '));
+  const [domains, setDomains] = useState(memorySites(item).join(', '));
   const patch = (change: Partial<MemoryItem>) => setDraft((d) => ({ ...d, ...change }));
   const isNew = !items.some((m) => m.id === item.id);
-  const current = { ...draft, title: draft.title?.trim() || undefined, text: draft.text.trim(), domains: domainsFrom(domains.split(/[\s,]+/)) };
+  const current = { ...draft, title: draft.title?.trim() || undefined, text: draft.text.trim(), paths: undefined, ...sitesFrom(domains.split(/[\s,]+/)) };
   const problems = memoryProblems(current);
   const choices = [{ id: DEFAULT_AGENT_ID, name: DEFAULT_AGENT_NAME }, ...agents];
   const toggleAgent = (id: string, on: boolean) => patch({ agents: on ? [...draft.agents, id] : draft.agents.filter((a) => a !== id) });
@@ -283,8 +288,8 @@ function MemoryEditor({ item, items, agents, onClose }: { item: MemoryItem; item
         <input type="checkbox" checked={draft.pinned} onChange={(e) => patch({ pinned: e.target.checked })} />
         Pinned: it goes whole with every request (with sites: while one is open), not only its title
       </label>
-      <label>Sites (hosts, comma-separated, their subdomains too; while one is open it goes whole if pinned or if your message matches it, else by its title; empty: every site)
-        <input value={domains} placeholder="example.com, docs.example.org" onChange={(e) => setDomains(e.target.value)} />
+      <label>Sites (comma-separated: a host, its subdomains too, or a host with a path, * for any characters, e.g. example.com/docs/*: the whole path must match, case ignored; a ?query or #part counts only if written; while one is open it goes whole if pinned or if your message matches it, else by its title; empty: every site)
+        <input value={domains} placeholder="example.com, tracker.example.org/browse/ABC-*" onChange={(e) => setDomains(e.target.value)} />
       </label>
       <fieldset>
         <legend>Agents (none checked: every agent)</legend>
@@ -295,6 +300,14 @@ function MemoryEditor({ item, items, agents, onClose }: { item: MemoryItem; item
           </label>
         ))}
       </fieldset>
+      {projects.length > 0 && (
+        <label>Project (the Agents Panel's: a project with internal memory sees only its own items)
+          <select value={projectOf(draft, projects)?.id ?? ''} onChange={(e) => patch({ projectId: e.target.value || undefined })}>
+            <option value="">No project</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+      )}
       {!isNew && <p className="muted small">{item.source === 'model' ? 'Saved by the model after you approved it' : 'Written by you'} · created {new Date(item.createdAt).toLocaleString()} · edited {new Date(item.updatedAt).toLocaleString()}</p>}
       <EditorFooter problems={problems} isNew={isNew}
         onSave={() => memoryStore.save({ ...current, updatedAt: Date.now() }).then(onClose)}

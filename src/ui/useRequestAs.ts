@@ -4,16 +4,17 @@ import { agentStore, type AgentProfile } from '../agents/profiles';
 import { memoryStore } from '../memory/store';
 import type { Settings } from '../storage/settings';
 import type { Message } from '../core/types';
+import type { AutoInjectKind } from '../context/auto-inject';
 import { useTemplates } from './templates/useTemplates';
 import { requestAs } from './request-parts';
 import { useSkills } from './Skills';
 import { useToolCatalog } from './Tools';
 import { useCollection } from './useCollection';
 
-export function useRequestAs(agent: AgentProfile | undefined, settings: Settings, history?: Message[]) {
+export function useRequestAs(agent: AgentProfile | undefined, settings: Settings, history?: Message[], skip?: readonly AutoInjectKind[]) {
   const sources = useRequestSources();
   const { skills, templates, catalog } = sources;
-  return { ...requestAs(agent, settings, sources, false, history), loaded: { skills, templates, catalog } };
+  return { ...requestAs(agent, settings, sources, { history, skip }), loaded: { skills, templates, catalog } };
 }
 
 // Every source of a request, each kept up to date.

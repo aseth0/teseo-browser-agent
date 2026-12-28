@@ -23,7 +23,12 @@ export class Watchdog {
   // follow the signal still ends).
   guard<T>(p: Promise<T>): Promise<T> {
     const s = this.signal;
-    if (s.aborted) return Promise.reject(s.reason as Error);
+    if (s.aborted) {
+      // Nobody waits on `p` any more, and it fails too (a fetch with an aborted signal, a read of a body
+      // given up): heard here, or the browser lists it as an error of the extension.
+      p.catch(() => undefined);
+      return Promise.reject(s.reason as Error);
+    }
     return new Promise<T>((resolve, reject) => {
       const onAbort = () => reject(s.reason as Error);
       s.addEventListener('abort', onAbort, { once: true });
@@ -65,8 +70,11 @@ export class Watchdog {
     });
   }
 
+  // Over, answered or left midway (the model cut for a loop, say): the timer off, and the request
+  // given up, so that an answer nobody reads any more stops coming. Nothing once it has ended.
   dispose(): void {
     clearTimeout(this.timer);
     this.unlink();
+    this.ctrl.abort();
   }
 }

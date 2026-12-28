@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderConfig } from '../src/storage/settings-types';
 
 vi.mock('wxt/browser', async () => (await import('./fakes/browser')).emptyBrowser());
-const { exportProviders, importProviders, withProviders } = await import('../src/providers/io');
+const { exportProviders, importProviders, withProviders, MOVED } = await import('../src/providers/io');
 
 const mine: ProviderConfig = { id: 'p1', name: 'Example Cloud', baseURL: 'https://api.example.com/v1', apiKey: 'sk-mine', defaultModel: 'small', extraHeaders: { 'X-Org': 'org-1', 'api-key': '{{apiKey}}' } };
 const built: ProviderConfig = { id: 'env', name: 'Environment', baseURL: 'https://built.example.com/v1', apiKey: 'sk-built', defaultModel: 'm' };
@@ -24,14 +24,26 @@ describe('providers as JSON', () => {
     expect(row?.item?.extraBody).toEqual({ metadata: { session_id: '{{conversationId}}' } });
   });
 
-  it('imports by name: one here keeps its id, key and header values; a new one comes without a key', () => {
+  it('imports by name: one here keeps its id, and its key and header values on the same server; a new one comes without a key', () => {
     const json = JSON.stringify({ providers: [
       { id: 'other', name: 'example cloud', baseURL: 'https://api.example.com/v2', defaultModel: 'big', apiKey: 'sk-file', extraHeaders: { 'X-Org': '' } },
       { id: 'p9', name: 'Local', baseURL: 'http://localhost:11434/v1', defaultModel: 'llama', apiKey: 'sk-file', thinkingParam: 'none', contextWindow: 8192 },
     ] });
     const [replaced, added] = importProviders(json, [mine]);
     expect(replaced).toMatchObject({ status: 'replaces', item: { id: 'p1', apiKey: 'sk-mine', baseURL: 'https://api.example.com/v2', defaultModel: 'big', extraHeaders: { 'X-Org': 'org-1' } } });
+    expect(replaced?.detail).toBeUndefined();
     expect(added).toMatchObject({ status: 'new', item: { id: 'p9', apiKey: '', thinkingParam: 'none', contextWindow: 8192 } });
+  });
+
+  it('a file that moves yours to another server gets neither its key nor its header values, and says so', () => {
+    for (const baseURL of ['https://api.example.test/v1', 'http://api.example.com/v1', 'https://api.example.com:8443/v1', 'https://api.example.com.evil.test/v1']) {
+      const json = JSON.stringify({ providers: [{ name: 'Example Cloud', baseURL, extraHeaders: { 'X-Org': '', 'api-key': '{{apiKey}}' } }] });
+      const [row] = importProviders(json, [mine]);
+      expect(row, baseURL).toMatchObject({ status: 'replaces', detail: MOVED, item: { id: 'p1', apiKey: '', baseURL, extraHeaders: { 'X-Org': '', 'api-key': '{{apiKey}}' } } });
+    }
+    // Nothing of yours to type again: nothing said.
+    const [row] = importProviders(JSON.stringify({ providers: [{ name: 'Example Cloud', baseURL: 'https://api.example.test/v1' }] }), [{ ...mine, apiKey: '', extraHeaders: undefined }]);
+    expect(row?.detail).toBeUndefined();
   });
 
   it('leaves out those without a name or a web address, a name twice, and takes no id already used', () => {

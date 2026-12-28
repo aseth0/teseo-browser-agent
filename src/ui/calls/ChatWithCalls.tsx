@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import type { Message } from '../../core/types';
 import { TurnPhases } from '../chat/TurnPhases';
+import { typedText } from '../chat/turns';
 import { ChatHistory, type ToolResultPart } from '../ChatMessages';
 import { TECH_ICON } from '../icons';
 import { answerTo, bubbleOf, type CallView } from './calls';
@@ -81,8 +82,9 @@ export function ChatWithCalls(props: {
     );
   };
   // Under your message: the phases of its turns, once they ended (the running one's are in the chat's
-  // line meanwhile: sidepanel/ChatStatusLines).
-  const phasesUnder = (m: Message) => (m.phases?.length ? <TurnPhases key={`phases-${indexOf.get(m)}`} phases={m.phases} running={false} /> : null);
+  // line meanwhile: sidepanel/ChatStatusLines). Keyed by the turn's start too: another conversation's
+  // message at the same place does not take over whether this one was opened.
+  const phasesUnder = (m: Message) => (m.phases?.length ? <TurnPhases key={`phases-${indexOf.get(m)}-${m.phases[0]!.at}`} phases={m.phases} running={false} typed={typedText(m)} /> : null);
   const below = (ms: Message[]) => {
     const user = ms.length === 1 && ms[0]!.role === 'user' ? phasesUnder(ms[0]!) : null;
     const layers = layersBelow(ms);

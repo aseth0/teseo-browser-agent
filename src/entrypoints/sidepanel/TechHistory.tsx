@@ -5,6 +5,7 @@
 // colored like the prompt preview's; your own messages are marked here.
 import { useMemo } from 'react';
 import { buildSystemPrompt } from '../../context/request';
+import type { AutoInjectKind } from '../../context/auto-inject';
 import { markValue, stripMarks, withMarkedValues } from '../../core/model-texts';
 import type { ToolInfo } from '../../core/protocol';
 import type { Message } from '../../core/types';
@@ -20,16 +21,17 @@ import { agentById, agentStore } from '../../agents/profiles';
 import { useCollection } from '../../ui/useCollection';
 import { memoryStore } from '../../memory/store';
 import { useSettingsContext } from '../../ui/settings-context';
-import { MANAGER_PANEL_ROW } from '../../ui/floating-frame';
+import { STARTS_AGENTS } from '../../ui/floating-frame';
 
 interface Props {
   history: Message[];
   results: Map<string, ToolResultPart>;
   running: boolean;
   toolCatalog: ToolInfo[];
+  skip?: AutoInjectKind[]; // left out of this conversation (the ✨ menu): the requests are shown without them
 }
 
-export function TechHistory({ history, results, running, toolCatalog }: Props) {
+export function TechHistory({ history, results, running, toolCatalog, skip }: Props) {
   const { settings } = useSettingsContext();
   const view = settings.chatView ?? {};
   const agents = useCollection(agentStore);
@@ -43,9 +45,9 @@ export function TechHistory({ history, results, running, toolCatalog }: Props) {
     // it; a message from before agents, or to one gone, as Default.
     const buildFor = (agentId: string | undefined) => {
       const agent = agentById(agents, agentId);
-      const { settings: seen, skills, templates, offered, specs, asks, memory, heldSkills } = requestAs(agent, settings, { skills: allSkills, templates: allTemplates, catalog: toolCatalog, agents, memory: allMemory }, MANAGER_PANEL_ROW !== undefined, history);
-      const system = withMarkedValues(() => buildSystemPrompt({ settings: seen, skills, templates, agent, asksAgents: asks, memory, heldSkills }));
-      const view = viewFor(seen, offered);
+      const { settings: seen, skills, templates, offered, specs, asks, memory, heldSkills, sessionStore } = requestAs(agent, settings, { skills: allSkills, templates: allTemplates, catalog: toolCatalog, agents, memory: allMemory }, { panel: STARTS_AGENTS, history, skip });
+      const system = withMarkedValues(() => buildSystemPrompt({ settings: seen, skills, templates, agent, asksAgents: asks, memory, heldSkills, sessionStore }));
+      const view = viewFor(seen, offered, skip);
       const opts: CallOptions = { system: stripMarks(system), specs, head: requestHead(settings, agent), view, marked: { system, calls: markedCalls } };
       return { opts, tools: toOpenAITools(specs), toolGroups: toolGroupSizes(offered) };
     };
@@ -56,7 +58,7 @@ export function TechHistory({ history, results, running, toolCatalog }: Props) {
       return requests.get(agentId)!;
     };
     return { calls: toCallViews(callsOf(history), (call) => requestOf(call).opts), requestOf };
-  }, [history, settings, agents, allSkills, allTemplates, allMemory, toolCatalog]);
+  }, [history, settings, agents, allSkills, allTemplates, allMemory, toolCatalog, skip]);
   return (
     <ChatWithCalls
       chat={history}

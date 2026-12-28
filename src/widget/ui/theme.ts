@@ -1,14 +1,12 @@
 // The page widget's look as Settings → Appearance says: light or dark (the system's, as it changes),
 // the theme's palette for that mode and the accent (look/palette), and the bubble's look as Settings →
 // Bubble says (widget/bubble-face): its face, its color, how it thinks; and how its actions unfold
-// (widget/actions-look). Read from the widget's own key (storage/keys WIDGET_SETTINGS_KEY), never the
-// settings themselves.
-import { storageGet } from '../../storage/area';
-import type { WidgetSettings } from '../../storage/settings';
+// (widget/actions-look). Asked of the background (widget/asked), which reads them from the widget's own key
+// (storage/keys WIDGET_SETTINGS_KEY), never the settings themselves.
+import { askWidgetSettings } from '../asked';
 import { isDarkMode, lookVars, setLookVars } from '../../look/palette';
 import { actionsLook, setActionsLook } from '../actions-look';
 import { drawBubbleFace, setBubbleColor } from '../bubble-face';
-import { WIDGET_SETTINGS_KEY } from '../../storage/keys';
 import type { WidgetState } from './state';
 
 // `others`: the floating chat's host and the toolbar's beside a selection, themed as the bubble is.
@@ -32,7 +30,7 @@ export function createTheme(s: WidgetState, others: () => (HTMLElement | undefin
     onFace();
   };
   const loadTheme = async () => {
-    const settings = await storageGet<WidgetSettings>('local', WIDGET_SETTINGS_KEY);
+    const settings = await askWidgetSettings();
     s.appearance = settings?.appearance;
     s.chatWindow = settings?.chatWindow;
     s.noFloating = settings?.noFloating;

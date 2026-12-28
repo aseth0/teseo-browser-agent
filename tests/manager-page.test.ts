@@ -11,7 +11,10 @@ const status: ManagerStatus = { state: 'idle', said: false, conversationId: 'c',
 describe('rows', () => {
   const add = (key: string) => ({ type: 'add', row: { key, tabId: 1 } }) as const;
   const three = () => [add('a'), add('b'), add('c')].reduce(rowsReducer, { rows: [] } as Rows);
-  it('a new one is added and selected', () => expect(rowsReducer({ rows: [] }, add('a'))).toEqual({ rows: [{ key: 'a', tabId: 1 }], selected: 'a' }));
+  it('a new one is added and selected, with the saved conversation it goes on with', () => {
+    expect(rowsReducer({ rows: [] }, add('a'))).toEqual({ rows: [{ key: 'a', tabId: 1 }], selected: 'a' });
+    expect(rowsReducer({ rows: [] }, { type: 'add', row: { key: 'a', tabId: 1, conversationId: 'saved' } }).rows[0]).toEqual({ key: 'a', tabId: 1, conversationId: 'saved' });
+  });
   it('removing the selected row selects the next, else the one before, else none', () => {
     let s = rowsReducer(rowsReducer(three(), { type: 'select', key: 'b' }), { type: 'remove', key: 'b' });
     expect(s.selected).toBe('c');
@@ -23,14 +26,24 @@ describe('rows', () => {
   it('a row being removed is marked until it goes', () => {
     expect(rowsReducer(three(), { type: 'removing', key: 'a' }).rows[0]).toMatchObject({ key: 'a', removing: true });
   });
+  it('a row moves to a project, or out of any, with the rows it started', () => {
+    const s = rowsReducer(three(), { type: 'add', row: { key: 'child', tabId: 9, parent: 'a' } });
+    const moved = rowsReducer(s, { type: 'project', key: 'a', projectId: 'p1' });
+    expect(moved.rows.map((r) => [r.key, r.projectId])).toEqual([['a', 'p1'], ['child', 'p1'], ['b', undefined], ['c', undefined]]);
+    const out = rowsReducer(moved, { type: 'project', key: 'a' });
+    expect(out.rows.some((r) => 'projectId' in r)).toBe(false);
+    expect(rowsReducer(s, { type: 'project', key: 'x', projectId: 'p1' })).toBe(s);
+  });
   it('takes its chat\'s status; one for no row changes nothing', () => {
     const s = three();
     expect(rowsReducer(s, { type: 'status', key: 'b', status }).rows[1]!.status).toBe(status);
     expect(rowsReducer(s, { type: 'status', key: 'x', status })).toBe(s);
   });
-  it('one going on with a saved conversation keeps it', () => {
-    const s = rowsReducer({ rows: [] }, { type: 'add', row: { key: 'a', tabId: 1, conversationId: 'saved' } });
-    expect(s.rows[0]).toEqual({ key: 'a', tabId: 1, conversationId: 'saved' });
+  it("follows its chat to another tab and another agent; none told keeps the agent it had", () => {
+    let s = rowsReducer(three(), { type: 'status', key: 'a', status: { ...status, tabId: 7, agentId: 'research' } });
+    expect(s.rows[0]).toMatchObject({ tabId: 7, agentId: 'research' });
+    s = rowsReducer(s, { type: 'status', key: 'a', status });
+    expect(s.rows[0]).toMatchObject({ tabId: 7, agentId: 'research' });
   });
   it('finds the row of a conversation: the one its chat shows now, else the one it went on with', () => {
     const rows: Row[] = [
@@ -57,6 +70,7 @@ describe('what a row says now', () => {
   it('working: the last tool, the step, the time', () => expect(nowText({ ...status, state: 'working', lastTool: 'browser.click', step: 7, turnStartedAt: 0 }, 65_000)).toBe('browser.click · 7/15 · 1m'));
   it('working, before its first tool', () => expect(nowText({ ...status, state: 'working', step: 1, turnStartedAt: 0 }, 5_000)).toBe('1/15 · 5s'));
   it('waiting', () => expect(nowText({ ...status, state: 'waiting' }, 0)).toBe('Waiting for you'));
+  it('stopped at its step limit', () => expect(nowText({ ...status, state: 'idle', stepLimit: true }, 0)).toBe('Step limit: waiting for you'));
   it('done, or nothing yet', () => {
     expect(nowText({ ...status, said: true }, 0)).toBe('Done');
     expect(nowText(status, 0)).toBe('');
@@ -88,10 +102,11 @@ describe('the tabs a new agent can work on', () => {
 });
 
 describe('the address of a chat', () => {
-  it('its tab, then its agent and the saved conversation it goes on with, when any', () => {
+  it('its tab, then its agent, the saved conversation it goes on with and its row, when any', () => {
     expect(chatUrl(4)).toBe('sidepanel.html?tab=4&manager');
     expect(chatUrl(4, 'my agent')).toBe('sidepanel.html?tab=4&manager&agent=my%20agent');
     expect(chatUrl(4, undefined, 'c&1')).toBe('sidepanel.html?tab=4&manager&conversation=c%261');
+    expect(chatUrl(undefined, 'b', undefined, { key: 'r', parent: 'p' })).toBe('sidepanel.html?manager&agent=b&row=r&parent=p'); // a row with no page
   });
 });
 
@@ -122,6 +137,17 @@ describe('the rows of the last time', () => {
     ];
     expect(restoredOf(saved, new Set(['c1']))).toEqual([{ key: 'a', tabId: 1, conversationId: 'c1', agentId: 'reader', title: 't', stopped: true }]);
     expect(restoredOf({ rows: [] }, new Set())).toEqual([]);
+  });
+  it("a room's rows rewritten by a build that knows no rooms: the moderator is its room's again, a task's row is left out", () => {
+    const saved = [
+      { key: 'room:r1', conversationId: 'c1', agentId: 'room-moderator', projectId: 'r1' },
+      { key: 'r1-1-ab', conversationId: 'c1', agentId: 'reader', parent: 'room:r1', projectId: 'r1' },
+      { key: 'r1-2-cd', conversationId: 'c1', agentId: 'reader', parent: 'room:r1', projectId: 'r1', roomId: 'r1', task: 2 },
+    ];
+    expect(restoredOf(saved, new Set(['c1']))).toEqual([
+      { key: 'room:r1', conversationId: 'c1', stopped: true, agentId: 'room-moderator', projectId: 'r1', roomId: 'r1' },
+      { key: 'r1-2-cd', conversationId: 'c1', stopped: true, agentId: 'reader', parent: 'room:r1', projectId: 'r1', roomId: 'r1', task: 2 },
+    ]);
   });
   it('restored before the rows made since, once each', () => {
     const s = rowsReducer({ rows: [] }, { type: 'add', row: { key: 'new', tabId: 1 } });

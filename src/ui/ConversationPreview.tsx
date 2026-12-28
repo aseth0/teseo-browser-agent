@@ -25,6 +25,7 @@ import { requestAs, requestHead, toolGroupSizes, tokensLabel, viewFor } from './
 import { SAMPLE_REPLY, SAMPLE_REPLY_2 } from './sample-page';
 import { useRequestSources } from './useRequestAs';
 import { Segmented } from './Segmented';
+import { numberText } from '../core/util';
 
 interface Conversation {
   calls: Call[];
@@ -103,11 +104,11 @@ function useSampleConversation(base: Settings, data: PreviewData, agent?: AgentP
   const { page, message, followUp, values, results: runs } = data;
   const meaningOf = usePreviewMeaning(base, [message, followUp], memoryFor(allMemory, agent?.id));
   return useMemo(() => {
-    const { settings, skills, templates, offered, specs, asks, memory, memoryOpts, heldSkills } = requestAs(agent, base, { skills: allSkills, templates: allTemplates, catalog, agents, memory: allMemory });
+    const { settings, skills, templates, offered, specs, asks, memory, memoryOpts, heldSkills, sessionStore } = requestAs(agent, base, { skills: allSkills, templates: allTemplates, catalog, agents, memory: allMemory });
     const tools = toOpenAITools(specs);
     // Built twice: marked for the origin colors, clean for what the requests carry.
-    const shown = withMarkedValues(() => ({ system: buildSystemPrompt({ settings, skills, templates, agent, asksAgents: asks, memory, heldSkills }), ...buildConversation(data, settings, skills, templates, memory, memoryOpts, meaningOf) }));
-    const system = buildSystemPrompt({ settings, skills, templates, agent, asksAgents: asks, memory, heldSkills });
+    const shown = withMarkedValues(() => ({ system: buildSystemPrompt({ settings, skills, templates, agent, asksAgents: asks, memory, heldSkills, sessionStore }), ...buildConversation(data, settings, skills, templates, memory, memoryOpts, meaningOf) }));
+    const system = buildSystemPrompt({ settings, skills, templates, agent, asksAgents: asks, memory, heldSkills, sessionStore });
     const conversation = buildConversation(data, settings, skills, templates, memory, memoryOpts, meaningOf);
     const view = viewFor(settings, offered);
     const calls = toCallViews(conversation.calls, { system, specs, head: requestHead(base, agent), view, marked: shown });
@@ -155,7 +156,7 @@ export function ConversationPreview({ settings, data, agent }: { settings: Setti
           <div key={c.title} className="conv-growth-row">
             <span>Call {i + 1}</span>
             <span className="conv-bar"><span style={{ width: `${(c.total / max) * 100}%` }} /></span>
-            <span className="muted">{tokensLabel(c.total)}{i > 0 && ` (+${(c.total - calls[i - 1]!.total).toLocaleString('en-US')})`}</span>
+            <span className="muted">{tokensLabel(c.total)}{i > 0 && ` (+${numberText(c.total - calls[i - 1]!.total)})`}</span>
           </div>
         ))}
       </div>

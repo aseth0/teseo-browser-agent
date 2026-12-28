@@ -39,7 +39,7 @@ const { WIDGET_COMMAND, FLOAT_COMMAND, WIDGET_FLOAT, WIDGET_PLACES, WIDGET_TOGGL
 const { changePlace, loadPlaces } = await import('../src/widget/places');
 const { hostWidget } = await import('../src/background/widget-host');
 const { floatOnTab } = await import('../src/widget/float');
-hostWidget(() => undefined);
+hostWidget({ stopFloating: () => undefined, awayToPanel: () => undefined });
 
 const injected = () => executeScript.mock.calls.map(([o]) => o.target.tabId);
 const settle = () => new Promise((r) => setTimeout(r, 20));

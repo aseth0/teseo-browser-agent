@@ -38,6 +38,12 @@ To update, replace the folder's contents with the next release's (or `git pull` 
 the clone) and click ↻ on the extension's card. Do not remove the extension to update it: removing it deletes its
 settings, conversations and keys.
 
+**What's new.** The first time Teseo runs under a new version, a page with that version's changes opens
+in a tab behind the one you are on (earlier versions below it, folded). It opens once per version: reloading the
+extension, loading another build of the same version or going back to an older one opens nothing, and neither does a
+new install. **Settings → About → What's new** opens it any time; **Show what's new after an update** there turns
+off opening it on its own. The list of changes comes with the extension: the page fetches nothing.
+
 **Its id is always the same.** The manifest carries a key that fixes the extension's id, so it is the same on any
 computer and from any folder: move or replace the folder and your settings stay. A build
 [from source](#from-source) has that same id.
@@ -124,7 +130,8 @@ action a key of its own in **Settings → Shortcuts**: [keys set in Settings](ch
 
 The others (a section or the whole page, a tab's audio, recording) have no key until you set one.
 
-In the side panel's top bar, **Open in a tab** opens the same chat full screen in a tab.
+In the side panel's top bar, **Agents Panel** opens the chat full screen in a tab, with every conversation beside it
+([the Agents Panel](agent-manager.md)).
 
 ## 4. Your first conversation
 
@@ -137,15 +144,16 @@ Open any web page and ask about it:
 The first time on a site, the chat asks to **Allow reading** it: the extension reads only the sites you allow
 (or every site, if you choose so in **Settings → Website access**).
 
-When the model wants to change something on the page (click, type, choose, navigate), a card asks you first:
+When the model wants to change something on the page (click, type, choose, navigate), a card asks you first, in one line: the tool, what it will do, and the site.
 
 - **Allow**: this time.
-- **Allow on *site* ▾**: for the rest of **this conversation**, or **always** (the site's policy becomes *Act
+- **On this site ▾** beside it: for the rest of **this conversation**, or **always** (the site's policy becomes *Act
   without asking*).
-- **Deny**, with an optional comment for the model.
+- **Deny**.
+- **More** shows its fields and a comment for the model, which goes with either answer.
 
-The selector under the conversation shows the site's policy and changes it: **Ask before acting**, **Act
-without asking** or **Read only**. See [Acting on pages](acting-on-pages.md).
+The selector under the conversation shows the site's policy and changes it: **Ask before acting**, **Read
+freely**, **Act without asking** or **Read only**. See [Acting on pages](acting-on-pages.md).
 
 ## Next steps
 

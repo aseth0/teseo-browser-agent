@@ -8,10 +8,11 @@ import type { Settings } from '../storage/settings';
 import { semanticTarget } from '../memory/semantic';
 import { historyOn, memoryOn } from '../storage/settings-select';
 
-export type AutoInjectKind = 'memory' | 'memorySiteMatch' | 'memoryAuto' | 'memoryMeaning' | 'memorySteps' | 'siteSkills' | 'templates' | 'historyAuto' | 'bookmarkAuto' | 'bookmarkSteps';
+export type AutoInjectKind = 'memory' | 'memorySiteMatch' | 'memoryAuto' | 'memoryMeaning' | 'memorySteps' | 'siteSkills' | 'templates' | 'historyAuto' | 'bookmarkAuto' | 'bookmarkSteps' | 'sessionStore' | 'sessionAuto';
 // Matching memory and bookmarks also between the model's steps (context/step-attach): each on only
-// with the auto-attach it belongs to.
-export const STEPS_OF: Partial<Record<AutoInjectKind, AutoInjectKind>> = { memorySteps: 'memoryAuto', bookmarkSteps: 'bookmarkAuto' };
+// with the auto-attach it belongs to. And the session store's parts that match (session-store/attach),
+// only with the store.
+export const STEPS_OF: Partial<Record<AutoInjectKind, AutoInjectKind>> = { memorySteps: 'memoryAuto', bookmarkSteps: 'bookmarkAuto', sessionAuto: 'sessionStore' };
 
 // On in Settings: memory and history themselves on too, auto-attach off by default.
 export function autoInjectGlobal(settings: Settings, kind: AutoInjectKind): boolean {
@@ -36,6 +37,10 @@ export function autoInjectGlobal(settings: Settings, kind: AutoInjectKind): bool
       return autoInjectGlobal(settings, 'memoryAuto') && !!settings.memory?.autoAttach?.steps;
     case 'bookmarkSteps':
       return autoInjectGlobal(settings, 'bookmarkAuto') && !!settings.bookmarks?.autoAttach?.steps;
+    case 'sessionStore': // session-store/settings, off by default
+      return !!settings.sessionStore?.enabled;
+    case 'sessionAuto': // its parts that match, on with the store unless switched off
+      return autoInjectGlobal(settings, 'sessionStore') && settings.sessionStore?.autoAttach?.enabled !== false;
   }
 }
 

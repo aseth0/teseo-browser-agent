@@ -40,6 +40,7 @@ export function ImportPreview<T>({ rows, notes, noun, from, sourceLabel, onImpor
               {r.name}
             </label>
             {what(r)}
+            {r.detail && <span className="hint import-detail">{r.detail}</span>}
           </li>
         ))}
       </ul>

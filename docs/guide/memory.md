@@ -26,6 +26,8 @@ a title goes by its text's first line. Each item decides how it reaches the mode
 - **Only those that match** (on by default, in [Settings → Auto-inject](chat.md#settings--auto-inject)) is what sends a
   site's items by title. Off, all of them go whole while the site is open. An agent without `memory.read` always gets
   them whole, as a title would be of no use to it.
+- An item's sites are hosts (*example.com*, its subdomains too) or a host with a path, for an item that applies only
+  on some of a site's pages ([Sites with a path](#sites-with-a-path)).
 - Items can belong to agents, be switched off, and be exported or imported as JSON.
 - An agent's memory is *external* (shared with every agent) or *internal* (its alone).
 
@@ -80,7 +82,9 @@ If the provider does not answer in time (2 seconds), the message goes by words o
 the model, the provider's address or an item embeds it again. When the model returns vectors of another length than
 **Test** found (it was replaced under the same name), the indexing status says so: run **Test** again. The same
 model matches the tools by meaning too, when [Settings → Tools → Matching](tools.md#matching-which-tools-reach-the-model)
-is on, with a meaning needed and an index of its own: your message goes once for both.
+is on, with a meaning needed and an index of its own: your message goes once for both. And, with
+[Settings → Auto-inject → Session store → Also match by meaning](chat.md#settings--auto-inject) on, the parts of what a
+conversation was given.
 
 **Limits and texts**: **Pinned memory items, sent in full**, the **Memory index** (500 to 50,000) and **Memory
 items for the open site sent in full** (20 per message), the same settings as in [Limits](limits.md); and the texts
@@ -103,6 +107,34 @@ only the pinned go whole.
 BM25 compares words, in any alphabet, not meanings: *"find cheap flights"* does not match *"the filters are in the side menu"*. That item
 stays known to the model by its title, and it reads it if it may matter. If a rule must always apply on a site, pin it.
 Items saved before this behaved as *whole on their site* are not pinned for you: pin those you want that way.
+
+## Sites with a path
+
+In an item's **Sites**, after a host you can write a path: `tracker.example.com/browse/ABC-*`. The item then goes only
+while the open page is on that host (or a subdomain of it) and its path matches:
+
+- The **whole path** must match, not only its start. `*` stands for any characters, `/` included; there are no
+  other wildcards.
+- The query (`?…`) and the `#` part count only if you write them, each matched whole as the path is:
+  `example.com/search?type=flights*`, or `example.com/#/issues/*` for an app that moves with the `#` part. Case
+  does not count, nor a final `/`.
+- A final `/*` also takes the folder itself: `example.com/docs/*` matches `/docs`, `/docs/intro` and `/docs/a/b`.
+
+| Site | Matches | Does not match |
+|---|---|---|
+| `tracker.example.com/browse/ABC-*` | `/browse/abc-12?focus=1`, `/browse/ABC-3/comments` | `/browse/XYZ-3` |
+| `example.com/docs` | `/docs`, `/docs/` | `/docs/intro` |
+| `example.com/*/settings` | `/team/settings`, `/a/b/settings` | `/settings` |
+| `example.com/search?type=flights*` | `/search?type=flights&page=2` | `/search?type=hotels`, `/search` |
+| `example.com/#/issues/ABC-*` | `/#/issues/ABC-7` | `/#/board` |
+
+The page's address is checked with each message, so a page that changes its path without loading again (an app of
+one page) is followed. A host written both alone and with a path in the same item goes only on its paths. An
+item can have paths on several hosts. The lists, the model's `memory.list` and `memory.read` and the export show the
+path in place of its host; `memory.list` with a site lists the items of that host, those with a path too.
+
+A build without paths reads such an item as linked to its whole host: its host stays among the item's sites, and the
+path is kept apart.
 
 ## The side panel's list
 

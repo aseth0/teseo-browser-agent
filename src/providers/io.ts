@@ -2,26 +2,26 @@
 // values of their extra headers (a header naming the key, "{{apiKey}}", or the conversation's id,
 // "{{conversationId}}", stays: it holds none). The
 // build's own provider stays out (its key comes with the build). Imported by name: one of a name
-// already here replaces it, keeping its id, its key and its headers' values; any other is added, under
-// the file's id while no provider here has it (so what points at it, a voice model say, still does),
-// without a key. Its registered models (models in the picker) are the file's; a file without the list
+// already here replaces it, keeping its id, and its key and its headers' values only while the file's
+// address is on the same server as yours (providers/server: a file never sends a key elsewhere); any
+// other is added, under the file's id while no provider here has it (so what points at it, a voice
+// model say, still does), without a key. Its registered models (models in the picker) are the file's; a file without the list
 // keeps those of the one it replaces.
-import { API_KEY_PLACEHOLDER, CONVERSATION_ID_PLACEHOLDER, isObject } from '../core/util';
+import { isObject } from '../core/util';
 import { sameName, type ImportRow } from '../storage/import';
 import type { ProviderConfig } from '../storage/settings-types';
 import { ENV_PROVIDER_ID } from '../storage/settings-migrate';
+import { holdsSecrets, openHeader, sameServer } from './server';
 import { THINKING_PARAMS } from './thinking';
 
 type Shared = Omit<ProviderConfig, 'apiKey'>;
-
-const keptHeader = (v: string) => (v.includes(API_KEY_PLACEHOLDER) || v.includes(CONVERSATION_ID_PLACEHOLDER) ? v : '');
 
 export const exportableProviders = (providers: ProviderConfig[]) => providers.filter((p) => p.id !== ENV_PROVIDER_ID);
 
 export function exportProviders(providers: ProviderConfig[]): string {
   const shared = exportableProviders(providers).map(({ apiKey: _key, extraHeaders, ...p }): Shared => ({
     ...p,
-    ...(extraHeaders && { extraHeaders: Object.fromEntries(Object.entries(extraHeaders).map(([k, v]) => [k, keptHeader(v)])) }),
+    ...(extraHeaders && { extraHeaders: Object.fromEntries(Object.entries(extraHeaders).map(([k, v]) => [k, openHeader(v)])) }),
   }));
   return JSON.stringify({ providers: shared }, null, 2);
 }
@@ -49,6 +49,9 @@ function problem(p: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
+// Said of a provider the file moves to another server.
+export const MOVED = 'On another server than yours: its key and header values are typed again.';
+
 // The providers of the JSON, each with what importing it would do (a row each); a key from the file
 // is never taken.
 export function importProviders(json: string, existing: ProviderConfig[]): ImportRow<ProviderConfig>[] {
@@ -75,19 +78,23 @@ export function importProviders(json: string, existing: ProviderConfig[]): Impor
     const id = old?.id ?? fileId ?? crypto.randomUUID();
     taken.add(id);
     const models = registeredOf(p.models, old?.models);
+    const baseURL = (p.baseURL as string).trim();
+    // Yours, while the file leaves it on its server.
+    const kept = old && sameServer(old.baseURL, baseURL) ? old : undefined;
+    const retyped = old && !kept && holdsSecrets(old);
     const item: ProviderConfig = {
       id,
       name,
-      baseURL: (p.baseURL as string).trim(),
-      apiKey: old?.apiKey ?? '',
+      baseURL,
+      apiKey: kept?.apiKey ?? '',
       defaultModel: typeof p.defaultModel === 'string' ? p.defaultModel : '',
-      ...(headers && { extraHeaders: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, v || old?.extraHeaders?.[k] || ''])) }),
+      ...(headers && { extraHeaders: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, v || kept?.extraHeaders?.[k] || ''])) }),
       ...(isObject(p.extraBody) && { extraBody: p.extraBody }),
       ...(typeof p.contextWindow === 'number' && Number.isFinite(p.contextWindow) && p.contextWindow > 0 && { contextWindow: p.contextWindow }),
       ...(typeof p.thinkingParam === 'string' && THINKING.has(p.thinkingParam) && { thinkingParam: p.thinkingParam as ProviderConfig['thinkingParam'] }),
       ...(models && { models }),
     };
-    rows.push({ name, status: old ? 'replaces' : 'new', item });
+    rows.push({ name, status: old ? 'replaces' : 'new', item, ...(retyped && { detail: MOVED }) });
   }
   return rows;
 }

@@ -4,7 +4,6 @@
 // (context/turn) and the previews (Settings → Prompt preview, Preview conversation), so they agree.
 import type { ContextItem } from '../core/messages';
 import type { Message } from '../core/types';
-import { hostOf } from '../core/util';
 import { MEMORY_AUTO_DEFAULTS, type MeaningMatch } from '../memory/items';
 import { memoryAutoItems, memorySiteItems, type MemoryPromptOptions, type SiteMatch } from '../memory/prompt';
 import type { MemoryItem } from '../memory/store';
@@ -47,7 +46,7 @@ export function siteContextItems({ settings, skills, templates, memory, memoryOp
   const active = on('siteSkills') ? siteSkillsFor(skills, url) : [];
   const items = siteSkillItems(active, history);
   // Then the memory items linked to the open site, also without page reading.
-  if (on('memory')) items.push(...memorySiteItems(memory, hostOf(url), history, match));
+  if (on('memory')) items.push(...memorySiteItems(memory, url, history, match));
   // Those your message matches, on their own (Settings → Memory → Auto-attach).
   if (on('memoryAuto')) items.push(...memoryAutoItems(memory, typed, history, settings.memory?.autoAttach, 'message', meaning));
   return { skills: active, templates: on('templates') ? templatesFor(templates, url) : [], items };

@@ -7,17 +7,19 @@
 //   per kind of thing; and with each the skills that guide it (left out of the system prompt's skills
 //   until then, heldSkills), and with the templates' templates.run's drafts (until then it runs saved
 //   templates only, TRIMMED);
-// - mcp:<server> (Settings → MCP servers → Its tools on demand): a server's tools, for every agent.
+// - mcp:<server> (Settings → MCP servers → Its tools on demand): a server's tools, for every agent;
+// - custom:<group> (Settings → Custom tools → a group's Its tools on demand): a group's custom tools, likewise.
 import { CREATE_SKILLS } from '../core/builder-ids';
 import type { LoopOptions } from '../core/agent-loop';
 import { stripMarks, text, type TextId } from '../core/model-texts';
-import { toolGroup } from '../core/tool-groups';
+import { customGroupId, toolGroup, toolGroupLabel } from '../core/tool-groups';
 import { toWireName, type ToolRegistry } from '../core/tool-registry';
 import type { Message, Tool } from '../core/types';
 import { mcpGroup } from '../core/mcp-keys';
 import type { Settings } from '../storage/settings';
-import { createOnDemand } from '../storage/settings-select';
+import { createOnDemand, onDemandMode } from '../storage/settings-select';
 import { fields } from './define';
+import { byName, loadedNames, namedGroups, offeredNamed, withNamed } from './load-names';
 
 export const LOAD_TOOL = 'tools.load';
 const SKILLS_LOAD = 'skills.load';
@@ -36,6 +38,7 @@ export interface OnDemandGroup {
   what: () => string; // its line in tools.load's description (TEXT_DEFS tools.load_*), as the user has it now
   skills?: string[]; // the skills that come with it: named with its line and when it is loaded
   trimmed?: string[]; // tools offered trimmed until it is loaded (TRIMMED), by their dotted names
+  derived?: boolean; // listed by name only because it is not core (tools/load-names namedGroups), or held by Only matching then
 }
 type Listed = Pick<Tool, 'name' | 'source' | 'group'>;
 
@@ -52,35 +55,67 @@ const CREATE: OnDemandGroup[] = [
   part('agents', 'tools.load_create_agents', ['agents.save', 'agents.delete'], ['create-agent']),
 ];
 
-// What a group's line and its loaded reply add about its skills.
-const skillsLine = (skills: string[] | undefined) => (skills?.length ? ' ' + text('tools.load_skills', { skills: skills.join(', ') }) : '');
+// What a loaded group's reply adds about its skills.
+export const skillsLine = (skills: string[] | undefined) => (skills?.length ? ' ' + text('tools.load_skills', { skills: skills.join(', ') }) : '');
+// tools.load's description: a group's line with its skills, the lines, and once how to use the skills.
+export const groupLine = (id: string, what: string, skills: string[] | undefined) =>
+  text('tools.load_group', { id, what: what + (skills?.length ? text('tools.load_group_skills', { skills: skills.join(', ') }) : '') });
+export const withSkillsNote = (lines: string[], groups: { skills?: string[] }[]) =>
+  [...lines, ...(groups.some((g) => g.skills?.length) ? [text('tools.load_skills_note')] : [])].join('\n');
 const SHOWN = 6; // tool names on an MCP server's line
 
-// A server's group, from the tools it offers now (none: it offers none).
-function mcpOnDemand(server: string, tools: Listed[]): OnDemandGroup[] {
+// A server's group, from the tools it offers now (none: it offers none). `about`: what it is for.
+function mcpOnDemand(server: string, tools: Listed[], about?: string): OnDemandGroup[] {
   const own = tools.filter((t) => toolGroup(t) === mcpGroup(server)).map((t) => t.name);
   if (!own.length) return [];
-  return [{ id: mcpGroup(server), tools: own, what: () => mcpLine(server, own) }];
+  return [{ id: mcpGroup(server), tools: own, what: () => mcpLine(server, own, about) }];
 }
 
 // Some names of a group's tools, and how many more (tools.load_more).
 export const someNames = (names: string[]) => names.slice(0, SHOWN).join(', ') + (names.length > SHOWN ? text('tools.load_more', { count: String(names.length - SHOWN) }) : '');
 
-// A server's line in tools.load's description, from its tools (by their dotted names).
-export function mcpLine(server: string, own: string[]): string {
+// A server's line in tools.load's description, from its tools (by their dotted names); with what it is for
+// (`about`: its "What it is for", Settings → MCP servers) when it has one.
+export function mcpLine(server: string, own: string[], about?: string): string {
   const listed = someNames(own.map((n) => n.slice(`mcp.${server}.`.length)));
-  return own.length === 1 ? text('tools.load_mcp_one', { server, tools: listed }) : text('tools.load_mcp_many', { count: String(own.length), server, tools: listed });
+  const fields = { count: String(own.length), server, tools: listed };
+  const said = about?.trim();
+  if (said) return text(own.length === 1 ? 'tools.load_mcp_one_about' : 'tools.load_mcp_many_about', { ...fields, about: said });
+  return text(own.length === 1 ? 'tools.load_mcp_one' : 'tools.load_mcp_many', fields);
+}
+
+// A group's line in tools.load's description that is not a server's (a custom tools' section, a group Only
+// matching held: tools/match): its name as Settings → Tools has it and some of its tools, as the model calls
+// them; with what it is for (`about`: a custom tools' group's, Settings → Custom tools) when it has one.
+export function builtinLine(label: string, own: string[], about?: string): string {
+  const tools = someNames(own.map(toWireName));
+  const said = about?.trim();
+  return said ? text('tools.load_builtin_about', { label, about: said, tools }) : text('tools.load_builtin', { label, tools });
+}
+
+// A custom tools' group set on demand (Settings → Custom tools), from those of its tools offered now.
+function customOnDemand(name: string, tools: Listed[], about?: string): OnDemandGroup[] {
+  const id = customGroupId(name);
+  const own = tools.filter((t) => toolGroup(t) === id).map((t) => t.name);
+  if (!own.length) return [];
+  return [{ id, tools: own, what: () => builtinLine(toolGroupLabel(id), own, about) }];
 }
 
 // The groups on demand for an agent offered `tools`: `create` when it has it (agents/builtins hasCreateGroup), with
 // those of its tools it is offered (none while Builder has them) and, when skills.load is offered, of
 // its `skills` switched on those that guide them; and the servers' set so.
+// By name (Settings → Tools → On demand, tools/load-names), every other tool but the core ones, by its group, but
+// those of the servers "Always offered".
 export function onDemandGroups(settings: Settings, tools: Listed[], { create, skills = [] }: { create: boolean; skills?: { name: string; enabled: boolean }[] }): OnDemandGroup[] {
   const servers = (settings.mcpServers ?? []).filter((s) => s.enabled && s.onDemand);
   const names = new Set(tools.map((t) => t.name));
   const guides = (of: string[] = []) => (names.has(SKILLS_LOAD) ? of.filter((n) => CREATE_SKILLS.includes(n) && skills.some((s) => s.enabled && s.name === n)) : []);
   const parts = create && createOnDemand(settings) ? CREATE.map((g) => ({ ...g, tools: g.tools.filter((n) => names.has(n)), skills: guides(g.skills) })).filter((g) => g.tools.length) : [];
-  return [...parts, ...servers.flatMap((s) => mcpOnDemand(s.name, tools))];
+  const customs = (settings.customToolGroups ?? []).filter((g) => g.onDemand);
+  const groups = [...parts, ...servers.flatMap((s) => mcpOnDemand(s.name, tools, s.about)), ...customs.flatMap((g) => customOnDemand(g.name, tools, g.about))];
+  if (!byName(onDemandMode(settings))) return groups;
+  const always = new Set((settings.mcpServers ?? []).filter((s) => !s.onDemand && s.matching === 'always').map((s) => mcpGroup(s.name)));
+  return [...groups, ...namedGroups(tools, new Set(groups.flatMap((g) => g.tools)), always)];
 }
 
 // The skills the system prompt leaves out: those of the groups not loaded yet (the same groups
@@ -98,6 +133,9 @@ export function loadedGroups(history: Message[]): Set<string> {
   const calls = history.flatMap((m) => m.parts.flatMap((p) => (p.type === 'tool_call' && toWireName(p.name) === toWireName(LOAD_TOOL) && !failed.has(p.id) ? [p.args] : [])));
   const loaded = new Set(calls.flatMap((a) => groupsIn(a)));
   if (loaded.has(CREATE_GROUP)) for (const g of CREATE) loaded.add(g.id);
+  // By name: a group of the tools that create things once one of its tools is loaded (its skills come with it).
+  const names = loadedNames(history);
+  for (const g of CREATE) if (g.tools.some((n) => names.includes(n))) loaded.add(g.id);
   return loaded;
 }
 
@@ -109,11 +147,12 @@ const groupsIn = (args: unknown) => {
 // The tools left to load (for the tools menus' "on demand"): those of the groups not loaded yet.
 export function onDemandNames(groups: OnDemandGroup[], history: Message[]): string[] {
   const loaded = loadedGroups(history);
-  return groups.filter((g) => !loaded.has(g.id)).flatMap((g) => g.tools);
+  const names = loadedNames(history); // by name (tools/load-names)
+  return groups.filter((g) => !loaded.has(g.id)).flatMap((g) => g.tools).filter((n) => !names.includes(n));
 }
 
 // With `extra` before the page's own tools, which go last (background/tool-catalog).
-function beforePage(tools: ToolRegistry, extra: Tool[]): ToolRegistry {
+export function beforePage(tools: ToolRegistry, extra: Tool[]): ToolRegistry {
   const page = tools.list().filter((t) => t.source === 'webmcp');
   return tools.without(page.map((t) => t.name)).with([...extra, ...page]);
 }
@@ -121,7 +160,7 @@ function beforePage(tools: ToolRegistry, extra: Tool[]): ToolRegistry {
 // A tool as offered until its group (`group`) is loaded: its own description (not the tool's, nor
 // an override of it), each stubbed parameter only its type and what to load, refused when given.
 // `T`: a Tool, or a tool as the panel lists it (ToolInfo, without run).
-function trimmedTool<T extends Pick<Tool, 'inputSchema'> & { run?: Tool['run'] }>(tool: T, group: string): T {
+export function trimmedTool<T extends Pick<Tool, 'inputSchema'> & { run?: Tool['run'] }>(tool: T, group: string): T {
   const trim = TRIMMED[(tool as { name?: string }).name ?? '']!;
   const schema = tool.inputSchema as { properties?: Record<string, { type?: unknown }> };
   // Not marked: tool definitions are listed in the panel and are not colored anywhere.
@@ -150,7 +189,7 @@ function loadTool(groups: Map<string, Hidden>, onLoad: (groups: string[]) => voi
   return {
     name: LOAD_TOOL,
     // Not marked: tool definitions are listed in the panel and are not colored anywhere.
-    description: stripMarks(text('tools.load_description', { groups: [...groups].map(([id, g]) => text('tools.load_group', { id, what: g.what() + skillsLine(g.skills) })).join('\n') })),
+    description: stripMarks(text('tools.load_description', { groups: withSkillsNote([...groups].map(([id, g]) => groupLine(id, g.what(), g.skills)), [...groups.values()]) })),
     inputSchema: { type: 'object', properties: { groups: { type: 'array', items: { type: 'string', enum: ids } } }, required: ['groups'] },
     source: 'agent',
     effect: 'read',
@@ -182,7 +221,8 @@ function hiddenGroups(groups: OnDemandGroup[], history: Message[], offered: Set<
 
 // The tools a request is offered (for the previews, as withOnDemand offers them to the run): those
 // held back left out, the trimmed ones trimmed in their place, and tools.load before the page's.
-export function offeredOnDemand<T extends Pick<Tool, 'name' | 'source' | 'inputSchema'>>(tools: T[], history: Message[], groups: OnDemandGroup[]): (T | Tool)[] {
+export function offeredOnDemand<T extends Pick<Tool, 'name' | 'source' | 'group' | 'inputSchema'>>(tools: T[], history: Message[], groups: OnDemandGroup[], settings?: Settings): (T | Tool)[] {
+  if (settings && byName(onDemandMode(settings))) return offeredNamed(tools, history, groups, settings);
   const hidden = hiddenGroups(groups, history, new Set(tools.map((t) => t.name)), []);
   if (!hidden.size) return tools;
   const held = new Set([...hidden.values()].flatMap((g) => g.names));
@@ -192,6 +232,7 @@ export function offeredOnDemand<T extends Pick<Tool, 'name' | 'source' | 'inputS
 }
 
 export function withOnDemand(opts: LoopOptions, history: Message[], mentioned: string[], groups: OnDemandGroup[]): LoopOptions {
+  if (byName(onDemandMode(opts.tools.context.settings))) return withNamed(opts, history, mentioned, groups);
   const all = opts.tools.registry.list();
   const hidden = hiddenGroups(groups, history, new Set(all.map((t) => t.name)), mentioned);
   if (!hidden.size) return opts;

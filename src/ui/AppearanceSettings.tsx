@@ -20,6 +20,7 @@ import { SectionHead, SectionTabs, StatStrip } from './SectionParts';
 import { POPUP_LINES, PopupOptions, PopupPreview } from './PopupOptions';
 import { popupShows } from '../storage/settings-select';
 import { useSystemDark } from './appearance';
+import { FOLD_CHOICES, foldTurnsOf } from './chat/fold';
 import { isDarkMode, lookVars, TOKEN_ACCENT, TOKEN_BASE, TOKEN_TEXT } from '../look/palette';
 import { CODE_FONTS, fontNameOk, MAX_FONT_NAME, TEXT_FONTS, type CodeFont, type TextFont } from '../look/fonts';
 
@@ -69,6 +70,7 @@ export function AppearanceSection({ settings, onChange }: Props) {
 const STEPS = { grouped: 'Grouped', inline: 'Inline' } as const;
 const REASONING = { collapsed: 'Collapsed', expanded: 'Expanded', hidden: 'Hidden' } as const;
 const TOOL_CALLS = { collapsed: 'Collapsed', expanded: 'Expanded', compact: 'Compact' } as const;
+const PHASES = { collapsed: 'Collapsed', expanded: 'Expanded', hidden: 'Hidden' } as const;
 const AUTO_SCROLL = { always: 'Always', 'at-bottom': 'Only at the end' } as const;
 // How big the messages and the message box are shown, as a percent of the default.
 const TEXT_SIZES = [90, 100, 110, 125, 150, 175];
@@ -93,7 +95,7 @@ function AppearanceStats({ settings }: Pick<Props, 'settings'>) {
       { label: 'Theme', value: <span className="stat-text">{theme}</span>, sub: `Mode: ${mode === 'system' ? `System (${dark ? 'dark' : 'light'} now)` : mode === 'dark' ? 'Dark' : 'Light'} · ${look.accent ? 'your accent' : 'its own accent'}` },
       { label: 'Text', value: <>{view.textSize ?? 100}% <span className="stat-of">· {TEXT_FONTS[look.fontText ?? 'system'][0]}</span></>, sub: `${look.fontTextName ? `${look.fontTextName} first` : 'Size and font'}${fontScopeNote}` },
       { label: 'Steps', value: <span className="stat-text">{STEPS[view.steps ?? 'grouped']}</span>, sub: `Reasoning ${REASONING[view.reasoning ?? 'collapsed'].toLowerCase()} · tool calls ${TOOL_CALLS[view.toolCalls ?? 'collapsed'].toLowerCase()}` },
-      { label: 'Layers', value: <span className="stat-text">Highlights {view.techOrigin ?? true ? 'on' : 'off'}</span>, sub: `Each message's layers start ${view.techCallsOpen ? 'shown' : 'folded'}` },
+      { label: 'Layers', value: <span className="stat-text">Highlights {view.techOrigin ?? true ? 'on' : 'off'}</span>, sub: `Each message's layers start ${view.techCallsOpen ? 'shown' : 'folded'} · phases ${PHASES[view.phases ?? 'collapsed'].toLowerCase()}` },
       { label: 'Popup', value: <>{shown} <span className="stat-of">/ {POPUP_LINES.length} shown</span></>, sub: `${shown === POPUP_LINES.length ? 'Everything' : `${POPUP_LINES.length - shown} hidden`}${popupDetails}` },
     ]} />
   );
@@ -126,6 +128,10 @@ function ChatOptions({ settings, onChange }: Props) {
         </OptionRow>
         <OptionRow title="Tool calls" about="Expanded shows their result; Compact, one line each">
           <Segmented label="Tool calls" className="compact" value={view.toolCalls ?? 'collapsed'} onChange={(toolCalls) => set({ toolCalls })} options={optionsOf(TOOL_CALLS)} />
+        </OptionRow>
+        <OptionRow title="Long conversations" about="The last turns the chat draws; the ones before stay behind a mark you open. The model and the saved conversation keep them all. Not shown in the preview">
+          <Segmented label="Turns drawn" className="compact" value={String(foldTurnsOf(view))} onChange={(n) => set({ foldTurns: Number(n) })}
+            options={FOLD_CHOICES.map((n) => ({ value: String(n), label: n ? String(n) : 'All' }))} />
         </OptionRow>
         <OptionRow title="Auto-scroll" about="Only at the end: not while you read above. Not shown in the preview">
           <Segmented label="Auto-scroll" className="compact" value={view.autoScroll ?? 'always'} onChange={(autoScroll) => set({ autoScroll })} options={optionsOf(AUTO_SCROLL)} />
@@ -328,6 +334,9 @@ function LayersOptions({ settings, onChange }: Props) {
         </OptionRow>
         <OptionRow title="Start with the highlights on" about="The colors below, over the text">
           <Switch checked={view.techOrigin ?? true} label="Start with the highlights on" onChange={(techOrigin) => setView({ techOrigin })} />
+        </OptionRow>
+        <OptionRow title="Phases of the turn" about="Under your message: folded into one line, open, or not shown">
+          <Segmented label="Phases of the turn" className="compact" value={view.phases ?? 'collapsed'} onChange={(phases) => setView({ phases })} options={optionsOf(PHASES)} />
         </OptionRow>
       </ul>
       <div className="section-subhead">

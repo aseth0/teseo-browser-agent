@@ -1,7 +1,8 @@
 // Keeps the memory items' vectors current while Settings → Memory → Semantic search is on: embeds what is
 // missing or no longer stands for its item, in batches, saving each, so a failure or a dead worker loses
 // nothing (what is left is worked out again). Never on a message's path. Off, it sends nothing and the
-// vectors stay, so that turning it back on sends nothing again.
+// vectors of the items still there stay, so that turning it back on sends nothing again; a deleted item's
+// vector goes, on or off.
 import { browser } from 'wxt/browser';
 import { errorText } from '../core/errors';
 import { hostOf } from '../core/util';
@@ -9,10 +10,10 @@ import { hasAccess } from '../page/access';
 import { embedTexts } from '../providers/embeddings';
 import { storageGet } from '../storage/area';
 import type { Settings } from '../storage/settings-types';
-import { loadBlacklist } from '../word-blacklist/store';
+import { loadMask } from '../word-blacklist/mask';
 import { documentText, endpointHash, indexable, isFresh, semanticTarget, textHash } from './semantic';
 import type { MemoryItem } from './store';
-import { deleteVectors, readVectors, writeVectors } from './vector-db';
+import { deleteVectors, readVectors, vectorIds, writeVectors } from './vector-db';
 
 export const MEMORY_INDEX_STATUS_KEY = 'memoryIndexStatus'; // in storage.local: what Settings shows
 export const MEMORY_INDEX_BATCH = 32;
@@ -50,7 +51,13 @@ export async function syncMemoryIndex(settings: Settings, items: MemoryItem[], k
   const wanted = items.filter(indexable);
   const empty: IndexStatus = { indexed: 0, total: wanted.length };
   const target = semanticTarget(settings);
-  if (!target) return empty;
+  if (!target) {
+    // Only the ids are read: no vector is needed to drop a deleted item's.
+    const known = new Set(items.map((m) => m.id));
+    const gone = (await vectorIds().catch(() => [])).filter((id) => !known.has(id));
+    if (gone.length) await deleteVectors(gone).catch((e: unknown) => console.error('[memory index]', e));
+    return empty;
+  }
   const { provider, model, semantic } = target;
   const tested = semantic.dimensions;
   let indexed = 0;
@@ -62,7 +69,7 @@ export async function syncMemoryIndex(settings: Settings, items: MemoryItem[], k
     return { indexed, total: wanted.length, ...(shown ? { error: shown } : {}), ...(returned ? { returned } : {}) };
   };
   try {
-    const mask = (await loadBlacklist())?.blacklist.mask ?? ((s: string) => s);
+    const mask = await loadMask();
     const endpoint = await endpointHash(provider.baseURL);
     const key = targetKey(provider.id, model, endpoint, tested);
     const before = await storageGet<IndexStatus>('local', MEMORY_INDEX_STATUS_KEY);

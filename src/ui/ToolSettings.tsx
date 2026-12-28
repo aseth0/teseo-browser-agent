@@ -11,9 +11,12 @@ import { toolGroup } from '../core/tool-groups';
 import { toWireName } from '../core/tool-registry';
 import { toOpenAITools } from '../providers/wire';
 import type { Settings } from '../storage/settings';
+import { sessionToolNeeds } from '../session-store/offer';
 import type { ChatView } from '../storage/settings-types';
 import { LOAD_TOOL, offeredOnDemand, onDemandGroups } from '../tools/load';
-import { createOnDemand } from '../storage/settings-select';
+import { CORE_TOOLS } from '../tools/load-names';
+import { onDemandMode, onDemandPatch } from '../storage/settings-select';
+import type { OnDemandMode } from '../storage/settings-types';
 import { FilterBox, Switch, useFilter } from './Collection';
 import { DevtoolsBadge } from './DevtoolsBadge';
 import { missingTools } from '../tools/build-tools';
@@ -31,14 +34,25 @@ import { MenuToggle, toolGroupLabel, useToolCatalogState, withEnabled } from './
 import { useHashTarget } from './useHashTarget';
 import { ToolMatchTab } from './ToolMatchTab';
 import type { SettingsPatch } from './useSettings';
+import { numberText } from '../core/util';
 
 const toolCardId = (key: string) => `tool-${key}`;
-const fmt = (n: number) => n.toLocaleString('en-US');
 // What the definitions of these tools take in a request, in tokens (rounded to hundreds).
 const toolTokens = (tools: ToolInfo[]) => Math.round(JSON.stringify(toOpenAITools(tools.map(toSpec))).length / CHARS_PER_TOKEN / 100) * 100;
 
 // tools.load's texts: it is in no tool's list (it is made for each run, tools/load).
-const LOAD_TEXTS = ['tools.load_description', 'tools.load_group', 'tools.load_create_skills', 'tools.load_create_templates', 'tools.load_create_tools', 'tools.load_create_actions', 'tools.load_create_agents', 'tools.load_builtin', 'tools.load_skills', 'tools.load_first', 'tools.load_mcp_one', 'tools.load_mcp_many', 'tools.load_more', 'result.tools_loaded'] as const;
+const LOAD_TEXTS = ['tools.load_description', 'tools.load_group', 'tools.load_create_skills', 'tools.load_create_templates', 'tools.load_create_tools', 'tools.load_create_actions', 'tools.load_create_agents', 'tools.load_builtin', 'tools.load_builtin_about', 'tools.load_skills', 'tools.load_group_skills', 'tools.load_skills_note', 'tools.load_first', 'tools.load_mcp_one', 'tools.load_mcp_many', 'tools.load_mcp_one_about', 'tools.load_mcp_many_about', 'tools.load_more', 'result.tools_loaded'] as const;
+// Its texts by name (and tools.call's), Settings → Tools → On demand "by name".
+const NAMES_TEXTS = ['tools.load_names_description', 'tools.load_names_group', 'tools.load_names_mcp', 'tools.load_names_mcp_about', 'tools.load_names_group_about', 'tools.load_param_tools', 'tools.load_param_query', 'tools.load_param_groups', 'result.tools_loaded_names', 'result.tools_query', 'result.tools_query_none'] as const;
+const PROXY_TEXTS = ['tools.load_proxy_description', 'tools.load_definition', 'result.tools_loaded_proxy', 'result.tools_query_proxy', 'tools.call_description', 'tools.call_param_name', 'tools.call_param_arguments'] as const;
+
+// Settings → Tools → On demand's choices.
+const MODES: { id: OnDemandMode; label: string; hint: string }[] = [
+  { id: 'off', label: 'Off', hint: 'Every tool switched on goes in full with every request.' },
+  { id: 'create', label: 'Tools that create things', hint: 'The tools that create skills, templates, custom tools, page actions and agents come once the model loads them (tools.load).' },
+  { id: 'names', label: 'Every tool but the core ones, by name', hint: 'The tools the prompt relies on go in full; the others are listed by name, and the model loads the ones it needs. Each load makes the next request read the conversation again (the prompt cache breaks once).' },
+  { id: 'proxy', label: 'Every tool but the core ones, by name, called through tools.call (keeps the prompt cache)', hint: 'As by name, but tools.load gives each definition in its reply and the model calls the tool through tools.call: the tools offered never change. The server does not check the arguments against the tool\'s own schema (the extension does).' },
+];
 
 type Tab = 'tools' | 'matching' | 'demand' | 'mentions' | 'texts' | 'limits';
 // The tab a deep link opens.
@@ -55,21 +69,24 @@ export function ToolSettings({ settings, onChange }: { settings: Settings; onCha
   const { overrides } = textOverrides(settings, onChange);
   const disabled = new Set(settings.disabledTools ?? []);
   const view = settings.chatView ?? {};
-  const onDemand = createOnDemand(settings);
+  const mode = onDemandMode(settings);
 
   const offered = tools.filter((t) => !disabled.has(t.name));
   const groupCount = new Set(tools.map(toolGroup)).size;
   const hidden = (view.hiddenTools ?? []).length + (view.hiddenToolGroups ?? []).length;
   const modified = tools.filter((t) => isModified(t.name, overrides));
-  // What the group create holds back (tools/load): its tools, and templates.run's drafts.
+  // What each choice sends in a new conversation (tools/load): the tools offered as it offers them.
   const tokens = useMemo(() => {
     if (!tools.length) return undefined;
-    const held = offeredOnDemand(offered, [], onDemandGroups({ ...settings, tools: { ...settings.tools, createOnDemand: true }, mcpServers: [] }, offered, { create: true })) as ToolInfo[];
-    const create = toolTokens(offered) - toolTokens(held);
-    return { every: onDemand ? toolTokens(offered) - create : toolTokens(offered), create };
+    const asIf = (m: OnDemandMode) => {
+      const s = { ...settings, ...onDemandPatch(settings, m) };
+      return toolTokens(offeredOnDemand(offered, [], onDemandGroups(s, offered, { create: true }), s));
+    };
+    const by = Object.fromEntries(MODES.map((m) => [m.id, asIf(m.id)])) as Record<OnDemandMode, number>;
+    return { every: by[mode], by };
   },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- worked out again when what is offered changes
-    [tools, settings.disabledTools, onDemand]);
+    [tools, settings.disabledTools, settings.mcpServers, mode]);
 
   return (
     <section className="tool-settings">
@@ -80,14 +97,14 @@ export function ToolSettings({ settings, onChange }: { settings: Settings; onCha
       {unread && <p className="error-text" role="alert">The tools could not be listed: {unread}</p>}
       <StatStrip stats={[
         { label: 'Offered', value: <>{offered.length} <span className="stat-of">/ {tools.length}</span></>, sub: `in ${groupCount} groups${hidden ? ` · ${hidden} hidden from the menu` : ''}` },
-        { label: 'In every request', value: tokens ? <>~{fmt(tokens.every)} <span className="stat-of">tokens</span></> : '…', sub: 'The definitions of the tools offered' },
-        { label: 'On demand', value: <span className="stat-text">{onDemand ? 'On' : 'Off'}</span>, sub: tokens ? `~${fmt(tokens.create)} tokens ${onDemand ? 'less' : 'more'}: the tools that create things` : 'The tools that create things' },
+        { label: 'In every request', value: tokens ? <>~{numberText(tokens.every)} <span className="stat-of">tokens</span></> : '…', sub: 'The definitions of the tools offered' },
+        { label: 'On demand', value: <span className="stat-text">{MODE_SHORT[mode]}</span>, sub: tokens ? (mode === 'off' ? 'Every tool in full' : `~${numberText(tokens.by.off - tokens.every)} tokens less than every tool in full`) : MODE_SHORT[mode] },
         { label: 'Texts changed', value: modified.length, sub: modified.length ? modified.slice(0, 2).map((t) => toWireName(t.name)).join(', ') + (modified.length > 2 ? '…' : '') : 'As they come' },
       ]} />
       <SectionTabs label="Tools" open={tab} onOpen={(t) => setTab(t as Tab)} tabs={[
         { id: 'tools', label: 'Tools', render: () => <ToolsTab tools={tools} settings={settings} onChange={onChange} target={target} /> },
         { id: 'matching', label: 'Matching', render: () => <ToolMatchTab tools={tools} settings={settings} onChange={onChange} /> },
-        { id: 'demand', label: 'On demand', render: () => <OnDemandTab settings={settings} onChange={onChange} tokens={tokens?.create} /> },
+        { id: 'demand', label: 'On demand', render: () => <OnDemandTab settings={settings} onChange={onChange} tokens={tokens?.by} /> },
         { id: 'mentions', label: 'Mentions', render: () => <MentionsTab settings={settings} onChange={onChange} /> },
         { id: 'texts', label: 'Shared texts', render: () => <SharedTextsTab target={target} /> },
         { id: 'limits', label: 'Limits and shortcuts', render: () => <LimitsTab settings={settings} onChange={onChange} /> },
@@ -210,6 +227,7 @@ function ToolsTab({ tools, settings, onChange, target }: { tools: ToolInfo[]; se
                     {isModified(t.name, overrides) && <span className="badge accent">modified</span>}
                     <span className={`badge ${t.effect}`}>{t.effect}</span>
                     {t.via === 'devtools' && <DevtoolsBadge />}
+                    <SessionNeeds name={t.name} settings={settings} />
                   </span>
                   <MenuToggle shown={!hiddenTools.includes(t.name)} what={toWireName(t.name)} onToggle={(to) => setView({ hiddenTools: toggle(hiddenTools, t.name, to) })} />
                   <span className="tool-line-open" aria-hidden="true">›</span>
@@ -292,26 +310,33 @@ export function ToolPanel({ tool: t, settings, onChange, onClose, offered, onOff
   );
 }
 
-// Settings → Tools → On demand: the tools that create things given only once the model asks for them
-// (tools.load), what that saves, and tools.load's texts.
-function OnDemandTab({ settings, onChange, tokens }: { settings: Settings; onChange: SettingsPatch; tokens?: number }) {
-  const on = createOnDemand(settings);
+// Settings → Tools → On demand: which tools are given only once the model asks for them (tools.load), what
+// each choice sends, and tools.load's texts (and tools.call's) for it.
+const MODE_SHORT: Record<OnDemandMode, string> = { off: 'Off', create: 'Creating', names: 'By name', proxy: 'tools.call' };
+function OnDemandTab({ settings, onChange, tokens }: { settings: Settings; onChange: SettingsPatch; tokens?: Record<OnDemandMode, number> }) {
+  const mode = onDemandMode(settings);
   return (
     <>
-      <ul className="switch-rows" aria-label="On demand">
-        <li>
-          <div>
-            <strong>Tools that create things on demand</strong>
-            <span className="hint">The model gets them only once it asks for them (tools.load){tokens ? `: about ${fmt(tokens)} tokens less in every request` : ''}. Off: always offered.</span>
-          </div>
-          <Switch checked={on} label="Tools that create things on demand" onChange={(createOnDemand) => onChange({ tools: { ...settings.tools, createOnDemand } })} />
-        </li>
-      </ul>
+      <fieldset className="mcp-offer" aria-label="Tools on demand">
+        {MODES.map((m) => (
+          <label key={m.id} className="check">
+            <input type="radio" name="tools-on-demand" checked={mode === m.id} onChange={() => onChange(onDemandPatch(settings, m.id))} />
+            <span><strong>{m.label}</strong><span className="hint">{m.hint}{tokens ? ` About ${numberText(tokens[m.id])} tokens of tools in a new conversation's requests.` : ''}</span></span>
+          </label>
+        ))}
+      </fieldset>
       <div className="section-subhead"><h4>The tools that create things</h4><span className="hint">{CREATE_TOOLS.length} tools</span></div>
       <p className="tool-names">{CREATE_TOOLS.map((n) => <code key={n}>{toWireName(n)}</code>)}</p>
-      {on && (
-        <ModelTextsFold ids={LOAD_TEXTS} id={toolCardId(LOAD_TOOL)} open when="tools.load's description and reply, each when its tag says"
-          hint="What the model reads about tools.load and gets back from it. They are edited only here: tools.load is made for each run, so Prompt preview does not list them." />
+      {(mode === 'names' || mode === 'proxy') && (
+        <>
+          <div className="section-subhead"><h4>The core tools</h4><span className="hint">Always in full: the prompt, the context and the replies name them</span></div>
+          <p className="tool-names">{CORE_TOOLS.map((n) => <code key={n}>{toWireName(n)}</code>)}</p>
+          <p className="hint">Also the page's own tools (WebMCP), the Agents Panel's, the session store's, a tool your message mentions, and the groups Only matching offers (Matching tab). An MCP server set "Always offered" goes in full too.</p>
+        </>
+      )}
+      {mode !== 'off' && (
+        <ModelTextsFold ids={mode === 'names' ? [...NAMES_TEXTS, ...LOAD_TEXTS] : mode === 'proxy' ? [...PROXY_TEXTS, ...NAMES_TEXTS.filter((id) => !['tools.load_names_description', 'result.tools_loaded_names', 'result.tools_query'].includes(id)), ...LOAD_TEXTS] : LOAD_TEXTS} id={toolCardId(LOAD_TOOL)} open when="tools.load's description and reply, each when its tag says"
+          hint="What the model reads about tools.load (and tools.call) and gets back from it. They are edited only here: tools.load is made for each run, so Prompt preview does not list them." />
       )}
     </>
   );
@@ -376,4 +401,12 @@ function LimitsTab({ settings, onChange }: { settings: Settings; onChange: Setti
       <p className="hint">And {more.length} more of the browser tools and WebMCP: in <a href="#limits">Limits → What the model reads</a>.</p>
     </>
   );
+}
+
+// A session tool's badge, when it is not offered whatever the conversation (session-store/offer).
+function SessionNeeds({ name, settings }: { name: string; settings: Settings }) {
+  const needs = sessionToolNeeds(name, settings);
+  if (!needs) return null;
+  const why = needs === 'Session store' ? 'Offered only while the session store is on: Settings → Auto-inject → Session store' : `Offered only while ${needs} is on: the session store needs it`;
+  return <span className="badge" title={why}>needs {needs}</span>;
 }

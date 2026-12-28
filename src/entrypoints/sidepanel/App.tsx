@@ -6,7 +6,7 @@ import type { ChatView } from '../../storage/settings-types';
 import { ChatViewContext, DisplayContext } from '../../ui/ChatMessages';
 import { useAppearance } from '../../ui/appearance';
 import { openOptions } from '../../ui/open-options';
-import { openFullChat, openManager } from '../../browser/open-manager';
+import { openManager } from '../../browser/open-manager';
 import { useSampleChat } from '../../ui/ConversationPreview';
 import { SAMPLE_PAGE } from '../../ui/sample-page';
 import { agentLabel, type AgentProfile } from '../../agents/profiles';
@@ -52,7 +52,7 @@ const CHROME = chatChrome({ floating: FLOATING, manager: MANAGER, full: FULL, pr
 type Overlay = 'history' | 'memory' | 'bookmarks' | undefined;
 
 // Where the chat puts its own buttons in the top bar, one place each (so each can go behind ⋯).
-type TopbarSlots = Partial<Record<'pin' | 'record' | 'temporary' | 'move' | 'watches' | 'autoInject', HTMLElement | null>>;
+type TopbarSlots = Partial<Record<'pin' | 'started' | 'record' | 'temporary' | 'move' | 'watches' | 'autoInject', HTMLElement | null>>;
 
 // The real chat, saved in the history (unless temporary); the history, memory and bookmarks panels
 // open over it.
@@ -61,7 +61,7 @@ function LiveChat(props: { overlay: Overlay; onCloseOverlay: () => void; onOpenM
   const agent = useAgent();
   const temporary = useTemporary(agent);
   const [tabGone, setTabGone] = useState(false); // the tab the conversation worked on was closed
-  const page = useChatPage(agent.conversationId, agent.busy, () => setTabGone(true));
+  const page = useChatPage(agent.conversationId, agent.busy, () => setTabGone(true), agent.ownTab);
   useNoteFor(tabGone, () => setTabGone(false));
   const saving = historyOn(settings);
   // Floating, the pinned conversation's saves are checked: a save refused (another chat saved it since)
@@ -86,13 +86,14 @@ function LiveChat(props: { overlay: Overlay; onCloseOverlay: () => void; onOpenM
   useMoveToPanel(agent, settings.activeAgentId, movable, () => setWaiting(true), setMoveFailed);
   useNoteFor(waiting, () => setWaiting(false));
   useNoteFor(!!moveFailed, () => setMoveFailed(''));
-  useManagerStatus(agent, page);
+  useManagerStatus(agent, page, saving && !temporary.on);
   // The conversation shown is held while shown: no other chat opens it meanwhile (history/held).
   useHoldConversation(MANAGER ? 'manager' : FLOATING ? 'floating' : 'chat', agent.conversationId);
   // From the page widget, a new conversation as the action's agent: its answer to go on with ("Open
   // in the chat"), or the message of an action that opens the chat, sent at once (by the chat, once
   // that agent is chosen).
   const [queued, setQueued] = useState<QueuedMessage>();
+  const [toWrite, setToWrite] = useState<{ at: number; text: string }>(); // put in the message box, to send it or not
   const own = useOwnAgent();
   useHandoff(CHAT_HANDOFF, isConversationPayload, { waitMs: HANDOFF_MS, idle: !agent.busy && !agent.compacting, tag: 'chat-handoff' }, ({ at, payload: h }) => {
     if (h.conversationId) temporary.off(); // moved back from the floating chat: a saved one
@@ -124,7 +125,7 @@ function LiveChat(props: { overlay: Overlay; onCloseOverlay: () => void; onOpenM
   const openOff: OpenOff | undefined = agent.compacting ? 'compacting' : agent.busy ? 'busy' : undefined;
   return (
     <div className="chat-area">
-      {props.topbar.watches && createPortal(<WatchesMenu currentId={agent.conversationId} onOpen={openSaved} openOff={openOff} />, props.topbar.watches)}
+      {props.topbar.watches && createPortal(<WatchesMenu currentId={agent.conversationId} own={CHROME.watches === 'own'} onOpen={openSaved} openOff={openOff} onWrite={(text) => setToWrite({ at: Date.now(), text })} />, props.topbar.watches)}
       {saving && props.topbar.temporary && createPortal(<TemporaryButton agent={agent} temporary={temporary} />, props.topbar.temporary)}
       {props.topbar.move && floatingChatAvailable() && createPortal(<MoveButton agent={agent} agentId={settings.activeAgentId} tabId={page.tabId} windowId={page.windowId} temporary={temporary.on} />, props.topbar.move)}
       {props.topbar.pin && createPortal(<PinButton agent={agent} agentId={settings.activeAgentId} page={page} temporary={temporary.on} />, props.topbar.pin)}
@@ -141,7 +142,7 @@ function LiveChat(props: { overlay: Overlay; onCloseOverlay: () => void; onOpenM
       )}
       {moveFailed && <div className="temporary-note error-text" role="alert">{moveFailed}</div>}
       {unsaved && <div className="temporary-note error-text" role="alert">{unsaved}</div>}
-      <Chat agent={agent} page={page} queued={queued} runGate={FLOATING ? runGate : undefined} onOpenMemory={props.onOpenMemory} topbar={props.topbar.record} autoInjectTo={props.topbar.autoInject} voice={CHROME.voice} />
+      <Chat agent={agent} page={page} queued={queued} toWrite={toWrite} runGate={FLOATING ? runGate : undefined} onOpenMemory={props.onOpenMemory} temporary={temporary.on || !saving} topbar={props.topbar.record} autoInjectTo={props.topbar.autoInject} startedTo={props.topbar.started} voice={CHROME.voice} />
       {props.overlay === 'bookmarks' && <BookmarksPanel page={page} onClose={props.onCloseOverlay} />}
       {props.overlay === 'memory' && <MemoryPanel agentId={settings.activeAgentId} url={page.url} onClose={props.onCloseOverlay} />}
       {props.overlay === 'history' && (
@@ -262,7 +263,7 @@ export function App() {
   const [topbar, setTopbar] = useState<TopbarSlots>({});
   const slot = useMemo(() => {
     const set = (name: keyof TopbarSlots) => (el: HTMLElement | null) => setTopbar((s) => (s[name] === el ? s : { ...s, [name]: el }));
-    return { pin: set('pin'), record: set('record'), temporary: set('temporary'), move: set('move'), watches: set('watches'), autoInject: set('autoInject') };
+    return { pin: set('pin'), started: set('started'), record: set('record'), temporary: set('temporary'), move: set('move'), watches: set('watches'), autoInject: set('autoInject') };
   }, []);
   useAppearance(settings?.appearance);
   usePanelPresence(); // whether it shows, where opening it again would close it
@@ -280,26 +281,26 @@ export function App() {
           <>
             <span className="topbar-slot topbar-pin" ref={slot.pin} />
             {CHROME.agents && (
-              <>
-                <button className="icon-button" onClick={() => void openManager()} title="Agents Panel" aria-label="Agents Panel">
-                  <Icon name="agents" size={16} />
-                </button>
-                <button className="icon-button" onClick={() => void openFullChat()} title="Open the chat in a tab, full screen" aria-label="Open in a tab">
-                  <Icon name="fullChat" size={16} />
-                </button>
-              </>
+              <button className="icon-button" onClick={() => void openManager()} title="Agents Panel: every session, full screen in a tab" aria-label="Agents Panel">
+                <Icon name="agents" size={16} />
+              </button>
             )}
             <strong>Teseo</strong>
           </>
         ) : undefined/* floating, the widget's bar says it; in the agent manager, its page; in a tab, the tab */}
         tail={
-          <button className="icon-button" onClick={() => void openOptions()} title="Settings" aria-label="Settings">
-            <Icon name="settings" size={16} />
-          </button>
+          // In the agent manager, Settings is the page's own, beside its list.
+          !MANAGER && (
+            <button className="icon-button" onClick={() => void openOptions()} title="Settings" aria-label="Settings">
+              <Icon name="settings" size={16} />
+            </button>
+          )
         }
         items={[
-          ...(CHROME.watches ? [{ key: 'watches', push: true, node: <span className="topbar-slot" ref={slot.watches} /> }] : []),
-          { key: 'text-size', push: !CHROME.watches, node: <TextSizeMenu settings={settings} onChange={update} /> },
+          // The agents the chat started, at the left (after the title, where there is one).
+          ...(!PREVIEW ? [{ key: 'started', node: <span className="topbar-slot" ref={slot.started} /> }] : []),
+          { key: 'watches', push: true, node: <span className="topbar-slot" ref={slot.watches} /> },
+          { key: 'text-size', node: <TextSizeMenu settings={settings} onChange={update} /> },
           { key: 'record', node: <span className="topbar-slot" ref={slot.record} /> },
           { key: 'temporary', node: <span className="topbar-slot" ref={slot.temporary} /> },
           ...(CHROME.move ? [{ key: 'move', node: <span className="topbar-slot" ref={slot.move} /> }] : []),

@@ -151,7 +151,7 @@ describe('a tool call as Settings → Display says', () => {
     expect(fields[2]!.querySelector('dd pre')!.textContent).toBe('a\nb');
   });
 
-  it("shows an agents.ask brief's fields in the schema's order; a call saved before, with agent and task alone, as it was", () => {
+  it("shows an agent.ask brief's fields in the schema's order; a call saved before, with agent and task alone, as it was", () => {
     const fieldsOf = (args: unknown) => {
       const v = show(done, {}, false, { display: { toolArgs: 'fields' }, name: ASK_WIRE, args });
       v.click('.tool-switch[data-part="args"]');

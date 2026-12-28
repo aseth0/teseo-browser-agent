@@ -9,6 +9,7 @@ type PlanStatus = 'pending' | 'in_progress' | 'done';
 export interface PlanStep {
   title: string;
   status: PlanStatus;
+  detail?: string; // one short sentence, when the title alone does not say it (shown, not sent in reminders)
 }
 
 // The questions as the model wrote them, checked: what the card can show.
@@ -31,20 +32,28 @@ export function planOf(args: unknown): PlanStep[] {
     if (!s?.title) throw new Error(`steps[${i}].title is missing`);
     const status = s.status ?? 'pending';
     if (!['pending', 'in_progress', 'done'].includes(status)) throw new Error(`steps[${i}].status must be pending, in_progress or done`);
-    return { title: s.title, status };
+    const detail = typeof s.detail === 'string' ? s.detail.trim() : '';
+    return { title: s.title, status, ...(detail && { detail }) };
   });
+}
+
+// The plan's goal, the task in one short sentence: none when it is not text or empty.
+export function planGoalOf(args: unknown): string | undefined {
+  const goal = fields(args).goal;
+  return typeof goal === 'string' && goal.trim() ? goal.trim() : undefined;
 }
 
 // The last plan the model showed in the conversation (its last user.plan call that ran), with that call's
 // id and the index of its message: the panel pins it, the agent loop reminds the model of it.
 export const PLAN_TOOL = toWireName('user.plan'); // as the model calls it, in the history
-export function latestPlan(history: Message[]): { id: string; at: number; steps: PlanStep[]; dismissed?: boolean } | undefined {
+export function latestPlan(history: Message[]): { id: string; at: number; steps: PlanStep[]; goal?: string; dismissed?: boolean } | undefined {
   const ran = new Set(history.flatMap((m) => m.parts.flatMap((p) => (p.type === 'tool_result' && !p.isError ? [p.toolCallId] : []))));
   for (let at = history.length - 1; at >= 0; at--) {
     for (const p of [...history[at]!.parts].reverse()) {
       if (p.type !== 'tool_call' || p.name !== PLAN_TOOL || !ran.has(p.id)) continue;
       try {
-        return { id: p.id, at, steps: planOf(p.args), ...(p.dismissed && { dismissed: true }) };
+        const goal = planGoalOf(p.args);
+        return { id: p.id, at, steps: planOf(p.args), ...(goal && { goal }), ...(p.dismissed && { dismissed: true }) };
       } catch {
         continue;
       }
@@ -64,8 +73,8 @@ export function withPlansDismissed(history: Message[], ids: ReadonlySet<string>)
     : m));
 }
 
-// Whether the panel pins the plan: not once taken away (its call's id), nor once every step is done and
-// the turn that sent it has ended (a new plan with steps to do brings it back).
+// Whether the plan is under way (the page bar's plan button lit): not once taken away (its call's id), nor once
+// every step is done and the turn that sent it has ended (a new plan with steps to do brings it back).
 export function planShown(plan: { at: number; steps: PlanStep[]; dismissed?: boolean }, history: Message[], { busy }: { busy: boolean }): boolean {
   if (plan.dismissed) return false;
   return !planDone(plan.steps) || (busy && plan.at > history.findLastIndex((m) => m.role === 'user'));

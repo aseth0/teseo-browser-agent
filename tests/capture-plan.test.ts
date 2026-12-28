@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chatTarget, leftOutNote, pagePlan } from '../src/capture/plan';
-import { captureKindOf, isChatAttach } from '../src/capture/protocol';
+import { captureKindOf, isImagesPayload } from '../src/capture/protocol';
+import { isHandoff } from '../src/core/handoff';
 
 describe('pagePlan: a page cut into parts of a viewport each', () => {
   it('a page shorter than a part is one part', () => {
@@ -45,7 +46,10 @@ describe('captureKindOf', () => {
   });
 });
 
-describe('isChatAttach', () => {
+// What the chat checks of one read from storage, before it attaches it (handoffStep).
+const isChatAttach = (v: unknown) => isHandoff(v, isImagesPayload);
+
+describe('a handoff of images to attach', () => {
   it('takes one as the extension writes it', () => {
     expect(isChatAttach({ at: 1, payload: { kind: 'images', images: [{ mediaType: 'image/jpeg', data: 'x' }] } })).toBe(true);
     expect(isChatAttach({ at: 1, payload: { kind: 'images', images: [], note: 'Could not capture the page (denied).' }, tab: 3 })).toBe(true);

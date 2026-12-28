@@ -27,7 +27,7 @@ description: Makes a custom tool that runs JavaScript against one website's API,
      the site returned without checking it is what you expect (an id: a number).
    - Check each answer: `if (!r.ok) throw new Error('projects: ' + r.status);` The error comes back to you
      as the tool's answer, with the step that failed.
-   - Plain JavaScript only: no `fetch`, `eval`, timers (`setTimeout`, `sleep`) or other sites (there are none to reach).
+   - Plain JavaScript only: no `fetch`, `eval`, timers (`setTimeout`; to wait, `await sleep(seconds)`) or other sites (there are none to reach).
 6. **Reads, not writes.** Use GET unless the user asked for the tool to change something. A script that
    changes things is confirmed every time; say so to the user when it does.
 7. **Few requests.** The script stops after 50 requests, or after 30 seconds (Settings → Limits, *Time of a script
@@ -62,6 +62,13 @@ description: Makes a custom tool that runs JavaScript against one website's API,
    the steps called with `{ report: true }` (`await tool(name, args, { report: true })`) and the lines of
    `note(text)`. The user sees every step as it runs. Each step is asked as if you called it. At most 30 steps
    and 5 minutes (Settings → Limits). No host is needed when the script only calls tools.
+13. **In the background.** For a job of many steps, or one that checks something every so often, set
+   `script.background: true`: the call returns at once and the script goes on, with the panel closed too. Say its
+   steps with `plan(['…'])` and `step(n, detail)`, log what matters with `note(text)`, wait with
+   `await sleep(seconds)`. The user watches the log live: one `note()` per thing that happens, as a short line they can
+   read alone (who, what), when it happens. Say first what it is going to do. Never note a check that found nothing.
+   The user chooses on the card when it wakes the conversation. Its limits are its own: 500
+   calls and 60 minutes (Settings → Limits). `custom_tools__try` runs it in the turn, so try it with a short sample.
 
 ## Security
 

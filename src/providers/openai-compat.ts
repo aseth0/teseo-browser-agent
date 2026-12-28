@@ -68,7 +68,7 @@ export class OpenAICompatProvider implements LLMProvider {
   }
 
   // A model's context window: as /models publishes it (`models`, when already read); else as a
-  // LiteLLM gateway does (/model/info), or Ollama (/api/show: its num_ctx, else the model's most).
+  // LiteLLM gateway does (/model/info, else /model_group/info), or Ollama (/api/show: its num_ctx, else the model's most).
   async contextWindow(model: string, models?: ModelInfo[]): Promise<FoundContextWindow | undefined> {
     const listed = (models ?? (await this.listModels().catch(() => []))).find((m) => m.id === model)?.contextWindow;
     if (listed) return { tokens: listed, source: 'server' };
@@ -76,6 +76,11 @@ export class OpenAICompatProvider implements LLMProvider {
     const litellm = await fetch(this.url('/model/info'), { headers: this.headers() }).then(json, () => undefined);
     const info = (litellm?.data as { model_name?: string; model_info?: { max_input_tokens?: unknown } }[] | undefined)?.find((d) => d.model_name === model)?.model_info;
     if (typeof info?.max_input_tokens === 'number' && info.max_input_tokens > 0) return { tokens: info.max_input_tokens, source: 'server' };
+    // LiteLLM's list for those who call the models (/model_group/info, beside its /v1): a key not let read
+    // /model/info reads it. One group per model name, its window null when the gateway does not know the model.
+    const groups = await fetch(`${this.url('').replace(/\/v1$/, '')}/model_group/info?model_group=${encodeURIComponent(model)}`, { headers: this.headers() }).then(json, () => undefined);
+    const group = (groups?.data as { model_group?: string; max_input_tokens?: unknown }[] | undefined)?.find((d) => d.model_group === model);
+    if (typeof group?.max_input_tokens === 'number' && group.max_input_tokens > 0) return { tokens: group.max_input_tokens, source: 'server' };
     const origin = new URL(this.cfg.baseURL).origin; // Ollama's own API is beside its /v1
     const shown = await fetch(`${origin}/api/show`, { method: 'POST', headers: this.headers(), body: JSON.stringify({ model }) }).then(json, () => undefined);
     return shown ? ollamaWindow(shown) : undefined;
@@ -184,10 +189,16 @@ export class OpenAICompatProvider implements LLMProvider {
 
     // Tool calls arrive split into fragments: accumulate them until the end.
     const calls = new ToolCallAccumulator();
-    let stopReason = 'stop';
+    // Why it stopped, as the server says; a stream that ends without saying so nor its "[DONE]" was closed
+    // on the way (STREAM_CLOSED).
+    let stopReason: string | undefined;
+    let ended = false;
     let usage: ChatEvent | undefined;
     for await (const evt of parseSSE(body)) {
-      if (evt.data === '[DONE]') break;
+      if (evt.data === '[DONE]') {
+        ended = true;
+        break;
+      }
       const chunk = parsedChunk(evt.data);
       if (!chunk) continue; // not JSON: a proxy's keep-alive, say
       if (chunk.error) throw new Error(`chat: ${chunk.error.message ?? JSON.stringify(chunk.error)}`);
@@ -203,7 +214,7 @@ export class OpenAICompatProvider implements LLMProvider {
     yield* decoder.end();
     yield* calls.events();
     if (usage) yield usage;
-    yield { type: 'done', stopReason };
+    yield { type: 'done', stopReason: stopReason ?? (ended ? 'stop' : STREAM_CLOSED) };
   }
 }
 
@@ -260,6 +271,9 @@ interface Completion {
     finish_reason?: string;
   }[];
 }
+
+// The stop reason of an answer whose stream closed without the server saying it had finished.
+export const STREAM_CLOSED = 'stream_closed';
 
 function* fromCompletion(json: Completion): Generator<ChatEvent> {
   if (json.error) throw new Error(`chat: ${json.error.message ?? JSON.stringify(json.error)}`);

@@ -3,8 +3,11 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import zlib from 'node:zlib';
-import { EDITOR, ENGINE, PORT, RAIL, SHOP, WEBMCP, WORKER } from '../lib.mjs';
+import { CODE_EDITOR, EDITOR, ENGINE, PORT, RAIL, SHOP, UPLOAD, WEBMCP, WORKER } from '../lib.mjs';
 import { respond } from './llm.mjs';
+
+// A 1×1 PNG.
+const PHOTO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 import { apiCalls, leaks, mock, OAUTH } from './state.mjs';
 
 // The voices the mock's text to speech has, and the clip it answers: 0.4 s of a tone and 0.3 s of silence,
@@ -42,6 +45,13 @@ export const server = http.createServer((req, res) => {
   }
   if (req.url.startsWith('/.well-known/oauth-protected-resource')) return json(res, { resource: `http://localhost:${PORT}/secure/mcp`, authorization_servers: [`http://127.0.0.1:${PORT}`] });
   if (req.url.startsWith('/.well-known/oauth-authorization-server') || req.url.startsWith('/oauth/')) return oauth(req, res);
+  if (req.url === '/handbook.html') { // a long page of topics: the session store's parts (scenarios/chat session-attach)
+    const filler = (t) => Array.from({ length: 6 }, (_, i) => `${t} note ${i + 1}: general remarks about the service, its history and its team.`).join(' ');
+    const topics = ['Pricing. The Basic plan costs 10 euros a month and includes five projects.', 'Refunds. Annual subscriptions are refunded within 30 days of purchase, monthly ones are not.',
+      'Support. The Pro plan includes priority support by phone, answered within four hours on weekdays.', 'Limits. The API allows 600 requests per minute per key; beyond that it answers 429.'];
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(`<title>Handbook</title><main>${topics.map((t) => `<p>${t} ${filler(t.split('.')[0].toLowerCase())}</p>`).join('')}</main>`);
+  }
   if (req.url === '/big.html') { // more than a small page budget holds
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(`<title>Big</title>${Array.from({ length: 200 }, (_, i) => `<button>Product number ${i + 1}</button>`).join('')}`);
@@ -174,6 +184,14 @@ export const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(ENGINE);
   }
+  if (req.url.startsWith('/upload.html')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(UPLOAD);
+  }
+  if (req.url.startsWith('/code-editor.html')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    return res.end(CODE_EDITOR);
+  }
   if (req.url.startsWith('/editor.html')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(EDITOR);
@@ -187,6 +205,16 @@ export const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Permissions-Policy': 'microphone=()' });
     return res.end('<title>No microphone</title><h1>No microphone here</h1>');
   }
+  // An image opened as the tab's page (the browser builds a bare document around it): served plain, and as
+  // image hosts often serve it, sandboxed by its server (scenarios/widget widget-navigate-image).
+  if (req.url === '/photo.png' || req.url === '/photo-sandboxed.png') {
+    res.writeHead(200, { 'Content-Type': 'image/png', ...(req.url === '/photo-sandboxed.png' && { 'Content-Security-Policy': "default-src 'none'; sandbox" }) });
+    return res.end(PHOTO);
+  }
+  if (req.url === '/sandboxed') { // an API's answer shown as a page, sandboxed by its server: no frame in it runs anything
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Security-Policy': 'sandbox' });
+    return res.end('{"status":"success","data":[]}');
+  }
   if (req.url.startsWith('/shop.html')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(SHOP);
@@ -195,8 +223,8 @@ export const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ data: [{ id: 'mock-model' }, { id: 'context-usage', context_length: 8192 }] }));
   }
-  // Not a LiteLLM gateway nor Ollama: nothing in /model/info nor /api/show about the context window.
-  if (req.url.endsWith('/model/info') || req.url.endsWith('/api/show')) {
+  // Not a LiteLLM gateway nor Ollama: nothing in /model/info, /model_group/info nor /api/show about the context window.
+  if (req.url.endsWith('/model/info') || req.url.includes('/model_group/info') || req.url.endsWith('/api/show')) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end('{}');
   }
@@ -238,14 +266,15 @@ export const server = http.createServer((req, res) => {
     res.writeHead(404);
     return res.end(); // favicon.ico, etc.
   }
-  // Embeddings: a text about notes ("add note", or the message "apuntes") points one way, any other another.
+  // Embeddings: a text about notes ("add note", or the message "apuntes") points one way, one about getting
+  // money back (the session store's session-meaning) another, any other a third.
   if (req.url.endsWith('/embeddings') && req.method === 'POST') {
     let data = '';
     req.on('data', (c) => (data += c));
     return req.on('end', () => {
       const { input } = JSON.parse(data);
       mock.embedded.push(input);
-      json(res, { data: input.map((s, index) => ({ index, embedding: /add note|apuntes/i.test(s) ? [1, 0, 0] : [0, 0, 1] })) });
+      json(res, { data: input.map((s, index) => ({ index, embedding: /add note|apuntes/i.test(s) ? [1, 0, 0] : /money back|refunded/i.test(s) ? [0, 1, 0] : [0, 0, 1] })) });
     });
   }
   let body = '';

@@ -10,7 +10,8 @@ import { openMic } from './mic';
 import { DICTATION_PORT, type DictationStart, type DictationToChat, type DictationToOffscreen } from './protocol';
 import { chunkRecorder, levelMeter } from './recorder';
 import { startSession, type Session } from './session';
-import { dictationOptions, transcribe } from './transcribe';
+import { dictationChunk } from './compose';
+import { dictationOptions } from './transcribe';
 
 const release = (stream: MediaStream) => stream.getTracks().forEach((t) => t.stop());
 export const LEVEL_EVERY_MS = 200; // the sound level to the chat's strip, while it records
@@ -51,7 +52,8 @@ export function listenDictation(ask: (c: MediaStreamConstraints) => Promise<Medi
         peak: meter.peak,
         send: (audio, tail) => {
           sending(1);
-          return transcribe(o.provider, audio, { ...dictationOptions(o, tail), ...(typeof o.conversationId === 'string' && o.conversationId && { conversationId: o.conversationId }) }, requests.signal).finally(() => sending(-1));
+          const options = { ...dictationOptions(o, tail), ...(typeof o.conversationId === 'string' && o.conversationId && { conversationId: o.conversationId }) };
+          return dictationChunk(o.provider, audio, options, o.compare, requests.signal).then((r) => r.text).finally(() => sending(-1));
         },
         silenceLevel: o.silenceLevel,
         silenceStopMs: o.silenceStopMs ?? Infinity,

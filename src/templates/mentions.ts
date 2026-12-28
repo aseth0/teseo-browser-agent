@@ -6,7 +6,7 @@ import { SLUG } from '../core/sources';
 import { limit } from '../core/limits';
 import { text } from '../core/model-texts';
 import { matchesAny, matchesPath } from '../skills/match';
-import type { TemplateRun } from './liquid';
+import type { TemplateRun } from '../content/liquid';
 import { emptyInHiddenTab, templateBlock, templateOutput } from './render';
 import type { PageTemplate, TemplateView } from './types';
 

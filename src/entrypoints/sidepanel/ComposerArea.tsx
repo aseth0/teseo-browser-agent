@@ -21,9 +21,10 @@ interface Props {
   canSend: boolean; // something to send: text, an attachment or a recording
   onSend: () => void;
   onStop: () => void;
+  placeholder?: string; // none: the chat's own
 }
 
-export function ComposerArea({ composer, box, attachments, busy, compacting, dictation, canSend, onSend, onStop }: Props) {
+export function ComposerArea({ composer, box, attachments, busy, compacting, dictation, canSend, onSend, onStop, placeholder }: Props) {
   const state = dictation?.state;
   const finishing = state === 'finishing';
   const framed = state === 'recording' ? ' dictation-recording' : finishing ? ' dictation-finishing' : '';
@@ -31,7 +32,7 @@ export function ComposerArea({ composer, box, attachments, busy, compacting, dic
     <div className={`composer${framed}`} aria-busy={finishing || undefined} {...attachments.dropProps}>
       <div className="composer-box">
         {dictation && <DictationStrip dictation={dictation} />}
-        <MentionComposer ref={composer} {...box} placeholder="Ask something… (Enter sends, Shift+Enter for a new line, :: a site, / a skill, $ a tool, @ an agent, ↑ your previous messages)" />
+        <MentionComposer ref={composer} {...box} placeholder={placeholder || 'Ask something… (Enter sends, Shift+Enter for a new line, :: a site, / a skill, $ a tool, @ an agent, ↑ your previous messages)'} />
       </div>
       {busy ? <button onClick={onStop}>Stop</button>
         : compacting ? <button disabled title="The earlier turns are being compacted before your message goes">Compacting…</button>

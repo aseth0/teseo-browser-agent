@@ -54,6 +54,6 @@ long ago your earlier messages were.
 - The line is written once, when the message goes, and sent the same in every later request: the provider's
   prompt cache keeps working. A change here applies to the messages you send after it; earlier ones keep theirs.
   **Regenerate** sends a message again, so it gets the time it is sent again.
-- A task one agent gives another (agents.ask) ends with the same line, with when it was asked. EmptyAgent gets
+- A task one agent gives another (agent.ask) ends with the same line, with when it was asked. EmptyAgent gets
   neither. Compaction never drops the line of your latest messages.
 - The two texts (the line and what the system message says of it) are edited in this tab or in Prompt preview.

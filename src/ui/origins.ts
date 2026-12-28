@@ -1,5 +1,5 @@
 // The origins Layers colors text by (core/model-texts MARKS): what each one is, its group and its
-// default color, in the palette's families (ui/tokens.css --c-*), each one its own shade: what comes
+// default color, in the palette's families (look/tokens.css --c-*), each one its own shade: what comes
 // from the page in yellows and ambers, from tools in teals and cyans, what you type in blue, what the
 // extension knows in greens, its other values in slate. Settings → Appearance lets you change the
 // colors; the highlight is the color with transparency, so one color reads well on light and dark backgrounds.

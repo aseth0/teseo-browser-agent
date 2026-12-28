@@ -11,10 +11,10 @@ import { browser } from 'wxt/browser';
 import { askRuntime } from '../../core/runtime';
 import { Pin } from 'lucide';
 import { iconSvg } from '../bubble-icons';
-import { FRAME_TICKET, FRAME_TICKET_PARAM, WIDGET_FLOATING, WIDGET_FOLDED, WIDGET_OPEN_CHAT, WIDGET_STICKY, WIDGET_TO_PANEL, type ChatState, type OpenChatAction } from '../protocol';
+import { FRAME_STARTED, FRAME_TICKET, FRAME_TICKET_PARAM, WIDGET_FLOATING, WIDGET_FOLDED, WIDGET_OPEN_CHAT, WIDGET_STICKY, WIDGET_TO_PANEL, type ChatState, type OpenChatAction } from '../protocol';
 import { el, keepKeys, pin, trustedButton, widgetHost } from './dom';
 import { clamp, resizeHandle, RESIZE_EDGES, type Box, type Edge } from './pointer';
-import { floats, type WidgetHost, type WidgetState } from './state';
+import { cannotFloat, floats, type WidgetHost, type WidgetState } from './state';
 import { BAR, BUBBLE_TITLE, STYLE } from './style';
 
 const CHAT_W = 380; // its size the first time, unless Settings → Bubble says
@@ -22,11 +22,14 @@ const CHAT_H = 560;
 const MARGIN = 24; // its first place, from the window's edges
 const MIN_CHAT_W = 300; // and its smallest
 const MIN_CHAT_H = 320;
+// After the frame loaded, how long its page has to redeem its ticket (its first script does) before it is asked about.
+export const FRAME_START_MS = 1500;
 
 export type FloatingChat = ReturnType<typeof createFloatingChat>;
 
-// `onClose`: it went from the page (closed, or moved to the side panel).
-export function createFloatingChat(s: WidgetState, { render, savePlace }: WidgetHost, applyTheme: () => void, onClose: () => void) {
+// `onClose`: it went from the page (closed, or moved to the side panel). `onBlocked`: this page lets no
+// frame run (s.framesBlocked, just found out).
+export function createFloatingChat(s: WidgetState, { render, savePlace }: WidgetHost, applyTheme: () => void, onClose: () => void, onBlocked: () => void = () => {}) {
   let chatHost: HTMLElement | undefined;
   let chatFrame: HTMLIFrameElement;
   let folded = false;
@@ -102,10 +105,11 @@ export function createFloatingChat(s: WidgetState, { render, savePlace }: Widget
     const reply = await askRuntime({ type: WIDGET_TO_PANEL }, 'widget');
     if (reply?.opened && reply.moved) closeChat();
   };
-  // Where the chat cannot float (s.noFloating: Firefox frames it without the APIs it needs), never framed:
-  // the background opens it full screen in a tab instead (background/widget-host).
+  // Where the chat cannot float (s.noFloating: Firefox frames it without the APIs it needs; s.framesBlocked:
+  // a page whose frames run nothing), never framed: the background opens it full screen in a tab, or in
+  // the side panel, instead (background/widget-host).
   const showChat = async () => {
-    if (s.noFloating) return void toChat({});
+    if (cannotFloat(s)) return void toChat({});
     folded = false;
     unseen = false;
     if (s.place.hidden) await savePlace({ hidden: false }); // asked for: the widget shows again here
@@ -161,6 +165,7 @@ export function createFloatingChat(s: WidgetState, { render, savePlace }: Widget
       render();
     };
     toPanel = button('◨', 'Open in the side panel', () => void moveToPanel());
+    toPanel.hidden = !!s.noPanel; // a window without a side panel (an installed app's)
     toPanel.disabled = !movable;
     pinButton = trustedButton({ className: 'icon pin', ariaLabel: 'Pin this conversation' }, () => void togglePin());
     pinButton.append(iconSvg(Pin, 14));
@@ -178,6 +183,25 @@ export function createFloatingChat(s: WidgetState, { render, savePlace }: Widget
     root.append(el('style', { textContent: STYLE }), panel);
     bar.addEventListener('dblclick', (e) => e.isTrusted && !(e.target as Element).closest('button') && toggleMaximized());
     dragByBar(bar, chatFrame, { start: () => (maximized ? undefined : chatBox()), place: placeChat, keep: keepChat });
+    // Loaded, its page redeems its ticket at once. Not redeemed: nothing ran in the frame, as in a document
+    // its server sandboxed (an API's answer shown as a page), whose frames are sandboxed with it. Said in
+    // the frame's place, with the way to the side panel: a click of the user's, which opening it needs.
+    const host = chatHost;
+    chatFrame.addEventListener('load', () => void (async () => {
+      await new Promise((resolve) => setTimeout(resolve, FRAME_START_MS));
+      if (chatHost !== host) return; // closed meanwhile
+      const reply = await askRuntime({ type: FRAME_STARTED, ticket }, 'widget');
+      if (reply?.started !== false || chatHost !== host) return;
+      s.framesBlocked = true;
+      onBlocked();
+      void askRuntime({ type: WIDGET_FLOATING, open: false, blocked: true }, 'widget'); // not opened again after a reload
+      const open = trustedButton({ className: 'blocked-open', textContent: s.noPanel ? 'Open the chat in a tab' : 'Open the side panel' }, () => {
+        closeChat(false);
+        void toChat({});
+      });
+      chatFrame.replaceWith(el('div', { className: 'blocked' }, el('p', { textContent: 'This page does not let the chat float on it: its server does not let anything run in a frame here.' }), open));
+      for (const b of [pinButton, toPanel, size]) if (b) b.disabled = true;
+    })(), { once: true });
     document.documentElement.append(chatHost);
     applyTheme();
   };
@@ -186,7 +210,7 @@ export function createFloatingChat(s: WidgetState, { render, savePlace }: Widget
   // `where`: here (floating) or in the side panel; none: where the chat is, else as the settings say.
   // Where it cannot float, never here: the background opens the chat full screen in a tab.
   const toChat = async (what: { chat?: string; action?: OpenChatAction }, where?: 'here' | 'panel') => {
-    const floating = !s.noFloating && (where ? where === 'here' : !!chatHost || floats(s));
+    const floating = !cannotFloat(s) && (where ? where === 'here' : !!chatHost || floats(s));
     if (floating) void showChat();
     return askRuntime({ type: WIDGET_OPEN_CHAT, ...what, ...(floating && { floating }) }, 'widget');
   };

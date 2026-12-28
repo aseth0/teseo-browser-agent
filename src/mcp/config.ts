@@ -1,7 +1,7 @@
 // MCP servers as configured in Settings → MCP servers: remote ones (Streamable HTTP, SSE as a
 // fallback), by URL with their headers, or offered by a provider (e.g. a LiteLLM gateway) and using
 // its API key. Imported and exported in the mcpServers format of Claude Desktop and Cursor.
-import { API_KEY_PLACEHOLDER, CONVERSATION_ID_PLACEHOLDER, fillApiKey, isObject } from '../core/util';
+import { API_KEY_PLACEHOLDER, CONVERSATION_ID_PLACEHOLDER, fillApiKey, isObject, originOf } from '../core/util';
 import { headerValues } from '../providers/headers';
 import type { ProviderConfig } from '../storage/settings';
 
@@ -24,7 +24,8 @@ export interface McpServerConfig {
   // only that).
   matching?: 'always' | 'recommend' | 'matching';
   // What it is for, in your words and language (its panel in Settings → MCP servers): tool matching compares it
-  // with your message together with its tools, by words and by meaning (tools/match); never sent to the model.
+  // with your message together with its tools, by words and by meaning (tools/match); sent to the model only with
+  // its tools on demand or listed by name, in its line of tools.load's description (tools/load mcpLine, tools/load-names).
   // Not exported (the mcpServers format has no place for it).
   about?: string;
   // How long a call of its tools may take; none: the MCP client's own limit (60 s). Not exported.
@@ -72,21 +73,13 @@ export function serverProblems(draft: McpServerConfig, servers: McpServerConfig[
   ].filter((p): p is string => Boolean(p));
 }
 
-const originOf = (url: string) => {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return undefined;
-  }
-};
-
 // The headers sent, with the provider's key in place of "{{apiKey}}". A server on its provider's own
 // site (a gateway's) also gets the provider's extra headers, under its own. "{{conversationId}}" stays
 // as written: filled for each call made in a conversation (mcp/connect callFetch), left out otherwise.
 export function serverHeaders(server: McpServerConfig, providers: ProviderConfig[]): Record<string, string> {
   const provider = providers.find((p) => p.id === server.providerId);
   const key = provider?.apiKey ?? '';
-  const sameSite = !!provider && originOf(provider.baseURL) !== undefined && originOf(provider.baseURL) === originOf(server.url);
+  const sameSite = !!provider && !!originOf(provider.baseURL) && originOf(provider.baseURL) === originOf(server.url);
   const all = { ...(sameSite && headerValues(provider.extraHeaders ?? {})), ...server.headers };
   return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, fillApiKey(String(v), key)]));
 }

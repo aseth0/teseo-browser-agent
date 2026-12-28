@@ -24,12 +24,14 @@ export interface PickerMarks {
   chat?: number;
   user?: number;
   skip?: (windowId: number) => boolean;
+  hide?: number; // a tab left out: the agent manager's own
 }
 
 const TYPE_NOTE: Partial<Record<string, string>> = { app: ' (app)', popup: ' (popup)' };
 
-export function pickerWindows(windows: Browser.windows.Window[], { chat, user, skip }: PickerMarks): PickerWindow[] {
+export function pickerWindows(windows: Browser.windows.Window[], { chat, user, skip, hide }: PickerMarks): PickerWindow[] {
   return windows
+    .map((w) => (hide === undefined ? w : { ...w, tabs: w.tabs?.filter((t) => t.id !== hide) }))
     .filter((w) => w.id !== undefined && !skip?.(w.id) && w.tabs?.length)
     .map((w, i) => ({
       windowId: w.id!,
@@ -53,5 +55,5 @@ export const faviconOf = (pageUrl: string) => urlOf(`/_favicon/?pageUrl=${encode
 
 export const openWindows = () => browser.windows.getAll({ populate: true, windowTypes: ['normal', 'app', 'popup'] });
 
-// "Go to it": the tab in front of its window, like browser.switch_tab; the window itself is not focused.
+// "Go to it": the tab in front of its window, like browser.switch_to_tab; the window itself is not focused.
 export const showTab = (tabId: number) => browser.tabs.update(tabId, { active: true }).then(() => undefined);

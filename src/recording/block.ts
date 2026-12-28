@@ -7,6 +7,7 @@ import { text } from '../core/texts/registry';
 import { prettyBody, recordedCalls, shownUrl, withHidden, type Recording, type RecordedCall } from './recording';
 import type { RecordedStep } from './step-types';
 import { answerText, placeText, variablesOf, type Variable } from './variables';
+import { ellipsis } from '../core/util';
 
 const head = (c: RecordedCall, n: number, site: string, hidden: string[], names?: Record<string, string>) =>
   `#${n} ${c.method} ${withHidden(shownUrl(c.url, site), hidden, names)} → ${c.status ?? (c.error ? `failed: ${c.error}` : 'no answer')}`;
@@ -45,7 +46,7 @@ function stepLine(s: RecordedStep, hidden: string[], names?: Record<string, stri
     s.kind === 'click' ? `🖱 clicked ${s.target ?? 'the page'}`
     : s.kind === 'tab' ? `→ tab ${s.target ?? ''}`
     : s.text === undefined ? `⌨ typed into ${s.target ?? 'a field'} (text not kept)`
-    : `⌨ typed ${JSON.stringify(s.text.length > STEP_TEXT ? `${s.text.slice(0, STEP_TEXT)}…` : s.text)} into ${s.target ?? 'a field'}`;
+    : `⌨ typed ${JSON.stringify(ellipsis(s.text, STEP_TEXT))} into ${s.target ?? 'a field'}`;
   return withHidden(line, hidden, names);
 }
 

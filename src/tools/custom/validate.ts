@@ -1,5 +1,6 @@
 // What makes a custom tool valid, for the options editor, custom_tools.save (the model) and an import.
 import type { Tool } from '../../core/types';
+import { toolNamed } from '../../core/tool-registry';
 import { PLACEHOLDER, placeholdersOf } from './values';
 import { SCRIPT_BASE, scriptTimeLimit, scriptTimeRange } from './script-tool';
 import { cookiesIn, hasFixedHost, headerNameProblem, HTTP_BASE, HTTP_METHODS, type HttpRequest } from '../http';
@@ -129,7 +130,7 @@ function timeProblem(custom: CustomTool): string | undefined {
   if (seconds === undefined) return undefined;
   const [min, max] = scriptTimeRange(custom);
   if (typeof seconds === 'number' && Number.isInteger(seconds) && seconds >= min && seconds <= max) return undefined;
-  const what = scriptTimeLimit(custom) === 'scriptStepsTime' ? 'A script that calls tools' : 'A script';
+  const what = custom.background ? 'A script in the background' : scriptTimeLimit(custom) === 'scriptStepsTime' ? 'A script that calls tools' : 'A script';
   return `${what} may take from ${min} to ${max} seconds (whole seconds), not ${JSON.stringify(seconds)}; leave the time empty for the one in Settings → Limits.`;
 }
 
@@ -168,3 +169,11 @@ function headerProblems(http: HttpRequest | undefined): Issue[] {
   ];
   return texts.map((text) => ({ field: 'headers', text }));
 }
+
+// The tools a script calls (`uses`) that are none of `tools` (by dotted or wire name): it could not call
+// them. Those not named as a tool is (no dots) are told by customProblems. The model's save
+// (draft) and an import check them.
+export const usesNotIn = (uses: readonly string[] | undefined, tools: readonly string[]) => {
+  const named = toolNamed([...tools]);
+  return (uses ?? []).filter((u) => u.includes('.') && !named(u));
+};

@@ -333,6 +333,7 @@ function ImportPart({ part, onChange }: { part: PartState; onChange: (change: Pa
                   </label>
                   <StatusBadge row={r} />
                   {r.status === 'left-out' && r.why && <span className="hint">{r.why}</span>}
+                  {r.detail && <span className="hint import-detail">{r.detail}</span>}
                 </li>
               ))}
             </ul>

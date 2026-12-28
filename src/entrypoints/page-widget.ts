@@ -20,7 +20,9 @@
 import { bestEffort } from '../core/errors';
 import { onRuntime } from '../core/runtime';
 import { WIDGET_FLOAT, WIDGET_HIDE, WIDGET_REPAINT, WIDGET_CHAT_STATE, WIDGET_TOGGLE, type WidgetPlace } from '../widget/protocol';
-import { loadPlaces, onPlacesChanged, updatePlace, widgetSite } from '../widget/places';
+import { onPageValuesChanged } from '../core/page-values';
+import { askPlace, askToSavePlace } from '../widget/asked';
+import { widgetSite } from '../widget/site';
 import { createBoxSpeak } from '../widget/ui/box-speak';
 import { createBubble } from '../widget/ui/bubble';
 import { createCard } from '../widget/ui/card';
@@ -29,7 +31,7 @@ import { createFloatingChat } from '../widget/ui/floating-chat';
 import { createLifecycle, cutOff } from '../widget/ui/lifecycle';
 import { createLoads } from '../widget/ui/loads';
 import { createSpeakSelection } from '../widget/ui/speak-selection';
-import { widgetState } from '../widget/ui/state';
+import { cannotFloat, widgetState } from '../widget/ui/state';
 import { createTheme } from '../widget/ui/theme';
 
 declare global {
@@ -52,8 +54,8 @@ export default defineUnlistedScript(function widget(tries = 0) {
   window.__browserAgentWidget = true;
   const site = widgetSite(location.href);
   // Hidden on this site: it leaves, nothing of it kept (the background puts it here again once called back).
-  void bestEffort(loadPlaces(), 'widget-place').then((places) => {
-    const place = places?.[site] ?? {};
+  void bestEffort(askPlace(), 'widget-place').then((asked) => {
+    const place = asked ?? {};
     if (place.hidden || cutOff()) window.__browserAgentWidget = false;
     else startWidget(site, place);
   });
@@ -72,7 +74,7 @@ function startWidget(site: string, place: WidgetPlace) {
   const savePlace = async (patch: WidgetPlace) => {
     s.place = { ...s.place, ...patch };
     follow();
-    await bestEffort(updatePlace(s.site, patch), 'widget-place');
+    await bestEffort(askToSavePlace(patch), 'widget-place');
   };
 
   const render = () => {
@@ -94,7 +96,7 @@ function startWidget(site: string, place: WidgetPlace) {
     eyes.sync();
   }, signal);
   // The chat that stayed while the bubble was hidden, closed: the rest goes too.
-  const chat = createFloatingChat(s, parts, theme.apply, () => s.place.hidden && retire());
+  const chat = createFloatingChat(s, parts, theme.apply, () => s.place.hidden && retire(), () => bubble.followSettings());
   // The speakers of the actions' boxes: one for the bubble's card and the selection's (their keys are the background's).
   const boxes = createBoxSpeak(s);
   const card = createCard(s, parts, chat.toChat, boxes);
@@ -141,11 +143,12 @@ function startWidget(site: string, place: WidgetPlace) {
   document.addEventListener('keydown', (e) => e.isTrusted && e.key === 'Escape' && s.host && !s.pop.hidden && e.composedPath().includes(s.host) && card.close(), { capture: true, signal });
   addEventListener('resize', render, { signal });
 
-  // Hidden or shown from another tab of the site, or Settings → Bubble.
-  onGone(onPlacesChanged((places) => {
-    s.place = places[s.site] ?? {};
+  // Hidden or shown from another tab of the site, or Settings → Bubble: the background tells this site's tabs.
+  onGone(onPageValuesChanged(['widgetPlace'], () => void bestEffort(askPlace(), 'widget-place').then((place) => {
+    if (!place || retired) return;
+    s.place = place;
     follow();
-  }));
+  })));
   // Frames, until a moment after the floating chat last asked.
   let repaintUntil = 0;
   const repaint = () => {
@@ -173,7 +176,7 @@ function startWidget(site: string, place: WidgetPlace) {
   onGone(onRuntime(WIDGET_FLOAT, async (msg) => {
     await lifecycle.settled();
     if (!s.host && !chat.host()) return { floated: false }; // no widget on this page
-    if (s.noFloating) return { floated: false }; // the chat cannot float here (Firefox): never framed
+    if (cannotFloat(s)) return { floated: false }; // the chat cannot float here (Firefox, or a page whose frames run nothing): never framed
     if (msg.toggle) chat.toggle();
     else void chat.show(); // a conversation moved here comes to it as a handoff
     return { floated: true };

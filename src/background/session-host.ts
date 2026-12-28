@@ -5,15 +5,11 @@
 // that starts, stops or reviews it. Every answer waits for `ready`: what a worker that just woke
 // found (a session waiting, or one it lost, whose pills go).
 import { browser } from 'wxt/browser';
-import { chatTarget } from '../capture/plan';
 import { bestEffort } from '../core/errors';
 import { sendTab, type MessageOf } from '../core/runtime';
 import { AUDIO_PILL } from '../audio/protocol';
 import { showRecordingPill, type PillSpec } from '../recording/pill';
 import { RECORDING_PILL } from '../recording/protocol';
-import type { HandoffTo } from '../widget/protocol';
-import { floatingNow } from './floating-tabs';
-import { panelFollowsNow } from './panel-mode';
 import { onShortcut } from './shortcuts';
 
 // The pill's messages from the background (recording/protocol RECORDING_PILL, audio/protocol AUDIO_PILL).
@@ -34,9 +30,6 @@ export interface SessionHostSpec<S> {
     shown?: (tabId: number) => Promise<unknown> | undefined; // once a pill is shown (again)
   };
 }
-
-// Where the chat for a tab is: the one floating on it, else the side panel (its own or the window's).
-export const chatRoute = (tabId: number): HandoffTo => chatTarget(tabId, floatingNow(tabId), panelFollowsNow()).to;
 
 export interface SessionHost<S> {
   ready: Promise<void>;

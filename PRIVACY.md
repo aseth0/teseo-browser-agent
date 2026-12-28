@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 2026-11-18
+Last updated: 2026-12-28
 
 Teseo is a browser extension that puts an AI chat next to the page you are on. This policy says what data
 it handles, where that data goes, and what stays on your device. The technical details are in
@@ -12,6 +12,8 @@ it handles, where that data goes, and what stays on your device. The technical d
 - It has **no telemetry, no analytics, no ads and no tracking**, and it does not sell or share data with anyone.
 - Data leaves your browser only to the services **you set up** (your AI provider, MCP servers, your own tools)
   and the sites you ask it to read or act on.
+- A **scheduled task** you create requests the page or the address you gave it, by itself, at the times you set.
+  Nothing is scheduled until you create a task, and each can be switched off or deleted.
 - The one exception is the downloadable version's **check for a new version**: one request to GitHub, carrying
   none of your data, that you can turn off. The Chrome Web Store version and the Firefox trial build never make it.
 - Everything it keeps (settings, conversations, memory, logs) stays in your browser's local storage.
@@ -30,9 +32,11 @@ To do what you ask, Teseo works with:
   them; your bookmarks, only if you grant that optional permission.
 - **Credentials you enter**: API keys for your AI providers, sign-ins to MCP servers and secrets for your own
   tools. They are used only to authenticate requests to the service they were saved for.
-- **Network information, only when you use the feature**: the headers of a site's requests when you record them
-  (Settings → Recording), and the names (never the values) of a site's cookies and request headers when the model
-  checks a site's access.
+- **Network information, only when you use the feature**: a site's requests when you record them (Settings →
+  Recording): their addresses, headers, the text of what was sent and answered, and the text frames of its
+  WebSockets; the names (never the values) of a site's cookies and request headers when the model checks a site's
+  access; and the value of a cookie that a custom tool of yours names in a header (`{{cookie:NAME}}`), sent only
+  to that tool's API.
 
 ## Where it goes
 
@@ -41,9 +45,12 @@ Data is sent only to:
 | Destination | What | When |
 |---|---|---|
 | The AI providers you configure | Your messages, the page content above, attachments and audio to transcribe | Each time you chat, dictate or transcribe |
+| The provider of a voice, if you use read aloud | The text you have read aloud | Each time it is read |
+| The provider of Semantic search, if you turn it on | The text of your memory items (not pinned ones), of the results kept for a conversation, and each message, to match them by meaning | When an item is saved or changed, in the background, and each time you chat |
 | The MCP servers you add | The arguments of their tools | When the model calls them |
 | The APIs of the custom tools you create | The arguments of those tools | When they run |
-| Websites | The requests you would make visiting them | When the model reads or acts on them with your permission |
+| Websites | The requests you would make visiting them | When the model reads or acts on them with your permission, and when a background task you started reads them |
+| The pages and addresses of your scheduled tasks | For a page: the requests you would make visiting it, in a background tab that is closed after. For an HTTP address: one request with no cookies or credentials | At the times each task says (once, on a schedule, when the browser starts, when a page opens), with no chat open and, for the check itself, no model |
 | Your search engine | Your search terms | When the model searches the web |
 | GitHub (`api.github.com`), downloadable version only | Nothing of yours: a request for the latest release of Teseo's repository | Once per browser session, the first time you open the toolbar popup |
 
@@ -61,12 +68,39 @@ releases page, and Settings → About says your version is out of date. Turn it 
 for a new version**: no request is made then. The Chrome Web Store version, updated by the store, the Firefox trial
 build and a build from source never make this request.
 
+## Scheduled and background tasks
+
+Two features go on working when no chat is in front of you. Both start only from something you do.
+
+A **scheduled task** runs at the times you set. Its check, if it has one, reads a text of a page or an HTTP answer
+without any model. What it does next is what you chose: tell you, or ask an agent, in which case what it read is
+sent to your AI provider like any other message. Unless you chose otherwise, what that agent wants to do waits for
+your confirmation.
+
+A **background task** is a script that a chat starts after you confirm it, with the whole script on its card. It
+calls only the tools that chat already has, each asked as the model's own call would be, and it can make the chat
+go on, which sends its text to your AI provider.
+
+A site you set to **Read freely** is read in any of its tabs without asking each time, by the chat and by these
+tasks; acting on it still asks. No site has that level until you give it, in the card of a read or in Settings.
+
 ## What stays on your device
 
-Settings, conversations, memory, logs, recordings and credentials are stored in the extension's local storage in
-your browser profile. Nothing is synced to a cloud account. Credentials are kept where web pages cannot read them,
+Settings, conversations, memory, logs and credentials are stored in the extension's local storage in your browser
+profile. A recording, and the files of a conversation (what you attached, the model's screenshots, the text files
+it writes, which it can give to a page only with your confirmation each time), are kept until the browser
+restarts. Nothing is synced to a cloud account. Credentials are kept where web pages cannot read them,
 but are not encrypted at rest: anyone with access to your browser profile can read them, as with the browser's own
 saved data.
+
+The log of a background task and the runs of a scheduled task are kept too, and they may hold what was read of a
+page: a task's log lines, a check's value before and after. They survive closing the browser. The last 50 runs of
+each scheduled task are kept, and the latest 10 background tasks that ended; deleting a scheduled task deletes its
+runs.
+
+In Chromium browsers, that storage is closed to the scripts the extension puts into web pages: they get only the
+values they need (the bubble's look, its place on that site, your page shortcut keys) from the extension itself.
+Firefox cannot close it to them.
 
 In Chromium browsers, a web page can tell that Teseo is installed, as with most extensions: the chat it opens
 floating on a page is loaded from the extension's fixed address, which any page can try. That page is the only one a web page can load,

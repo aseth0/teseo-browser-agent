@@ -26,6 +26,7 @@ import type { ConversationMeta } from '../../history/store';
 import { readConversations } from '../../history/store';
 import { exportThemes, parseThemes } from '../themes/theme-file';
 import { findTheme } from '../themes/theme-model';
+import { plural } from '../../core/util';
 
 // Everything here now that the parts are made from, or compared with.
 export interface Current extends Stored {
@@ -125,7 +126,7 @@ export function readPart(kind: PartKind, json: string, cur: Current): PartRead {
         if (here && here.replacement.trim() === e.replacement) same++;
         else rows.push({ name: `${e.term} → ${e.replacement || '(removed)'}`, status: here ? 'replaces' : 'new', item: e });
       }
-      return { rows, notes: same ? [`${same} ${same === 1 ? 'term is' : 'terms are'} already here as in the file.`] : [] };
+      return { rows, notes: same ? [`${plural(same, 'term is', 'terms are')} already here as in the file.`] : [] };
     }
     case 'conversations': {
       const { conversations, skipped } = readConversations(json);

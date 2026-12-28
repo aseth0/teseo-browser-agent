@@ -3,7 +3,7 @@
 // (Settings → Chromium DevTools).
 import { collapseSpaces, fold } from '../core/util';
 import { describeElement, isDisabled } from './a11y-names';
-import { KEYS } from '../tools/browser/keys';
+import { KEYS } from './keys';
 import { WIDGET_TAG } from '../page/protocol';
 import { hitTargetParents, inputFillValue, kInputTypesToSetValue } from '../vendor/playwright/actionUtils';
 import { parentElementOrShadowHost } from '../vendor/playwright/domUtils';
@@ -219,7 +219,7 @@ export function selectOption(el: Element, value: string): string {
 }
 
 // What a real key carries: key, code and the legacy keyCode/which that many pages still read. A key named
-// in tools/browser/keys, or one character ("Space" and " " are the space bar).
+// in content/keys, or one character ("Space" and " " are the space bar).
 function keyFields(name: string): { key: string; code: string; keyCode: number; typed?: string } {
   if (name === 'Space' || name === ' ') return { key: ' ', code: 'Space', keyCode: 32, typed: ' ' };
   if (Object.hasOwn(KEYS, name)) return { key: name, code: KEYS[name]!.code, keyCode: KEYS[name]!.vk, ...(name === 'Enter' && { typed: '\r' }) };

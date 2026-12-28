@@ -274,7 +274,7 @@ describe('reasoning', () => {
 describe('connection helpers', () => {
   it('builds host permission patterns without port', () => {
     expect(originPattern('http://my-gw.local:8000/v1')).toBe('http://my-gw.local/*');
-    expect(originPattern('https://llm.corp.com/openai/v1')).toBe('https://llm.corp.com/*');
+    expect(originPattern('https://llm.example.com/openai/v1')).toBe('https://llm.example.com/*');
   });
 
   it('substitutes {{apiKey}} in extra headers and drops Bearer auth when used', () => {
@@ -403,11 +403,13 @@ describe('usage and context window', () => {
             { id: 'c', context_window: 3000 },
             { id: 'd', top_provider: { context_length: 4000 } },
             { id: 'e' },
+            { id: 'f', max_input_tokens: 5000, max_output_tokens: 800 }, // a gateway that lists LiteLLM's fields
+            { id: 'g', max_input_tokens: null },
           ],
         }),
       ),
     );
-    expect((await p.listModels()).map((m) => [m.id, m.contextWindow])).toEqual([['a', 1000], ['b', 2000], ['c', 3000], ['d', 4000], ['e', undefined]]);
+    expect((await p.listModels()).map((m) => [m.id, m.contextWindow])).toEqual([['a', 1000], ['b', 2000], ['c', 3000], ['d', 4000], ['e', undefined], ['f', 5000], ['g', undefined]]);
   });
 });
 

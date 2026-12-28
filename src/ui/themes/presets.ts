@@ -36,7 +36,7 @@ const FLEXOKI: ThemePalette = {
 };
 
 type Pair = [light: string, dark: string];
-// What things are, one color each (ui/tokens.css --c-*): from a page, a tool, the model, you, what the
+// What things are, one color each (look/tokens.css --c-*): from a page, a tool, the model, you, what the
 // extension knows, its fixed text. What changes things follows the accent (look/palette).
 interface Kinds { page: Pair; tool: Pair; model: Pair; you: Pair; known: Pair; system: Pair }
 // Italic, inline code and its background, and the colors of what things are, in light and in dark: the

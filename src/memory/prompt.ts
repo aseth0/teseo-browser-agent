@@ -12,10 +12,10 @@ import { cutNote, markValue, stripMarks, text } from '../core/model-texts';
 import type { Message, SystemMemory } from '../core/types';
 import { autoAttachable, memoryAttachMatches, MEMORY_AUTO_DEFAULTS, reachesMeaning, siteMemoryMatches, withMeaning, type MeaningMatch } from './items';
 import { fuseRanks } from './semantic';
-import { latestFirst, memoryLabel, onDomain, type MemoryItem } from './store';
+import { latestFirst, memoryLabel, onPage, type MemoryItem } from './store';
 import { autoPicks } from '../storage/auto-picks';
 import type { StepAttach } from '../storage/settings-types';
-import { escapeRegExp, linesThatFit } from '../core/util';
+import { escapeRegExp, hostOf, linesThatFit } from '../core/util';
 
 // An item without its own title goes as its text alone: its first line would say the same twice.
 const memoryLine = (m: MemoryItem) =>
@@ -146,12 +146,14 @@ export type SiteMatch = { typed: string; threshold: number; meaning?: MeaningMat
 // Without `match`, all its items whole, the latest first. With it, whole those pinned, then those your
 // message matches (the best first), then those edited since going whole, which the model would
 // otherwise keep as they were; the rest as index lines.
-export function memorySiteItems(items: MemoryItem[], host: string | undefined, history: Message[], match?: SiteMatch): ContextItem[] {
+// The open page's URL decides: its host, and its path for an item with paths (memory/store onPage).
+export function memorySiteItems(items: MemoryItem[], url: string | undefined, history: Message[], match?: SiteMatch): ContextItem[] {
+  const host = hostOf(url);
   if (!host) return [];
   const sent = sentIn(history);
   const bounds = itemBounds();
   const unsent = (line: string) => !wentIn(sent, line, bounds);
-  const mine = items.filter((m) => onDomain(m, host)).sort(latestFirst);
+  const mine = items.filter((m) => onPage(m, url)).sort(latestFirst);
   const cap = limit('siteMemoryItems');
   if (!match) return siteBlock(host, mine.map(memoryLine).filter(unsent).slice(0, cap)); // the rest go with a later message
   const matching = siteMatching(mine, items, host, match);

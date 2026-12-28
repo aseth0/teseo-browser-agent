@@ -16,7 +16,7 @@ import { vectorDb, type VectorRecord } from '../memory/vector-db';
 import { hasAccess } from '../page/access';
 import { embedTexts } from '../providers/embeddings';
 import type { Settings } from '../storage/settings-types';
-import { loadBlacklist } from '../word-blacklist/store';
+import { loadMask } from '../word-blacklist/mask';
 import { withoutGroupName, type MatchGroup } from './match';
 
 export const TOOL_VECTOR_DB = 'browser-agent-tool-vectors';
@@ -39,7 +39,7 @@ export interface ToolDoc {
 
 // The texts of the groups' tools as they are sent, with their hashes.
 export async function toolDocs(groups: MatchGroup[], target: SemanticTarget): Promise<ToolDoc[]> {
-  const mask = (await loadBlacklist())?.blacklist.mask ?? ((s: string) => s);
+  const mask = await loadMask();
   return Promise.all(
     groups.flatMap((g) =>
       g.each.map(async (t) => {

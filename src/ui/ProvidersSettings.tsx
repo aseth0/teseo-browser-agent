@@ -9,9 +9,10 @@ import { allowSite } from './ask-permission';
 import { humanizeError, testConnection } from '../providers/connection-test';
 import { headerValues } from '../providers/headers';
 import { createProvider } from '../providers/registry';
+import { holdsSecrets, leftServer, withoutSecrets } from '../providers/server';
 import { THINKING_PARAMS, type ThinkingParam } from '../providers/thinking';
 import type { ProviderConfig } from '../storage/settings';
-import { ENV_PROVIDER_ID, envKeyInjected } from '../storage/settings-migrate';
+import { ENV_PROVIDER_ID, ENV_PROVIDER_NAME, envKeyInjected, withEnvProviderBack, withoutProvider } from '../storage/settings-migrate';
 import { PRESETS } from '../storage/settings-types';
 import type { SectionProps as Props } from './useSettings';
 import { DefaultModelField } from './DefaultModelField';
@@ -24,6 +25,9 @@ const wholeTokens = (text: string) => {
   const n = Math.floor(Number(text));
   return n >= 1 ? n : undefined;
 };
+
+// Said once a provider's address leaves the server its key was for.
+export const RETYPE = 'Another server: its key and header values were emptied. Type them again.';
 
 export function ProvidersSection({ settings, onChange }: Props) {
   const agents = useCollection(agentStore);
@@ -40,10 +44,16 @@ export function ProvidersSection({ settings, onChange }: Props) {
   };
   const [status, setStatus] = useState<Record<string, string>>({});
   const [picked, setPicked] = useState<string>(); // the provider shown (none: the chat's)
+  const [emptied, setEmptied] = useState<Record<string, boolean>>({}); // those whose key left with their server, in this visit
 
   const setProviders = (providers: ProviderConfig[]) => onChange({ providers });
 
   const add = (presetName: string) => {
+    // The build's own, removed before: back as the build gives it.
+    if (presetName === ENV_PROVIDER_NAME) {
+      onChange(withEnvProviderBack);
+      return setPicked(ENV_PROVIDER_ID);
+    }
     const preset = PRESETS.find((p) => p.name === presetName);
     if (!preset) return;
     const cfg: ProviderConfig = { ...preset, id: crypto.randomUUID(), apiKey: '' };
@@ -53,6 +63,14 @@ export function ProvidersSection({ settings, onChange }: Props) {
 
   const patch = (id: string, change: Partial<ProviderConfig>) =>
     setProviders(settings.providers.map((p) => (p.id === id ? { ...p, ...change } : p)));
+
+  // Its address typed: off the server it was on, its key and its headers' values are not taken along
+  // (providers/server), and that is said.
+  const setBaseURL = (cfg: ProviderConfig, baseURL: string) => {
+    const emptied = leftServer(cfg.baseURL, baseURL) && holdsSecrets(cfg);
+    patch(cfg.id, emptied ? { baseURL, ...withoutSecrets(cfg) } : { baseURL });
+    if (emptied) setEmptied((s) => ({ ...s, [cfg.id]: true }));
+  };
 
   // Called from a click (user gesture), required by permissions.request.
   const test = async (cfg: ProviderConfig) => {
@@ -99,6 +117,7 @@ export function ProvidersSection({ settings, onChange }: Props) {
           <select aria-label="Add a provider" value="" onChange={(e) => add(e.target.value)}>
             <option value="">＋ Add provider…</option>
             {PRESETS.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+            {settings.envProviderRemoved && envKeyInjected() && <option value={ENV_PROVIDER_NAME}>{ENV_PROVIDER_NAME}</option>}
           </select>
         </nav>
         {p ? (
@@ -108,15 +127,16 @@ export function ProvidersSection({ settings, onChange }: Props) {
               <input aria-label="Name" className="recording-name" value={p.name} onChange={(e) => patch(p.id, { name: e.target.value })} />
               {p.id === settings.activeProviderId && <span className="badge" title="The chat's provider">active</span>}
               <button className="primary" onClick={() => void test(p)} title="Lists the models, and asks for the site's permission the first time">Test connection</button>
-              <InlineConfirm question={removeQuestion(p.id)} action="Remove" label={`Confirm: remove the provider ${p.name}`} onConfirm={() => { setPicked(undefined); setProviders(providers.filter((x) => x.id !== p.id)); }}>
+              <InlineConfirm question={removeQuestion(p.id)} action="Remove" label={`Confirm: remove the provider ${p.name}`} onConfirm={() => { setPicked(undefined); onChange((s) => withoutProvider(s, p.id)); }}>
                 {(ask) => <button className="danger" onClick={ask}>Remove</button>}
               </InlineConfirm>
             </div>
             {status[p.id] && <p className={`provider-status${status[p.id]!.startsWith('Error') ? ' error-text' : ''}`} role="status">{status[p.id]}</p>}
+            {emptied[p.id] && !p.apiKey && <p className="provider-status" role="status">{RETYPE}</p>}
             <ul className="switch-rows provider-rows" aria-label={`${p.name}: its settings`}>
               <li className="stack">
                 <div><strong>Base URL</strong><span className="hint">Its address, up to /v1</span></div>
-                <input aria-label="Base URL" className="mono" value={p.baseURL} placeholder="https://api.example.com/v1" onChange={(e) => patch(p.id, { baseURL: e.target.value })} />
+                <input aria-label="Base URL" className="mono" value={p.baseURL} placeholder="https://api.example.com/v1" onChange={(e) => setBaseURL(p, e.target.value)} />
               </li>
               <li className="stack">
                 <div><strong>API key</strong><span className="hint">Kept only in this browser, where only the extension&apos;s own pages read it</span></div>

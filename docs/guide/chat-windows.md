@@ -10,6 +10,17 @@ shows its key when it has one, and the place the bubble opens the chat in (Setti
 tiles and lines it shows, and whether it shows the keys and the headings: [Settings → Appearance →
 Popup](appearance.md#popup).
 
+While something waits for you (an action to confirm, a question, site access, a sign-in, the step limit…), the popup
+starts with it, under a heading that says how many (*1 waits for you*): a line each, with what it is, its message as
+its notification says it (for an action, what it does and on which site), and the agent that asks when it is not
+Browser. Each line has **Open** (↗), which shows the chat that waits, as a click on its notification does. An action to
+confirm also has **Allow** and **Deny**: **Allow** allows it this once, as the card's own **Allow**, and the card in the
+chat goes as the run goes on; the card's other choices (*On this site*, *Always*, a comment, an edit) stay in the chat,
+and an action asked again over an edit that could not be saved only has **Open**. Everything else (a question, site
+access, a sign-in, an element to pick, a sub-agent out of steps, the step limit, a recording to review) is answered in
+the chat. The list follows what waits while the popup is open, and it shows whatever **Settings → Alerts** says
+about the badge or the notification: see [When the agent waits for you](chat.md#when-the-agent-waits-for-you).
+
 Above the blocks, a line says when the extension cannot work on the tab's site yet: ***site* is not enabled**, with
 **Enable it**, which asks the browser for that site only (every site at once: **Settings → Website access**). The line
 goes as soon as the site is allowed. On a page no extension may reach (browser pages such as `chrome://` or
@@ -17,13 +28,15 @@ goes as soon as the site is allowed. On a page no extension may reach (browser p
 
 | In the popup | Opens |
 |---|---|
+| **Open** (↗) on a line of what waits (the first block, only while something waits) | The chat that waits: its tab, its window, and its side panel when it is one |
+| **Allow**, **Deny** on an action to confirm there | Nothing: the action is allowed this once, or denied, and its card goes from the chat |
 | **Page** (*Chat on this page*) | The chat floating on the page itself |
 | **Panel** (*Chat in the side panel*) | The chat next to the page: the usual place |
-| **Full screen** (*Chat full screen in a tab*) | The chat full screen in a tab of its own |
+| **Full screen** (*Chat full screen in a tab*) | The [Agents Panel](agent-manager.md): the chat full screen, every session beside it |
 | **Screenshot**: **Section**, **Visible**, **Full page** (the first line of *Into the chat*) | A [screenshot of the page](attachments.md#screenshots-from-the-popup-or-a-shortcut) attached to the chat's message box |
 | **Tab's audio**: where it goes, then **● Start** | [A tab's audio](tab-audio.md) captured; while it captures, its time and **Stop** |
 | **Requests**: a preset, then **● Start** (on [the DevTools engine](devtools-engine.md) also **Several tabs**, **Tabs and mouse**, as icons before it) | A [recording of the page's requests](recordings.md); while it records, *Recording requests* in the accent, its count and **Stop**, which opens the review in the chat |
-| **Agents Panel** (top right, beside ⚙) | The [agent manager](agent-manager.md), several agents at once |
+| **Agents Panel** (top right, beside ⚙) | The same [Agents Panel](agent-manager.md) |
 | ⚙ **Settings** (top right) | The settings page |
 
 Keyboard shortcuts. These are the browser's: they work everywhere, and only its shortcuts page changes them
@@ -129,7 +142,7 @@ in each of them, so a conversation from another page is never a surprise. Click 
 the positions saved per site. The same section chooses whether the bubble and its actions open the chat in the side
 panel (the default) or floating.
 
-The floating chat has no pin and no *Open in a tab*. Its 🎤 [dictation](voice.md) records with the microphone you
+The floating chat has no pin and no *Agents Panel* button. Its 🎤 [dictation](voice.md) records with the microphone you
 allowed the extension, on any site; folding the chat stops it.
 
 On a site not enabled yet, **Page** asks for the site and then opens the chat. If it still cannot open it, the popup
@@ -144,6 +157,16 @@ extension's own pages (the toolbar popup's **Panel**): the bubble and its 💬 *
 (its message is sent there), a card's **Open in the chat** (its conversation goes on there) and **Alt+Shift+F**. The
 side panel has no **Float on this page** there.
 
+Some pages let nothing run in a frame: an API's answer shown as a page, for one, which its server sends sandboxed.
+The chat's frame stays empty there, so its box says *This page does not let the chat float on it*, with **Open the
+side panel**. From then on, on that page, the bubble and its 💬 **Chat** open the chat in the side panel. In an
+installed app's window, which has no side panel, the box offers **Open the chat in a tab** instead, and from then on
+the bubble, a screenshot, a stopped recording and a tab's audio open the chat [full screen in a tab](#full-screen-in-a-tab).
+
+In an installed app's window (or a popup) the side panel's shortcut, **Alt+Shift+A**, and a click on a notification
+(a chat waiting for you, a watch that ended) open the chat floating on the page, or full screen in a tab where the
+page shows no bubble or lets nothing run in a frame.
+
 ## Moving a conversation
 
 Between turns, **Float on this page** (in the side panel) moves the conversation onto the page and closes the panel,
@@ -153,10 +176,12 @@ the conversation waits for it: open the side panel to go on with it. A
 
 ## Full screen in a tab
 
-**Full screen** in the toolbar popup, or **Open in a tab** in the side panel's top bar, opens the chat full screen in a
-tab of its own, with its own agent and model, working on the page as the side panel does. If one is already open,
-both go to it.
+**Full screen** in the toolbar popup opens the [Agents Panel](agent-manager.md): the chat full screen, with every
+session in a list beside it. So does the **Agents Panel** button in the side
+panel's top bar. If it is already open, both go to it.
 
-The chat takes the tab's whole width: text keeps a readable line length (about 120 characters), while tables, code,
-diagrams and images use the whole width. Choose the page it works on with the tab picker in the
+Where the chat can be neither in the side panel nor on the page (Firefox's windows with no sidebar, pages the floating
+chat cannot open on), it still opens full screen in a tab of its own, as a single chat with its own agent and model,
+working on the page as the side panel does. It takes the tab's whole width: text keeps a readable line length
+(about 120 characters), while tables, code, diagrams and images use the whole width. Choose the page it works on with the tab picker in the
 [page bar](chat.md#the-page-bar).

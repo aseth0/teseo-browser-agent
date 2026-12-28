@@ -46,7 +46,7 @@ describe('the page keys script', () => {
     await syncPageKeysScript();
     expect(registered).toEqual([{ id: 'page-keys', matches: ['<all_urls>'], js: ['page-keys.js'], runAt: 'document_start', allFrames: true, persistAcrossSessions: true }]);
   });
-  it('sites granted one by one: on those', async () => {
+  it('sites granted one by one: on those, never on a host the extension has for itself', async () => {
     origins = ['https://shop.example.com/*', 'https://api.example.com/*'];
     storage.local.data[PAGE_KEYS_KEY] = aKey;
     await syncPageKeysScript();

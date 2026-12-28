@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { find, RefStore, snapshot } from '../src/content/a11y';
 import { describeElement } from '../src/content/a11y-names';
 import { pageMeta, readableMarkdown, selectionText, structuredData, variableValues } from '../src/content/extractors';
-import { findVariables, parseVariable } from '../src/skills/variables';
+import { findVariables, parseVariable } from '../src/content/variables';
 
 const html = readFileSync('tests/fixtures/shop.html', 'utf8');
 
@@ -72,6 +72,35 @@ describe('a11y snapshot', () => {
     expect(ref).toMatch(/^ref_[a-z0-9]{3}_\d+$/);
     expect(after.get(ref)).toBeUndefined();
     expect(before.get(ref)).toBe(document.getElementById('buy'));
+  });
+
+  it('takes a ref written without its "ref_" or within its brackets', () => {
+    const refs = new RefStore();
+    const ref = snapshot(document, refs).text.match(/button "Buy now" \[(ref_\w+)\]/)![1]!;
+    const buy = document.getElementById('buy');
+    expect(refs.resolve(ref)).toBe(buy);
+    expect(refs.resolve(ref.slice(4))).toBe(buy);
+    expect(refs.resolve(` [${ref}] `)).toBe(buy);
+    expect(refs.resolve(`[${ref.slice(4)}]`)).toBe(buy);
+    expect(refs.resolve('buy')).toBeUndefined();
+  });
+
+  it('says why a ref does not resolve, and what the page has now in its place', () => {
+    const refs = new RefStore();
+    const ref = snapshot(document, refs).text.match(/button "Buy now" \[(ref_\w+)\]/)![1]!;
+    const token = ref.slice(4, 7);
+    const old = document.getElementById('buy')!;
+    const again = old.cloneNode(true) as Element;
+    old.replaceWith(again); // the page rendered it anew
+    const now = refs.whyNot(ref, document);
+    expect(now).toMatch(new RegExp(`^${ref} was button "Buy now", which the page has removed or replaced\\. The page now has button "Buy now" as ref_${token}_\\d+\\.$`));
+    expect(refs.resolve(now.match(/as (ref_\w+)\.$/)![1]!)).toBe(again);
+    again.remove();
+    expect(refs.whyNot(ref.slice(4), document)).toBe(`${ref.slice(4)} was button "Buy now", which the page has removed or replaced. Read the page again to find what took its place.`);
+    const other = token === 'zzz' ? 'yyy' : 'zzz';
+    expect(refs.whyNot(`ref_${other}_3`, document)).toBe(`ref_${other}_3 is from a page read before this one was loaded: use the refs of the page as it is now (the latest result, or read it again).`);
+    expect(refs.whyNot(`ref_${token}_999`, document)).toBe(`ref_${token}_999 is not a ref of this page: use one the page shows (read it again to see them).`);
+    expect(refs.whyNot('Buy now', document)).toBe(`Buy now is not a ref: write one as the page shows it, e.g. ref_${token}_12.`);
   });
 
   it('can snapshot a subtree by root and truncates by maxNodes', () => {

@@ -14,6 +14,11 @@ import { siteAccessTool } from './site-access';
 import { tabIdProp, tabOfArgs, targetTab } from './tab-target';
 import { bestEffort, errorText } from '../../core/errors';
 import { blobOf, shrinkImage } from '../../core/image';
+import { withWidgetHidden } from '../../widget/hide';
+import { hostOf } from '../../core/util';
+import { masked } from './masked';
+import { readFieldResult } from './field-edit';
+import { keepScreenshot } from '../../session-files/kept';
 
 const DEFAULT_WAIT_SEC = 60;
 export const SHOT_QUALITY = 0.6; // as captured
@@ -21,6 +26,10 @@ export const SHOT_QUALITY = 0.6; // as captured
 // A capture within Settings → Limits' longest side (a high-density screen captures twice the pixels); as it is when it fits.
 export const sizedShot = async (shot: { mediaType: string; data: string }) =>
   (await bestEffort(shrinkImage(blobOf(shot), limit('screenshotSize'), { quality: SHOT_QUALITY, keep: shot }), 'screenshot-size')) ?? shot;
+
+// A screenshot's note: the sensitive fields masked, and the name it is kept under for the session.
+export const shotNote = (masked: number, kept: string | undefined) =>
+  [masked > 0 ? text('result.devtools_masked', { count: String(masked) }) : '', kept ?? ''].filter(Boolean).join(' ') || undefined;
 
 // What browser__get_page_text reads: the size the model asks for, at most Settings → Limits' maximum;
 // none (or not a number), the default.
@@ -64,22 +73,29 @@ const listedTab = (t: Browser.tabs.Tab, marked: Marked) => ({
   ...(t.id === marked.user && { userOn: true }),
 });
 
-// Every window with its tabs, but the minimized ones the agent opens for a background tab.
-async function allWindows(marked: Marked) {
+// The tabs an agent held to its sites is shown: those on its sites (ToolContext.onlySites); Browser, every one.
+async function shownTo(ctx: ToolContext, tabs: Browser.tabs.Tab[]) {
+  const { onlySites } = ctx;
+  if (!onlySites) return tabs;
+  const allowed = await Promise.all(tabs.map((t) => onlySites(hostOf(t.url))));
+  return tabs.filter((_, i) => allowed[i]);
+}
+
+// Every window with its tabs, but the minimized ones the agent opens for a background tab; for an agent
+// held to its sites, the windows with a tab on them.
+async function allWindows(marked: Marked, ctx: ToolContext) {
   const [windows, own] = await Promise.all([browser.windows.getAll({ populate: true, windowTypes: ['normal', 'app', 'popup'] }), ownWindowIds()]);
-  return windows
-    .filter((w) => w.id === undefined || !own.includes(w.id))
-    .map((w) => {
-      const tabs = w.tabs ?? [];
-      return {
-        windowId: w.id,
-        type: w.type,
-        ...(w.focused && { focused: true }),
-        ...(tabs.some((t) => t.id === marked.chat) && { hasWorkingTab: true }),
-        activeTab: tabs.find((t) => t.active)?.id,
-        tabs: tabs.map((t) => listedTab(t, marked)),
-      };
-    });
+  const listed = await Promise.all(windows.filter((w) => w.id === undefined || !own.includes(w.id)).map(async (w) => ({ w, tabs: await shownTo(ctx, w.tabs ?? []) })));
+  return listed
+    .filter(({ w, tabs }) => tabs.length || !w.tabs?.length)
+    .map(({ w, tabs }) => ({
+      windowId: w.id,
+      type: w.type,
+      ...(w.focused && { focused: true }),
+      ...(tabs.some((t) => t.id === marked.chat) && { hasWorkingTab: true }),
+      activeTab: tabs.find((t) => t.active)?.id,
+      tabs: tabs.map((t) => listedTab(t, marked)),
+    }));
 }
 
 export function readTools(): Tool[] {
@@ -94,19 +110,21 @@ export function readTools(): Tool[] {
       },
       source: 'browser',
       effect: 'read',
+      // It reads no page: an agent held to its sites lists anywhere, and sees the tabs on its sites (shownTo).
+      siteless: true,
       args: (raw) => ({ all: fields(raw).window === 'all' }),
       run: async (a, ctx) => {
         const marked = { chat: ctx.tabId, user: await userTab() };
-        if (a.all) return { type: 'json', value: await allWindows(marked) };
+        if (a.all) return { type: 'json', value: await allWindows(marked, ctx) };
         const chat = ctx.tabId === undefined ? undefined : await browser.tabs.get(ctx.tabId).catch(() => undefined);
         const tabs = await browser.tabs.query(chat ? { windowId: chat.windowId } : { lastFocusedWindow: true });
-        return { type: 'json', value: tabs.map((t) => listedTab(t, marked)) };
+        return { type: 'json', value: (await shownTo(ctx, tabs)).map((t) => listedTab(t, marked)) };
       },
     }),
     readOnTab({
       name: 'browser.read_page',
       description:
-        'Accessibility tree of the page with [ref_N] on every interactive element. Use ref to see only one area and filter="interactive" to reduce noise.',
+        'Accessibility tree of the page with [ref_N] on every interactive element. Use ref to see only one area and filter="interactive" to reduce noise. With the ref of a text field or code editor: its whole text, lines off screen included.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -114,10 +132,14 @@ export function readTools(): Tool[] {
           ref: { type: 'string', description: 'Root of the area to read, e.g. "ref_k3x_12"' },
           filter: { type: 'string', enum: ['all', 'interactive'] },
           maxDepth: { type: 'number' },
+          from: { type: 'number', description: "For a field's text: the character to start at, where the last part ended (default 0)" },
         },
       },
-      args: ({ ref, filter, maxDepth }): { ref?: string; filter?: 'all' | 'interactive'; maxDepth?: number } => ({ ref: optString(ref), filter: filter === 'all' || filter === 'interactive' ? filter : undefined, maxDepth: optFinite(maxDepth) }),
+      args: ({ ref, filter, maxDepth, from }): { ref?: string; filter?: 'all' | 'interactive'; maxDepth?: number; from?: number } => ({ ref: optString(ref), filter: filter === 'all' || filter === 'interactive' ? filter : undefined, maxDepth: optFinite(maxDepth), from: optFinite(from) }),
       run: async (a, ctx) => {
+        // A field's ref: its whole text (a code editor's too), not its outline.
+        const field = a.ref ? await readFieldResult(targetTab(a, ctx), a.ref, a.from) : undefined;
+        if (field !== undefined) return { type: 'text', text: field };
         const res = await callPage(targetTab(a, ctx), { op: 'snapshot', ref: a.ref, filter: a.filter, maxDepth: a.maxDepth, maxNodes: limit('readPageElements') });
         const read = withMarker(res, 'readPageElements', 'result.snapshot_truncated');
         return { type: 'text', text: read ? text('result.page_read', { tool: 'browser.read_page', result: read }) : text('result.no_elements') };
@@ -217,22 +239,31 @@ export function readTools(): Tool[] {
     {
       ...onTab,
       name: 'browser.screenshot',
-      description: 'Screenshot of the visible part of the active tab. Use it only if you need to see the layout or images.',
+      description:
+        'What: Screenshot of the visible part of the active tab.\n' +
+        'When: Only if you need to see the layout or images.\n' +
+        'How: The tab must be in front.',
       inputSchema: { type: 'object', properties: tabIdProp },
       source: 'browser',
       effect: 'read',
       run: async (args, ctx) => {
-        const tab = await browser.tabs.get(targetTab(args, ctx));
+        const tabId = targetTab(args, ctx);
+        const tab = await browser.tabs.get(tabId);
         if (!tab.active) throw new Error(text('error.screenshot_not_visible'));
         let dataUrl: string;
+        let count: number;
         try {
-          dataUrl = await browser.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: SHOT_QUALITY * 100 });
+          // The page's sensitive fields painted over meanwhile (./masked: no mask, no capture). The bubble
+          // and the chat floating on the page are not the page's: off it too.
+          ({ shot: dataUrl, count } = await masked(tabId, hostOf(tab.url), ctx.settings, () =>
+            withWidgetHidden(tabId, () => browser.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: SHOT_QUALITY * 100 })),
+          ));
         } catch (e) {
           throw new Error(text('error.screenshot_failed', { error: errorText(e) }));
         }
         const shot = { mediaType: 'image/jpeg', data: dataUrl.slice(dataUrl.indexOf(',') + 1) };
         const sized = await sizedShot(shot);
-        return { type: 'image', ...sized };
+        return { type: 'image', ...sized, note: shotNote(count, await keepScreenshot(ctx.conversationId, shot)) };
       },
     },
     readOnTab({

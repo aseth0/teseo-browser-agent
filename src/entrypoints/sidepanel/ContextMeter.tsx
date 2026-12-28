@@ -14,7 +14,7 @@ import { fmtTokens as fmt, shortTokens as short, SourceBar, sourceRows, Swatch }
 import { contextParts, growth, measured, sentToolGroups, type ContextPart } from './context-parts';
 import type { UsageTimeline } from './agent-state';
 import type { SessionUsage } from './useAgent';
-import { isEnter } from '../../ui/enter';
+import { isEnter } from '../../look/enter';
 
 const WARN_PCT = 80; // the ring warns from this full
 const RATIO_SHOWN = 0.05; // a correction this far from ×1 is told
@@ -28,8 +28,9 @@ interface Props {
   cuts: string[]; // what was cut to a size limit in the last turn
   catalog?: ToolInfo[]; // the tools of this tab, to weigh the ones the last request sent by group
   onSetWindow?: (tokens: number | undefined) => void; // sets this model's window (none: as found)
-  // "Compact now" (sidepanel/useCompaction); wouldFree: what it would trim, estimated
-  compaction?: { busy: boolean; note: string; onCompact?: () => void; wouldFree?: () => number };
+  // "Compact now" (sidepanel/useCompaction), with what you wrote for its summary to keep, if anything;
+  // wouldFree: what it would trim, estimated
+  compaction?: { busy: boolean; note: string; onCompact?: (instructions?: string) => void; wouldFree?: () => number };
   ratio?: number; // the model's estimates corrected by it (context/token-ratio)
   assumed?: number; // the window runs count on when the model's is unknown (Settings → Compaction)
 }
@@ -201,9 +202,21 @@ function ToolsPart({ part, names, catalog }: { part: ContextPart; names?: string
 
 function CompactLine({ compaction }: { compaction: NonNullable<Props['compaction']> }) {
   const free = compaction.onCompact && !compaction.busy ? compaction.wouldFree?.() : undefined;
+  // What the summary must keep, as you write it: with it the earlier turns are always summarized.
+  const [instructions, setInstructions] = useState('');
+  const off = !compaction.onCompact || compaction.busy;
+  const run = () => {
+    if (off) return;
+    compaction.onCompact?.(instructions.trim() || undefined);
+    setInstructions('');
+  };
   return (
     <div className="context-compact">
-      <button onClick={compaction.onCompact} disabled={!compaction.onCompact || compaction.busy}
+      <input type="text" aria-label="What the summary must keep" style={{ flex: '1 1 100%' }} disabled={off} value={instructions}
+        placeholder="What the summary must keep (optional)"
+        title="Instructions for the summary, e.g. “the prices found and what is still pending”. With them, the earlier turns are summarized even when trimming would be enough."
+        onChange={(e) => setInstructions(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') run(); }} />
+      <button onClick={run} disabled={off}
         title="The turns before the latest ones go to the model with their page blocks, tool results, screenshots and other long parts left out, summarized if that is not enough (Settings → Compaction)">
         {compaction.busy ? 'Compacting…' : 'Compact now'}
       </button>

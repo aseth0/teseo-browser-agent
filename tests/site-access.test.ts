@@ -61,9 +61,9 @@ describe('custom_tools.save with the session and headers', () => {
     await expect(save.describe!({ ...search, http: { ...search.http, session: false } }, ctx)).rejects.toThrow('it needs the browser session');
   });
 
-  it('is there for Builder', async () => {
+  it('is one of the tools Builder comes with', async () => {
     const { agentStore } = await import('../src/agents/profiles');
-const { BUILDER_ID } = await import('../src/core/builder-ids');
+    const { BUILDER_ID } = await import('../src/core/builder-ids');
     expect((await agentStore.load()).find((a) => a.id === BUILDER_ID)?.tools).toContain('browser.site_access');
   });
 });

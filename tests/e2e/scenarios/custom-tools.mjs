@@ -2,7 +2,7 @@
 import { PORT, stored, storedSecret, T, waitFor } from '../lib.mjs';
 import { leaks, mock, teamTool } from '../mock/state.mjs';
 import { recordClipboard } from './helpers.mjs';
-import { AFTER, BEFORE, CUSTOM_TOOLS, DISABLED_TOOLS, EXPECT, PAGES } from './tables.mjs';
+import { ACTIONS, AFTER, BEFORE, CARD, CUSTOM_TOOLS, DISABLED_TOOLS, EXPECT, MID_TURN, PAGES } from './tables.mjs';
 
 // Custom tools: made from web.search, offered as their own, edited in Settings → Custom tools.
 Object.assign(CUSTOM_TOOLS, {
@@ -131,6 +131,10 @@ BEFORE['custom-sources'] = async (page) => {
   await source.getByText('New, off until you switch them on: team.search.').waitFor({ timeout: T.short }).catch(() => undefined);
   if (!(await source.innerText()).includes('New, off until you switch them on: team.search.')) throw new Error(`first sync: ${await source.innerText()}`);
   await toTab(options, 'Tools');
+  // A box per group, the user's own (none) first and open; the source's opened in place.
+  const titles = (await options.locator('.group-box-name').allInnerTexts()).map((t) => t.toLowerCase());
+  if (titles.join() !== 'no group,team api') throw new Error(`group boxes: ${titles}`);
+  await options.getByRole('tab', { name: /^Team API/ }).click();
   const row = options.locator('.collection-table tr', { hasText: 'team.search' });
   await row.waitFor({ timeout: T.medium });
   if (await row.locator('input[type=checkbox]').isChecked()) throw new Error('a new tool came on');
@@ -157,9 +161,9 @@ BEFORE['custom-sources'] = async (page) => {
   // The key's value kept apart from it, where no content script reads it (tools/custom/store).
   const kept = (await storedSecret(options, 'customToolSecrets'))?.[saved.id];
   if (saved.http.headers[0].value !== '' || kept?.headers?.[0]?.value !== 'KEY-VALUE-42' || !saved.http.url.endsWith('&v=2')) throw new Error(`stored: ${JSON.stringify(saved.http)} ${JSON.stringify(kept)}`);
-  // In Settings, by group: the user's own (none), then the source's.
-  const titles = (await options.locator('.custom-group-title').allInnerTexts()).map((t) => t.toLowerCase());
-  if (titles.join() !== 'no group,team api') throw new Error(`sections: ${titles}`);
+  // Its box still open after the editor and the syncs, the user's tool not listed under it.
+  if ((await options.getByRole('tab', { name: /^Team API/ }).getAttribute('aria-selected')) !== 'true') throw new Error('the group open changed');
+  if (await options.locator('.collection-table tr', { hasText: 'api.search' }).count()) throw new Error(`another group's tool listed: ${await options.locator('.collection-table').innerText()}`);
   await options.close();
 };
 EXPECT['custom-sources'] = ['SOURCES OK'];
@@ -319,4 +323,209 @@ AFTER['script-steps'] = async (page) => {
   if (!inside.includes('steps.check') || !inside.includes('browser.wait_for') || !inside.includes('browser.find') || !inside.includes('Found 20 buttons')) {
     throw new Error(`its steps, under its call: ${inside}`);
   }
+};
+
+// Stopped while the script is at a step: the next message's request says how far it got (the mock checks it), and the
+// steps stay under the call, saved with the conversation.
+CUSTOM_TOOLS['script-stopped'] = [{
+  ...API, base: 'script', id: 'wait', name: 'steps.wait', description: 'Waits for what never comes.', inputs: [],
+  http: { method: 'GET', url: '' }, uses: ['browser.wait_for', 'browser.find'],
+  script: `const found = await tool('browser.find', { query: 'button product' });
+note('Found ' + (found.data?.length ?? 0) + ' buttons');
+await tool('browser.wait_for', { appears: 'NEVER THERE', timeoutSec: 60 });
+return 'not reached';`,
+}];
+PAGES['script-stopped'] = '/big.html';
+MID_TURN['script-stopped'] = true;
+EXPECT['script-stopped'] = ['Stopped by you', 'STOPPED STEPS OK'];
+AFTER['script-stopped'] = async (page) => {
+  await page.locator('.sub-agent').getByText('browser.wait_for').first().waitFor({ timeout: T.medium });
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.getByText('Stopped by you').waitFor({ timeout: T.short });
+  const kept = async () => {
+    const id = (await stored(page, 'convIndex'))?.[0]?.id;
+    const result = (await stored(page, `conv:${id}`))?.history.flatMap((m) => m.parts).find((p) => p.type === 'tool_result');
+    return result?.trace?.steps && result.trace.messages.flatMap((m) => m.parts.map((p) => p.name ?? p.type)).join();
+  };
+  await waitFor(kept, T.short);
+  if ((await kept()) !== 'browser.find,tool_result,text,browser.wait_for,tool_result') throw new Error(`its steps, saved: ${await kept()}`);
+  await page.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
+  const inside = await page.locator('.sub-agent').first().textContent();
+  if (!inside.includes('steps.wait') || !inside.includes('browser.find') || !inside.includes('Found 20 buttons') || !inside.includes('browser.wait_for')) throw new Error(`its steps, under its call: ${inside}`);
+  await page.getByPlaceholder(/Ask something/).fill('go on');
+  await page.keyboard.press('Enter');
+  await page.getByText(/STOPPED STEPS/).waitFor({ timeout: T.max });
+};
+
+// A script that runs in the background: when it wakes the chat is changed on its card; the turn ends, the chat
+// goes on by itself at a step and at its end; a call that has to be allowed waits, its card in the chat.
+CUSTOM_TOOLS['script-background'] = [{
+  ...API, base: 'script', id: 'review', name: 'orders.review', description: 'Reviews the orders of a week.',
+  inputs: [{ name: 'week', type: 'string', description: 'The week', required: true }],
+  http: { method: 'GET', url: '' }, uses: ['browser.find', 'browser.click'],
+  script: `plan(['Read the orders', 'Check each one', 'Write the summary']);
+step(1);
+const found = await tool('browser.find', { query: 'button Buy' });
+step(2, '1 of 40');
+note('Order 1017: no address');
+step(2, '12 of 40');
+const clicked = await tool('browser.click', { ref: found.data[0].ref });
+step(3);
+await sleep(1);
+return { week, clicked: clicked.ok };`,
+}];
+// Made to run in the background in its editor, as you would.
+BEFORE['script-background'] = async (page) => {
+  const options = await page.context().newPage();
+  await options.goto(page.url().replace('sidepanel.html', 'options.html#custom-tools'));
+  await options.getByRole('button', { name: /^orders\.review/ }).click();
+  await options.getByRole('button', { name: 'Change: The script' }).click();
+  await options.getByLabel('Runs in the background').check();
+  if (process.env.E2E_SHOTS) await options.screenshot({ path: `${process.env.E2E_SHOTS}/script-editor.png` });
+  await options.getByRole('button', { name: 'Save', exact: true }).click();
+  if (!(await waitFor(async () => (await stored(page, 'customTools')).user[0].background === true, T.medium))) throw new Error('the editor did not save that it runs in the background');
+  await options.close();
+};
+ACTIONS['script-background'] = { model: 'script-background', answer: 'Allow with 1 edit', expect: ['SCRIPT SET OK', 'SCRIPT NEWS OK', 'SCRIPT END OK'] };
+const shot = (page, name) => process.env.E2E_SHOTS && page.screenshot({ path: `${process.env.E2E_SHOTS}/${name}.png` });
+CARD['script-background'] = async ({ page }) => {
+  const card = page.getByRole('alertdialog');
+  if (!(await card.innerText()).includes('up to 60 minutes')) throw new Error(`card: ${await card.innerText()}`);
+  await card.getByRole('button', { name: 'Edit wake', exact: true }).click({ timeout: T.medium });
+  await card.getByLabel('wake', { exact: true }).selectOption('step');
+  await shot(page, 'script-card');
+};
+AFTER['script-background'] = async (page) => {
+  await page.getByText('SCRIPT SET OK').waitFor({ timeout: T.medium });
+  const card = page.getByRole('alertdialog');
+  await card.getByText('orders.review · step 2').waitFor({ timeout: T.medium });
+  await page.getByText(/^SCRIPT NEWS/).waitFor({ timeout: 15000 });
+  // Its log, live under the call that started it, out of the folded steps; how far it is beside its name.
+  const under = page.getByRole('group', { name: 'Script orders.review' });
+  const live = await under.innerText({ timeout: T.medium });
+  if (!['waiting for you', 'Order 1017: no address', 'Step 2 · Check each one', 'Hide log', 'Stop'].every((s) => live.includes(s))) throw new Error(`under its call: ${live}`);
+  await shot(page, 'script-under');
+  await page.getByRole('button', { name: /^Scripts: 1 running/ }).click();
+  const menu = await page.locator('.watches-menu').innerText();
+  if (!['waiting for you', 'Read the orders', '12 of 40', 'Order 1017: no address', 'Its card is in the chat'].every((s) => menu.includes(s))) throw new Error(`menu: ${menu}`);
+  await shot(page, 'script-waiting');
+  await page.keyboard.press('Escape');
+  await card.getByRole('button', { name: 'Allow', exact: true }).click();
+  await page.getByText(/^SCRIPT END/).waitFor({ timeout: 15000 });
+  // Ended, it is one line, its log a click away.
+  if (!(await waitFor(async () => (await under.innerText()).includes('ended'), T.medium)) || (await under.locator('ol').count())) throw new Error(`under its call, ended: ${await under.innerText()}`);
+  await under.getByRole('button', { name: 'Show log' }).click();
+  await under.getByText('Order 1017: no address').waitFor({ timeout: T.short });
+  await page.getByRole('button', { name: /^Scripts: 0 running/ }).click();
+  await page.locator('.watches-menu').getByRole('button', { name: 'Show', exact: true }).click();
+  await shot(page, 'script-ended');
+  await page.locator('.watches-menu').getByRole('button', { name: 'Dismiss' }).click();
+  await under.waitFor({ state: 'detached', timeout: T.medium });
+  if ((await page.locator('.msg-event').count()) !== 2 || (await page.locator('.msg.user').count()) !== 1) throw new Error('what the script says is not a line of its own');
+};
+
+// A script in the background that wakes its chat when it decides to (wake "call"): the model is woken with what
+// it called wake() with while it goes on, lists it running (background.list), and is told once more at its end. The
+// background.* tools are in Settings → Tools, in their group, before any script tool runs in the background.
+CUSTOM_TOOLS['script-wake'] = [{
+  ...API, base: 'script', id: 'alerts', name: 'alerts.watch', description: 'Watches the alerts.', inputs: [],
+  http: { method: 'GET', url: 'http://localhost' },
+  script: "note('watching');\nawait sleep(1);\nwake('Alert: disk full');\nawait sleep(6);\nnote('still watching');\nreturn 'watched';",
+}];
+BEFORE['script-wake'] = async (page) => {
+  const options = await page.context().newPage();
+  for (const name of ['background.start', 'background.list', 'background.read', 'background.send', 'background.stop']) {
+    await options.goto(page.url().replace('sidepanel.html', `options.html#tools/${name}`));
+    await options.locator(`[id="tool-${name}"]`).waitFor({ timeout: T.medium }).catch(() => { throw new Error(`Settings → Tools lacks ${name} with no script in the background`); });
+  }
+  const heading = await options.locator('.tool-settings h4').first().innerText();
+  if (heading !== 'Background tasks') throw new Error(`Settings → Tools lists background.stop under ${heading}`);
+  await options.close();
+  const editor = await page.context().newPage();
+  await editor.goto(page.url().replace('sidepanel.html', 'options.html#custom-tools'));
+  await editor.getByRole('button', { name: /^alerts\.watch/ }).click().catch(async (e) => { if (process.env.E2E_SHOTS) await editor.screenshot({ path: `${process.env.E2E_SHOTS}/script-wake-editor.png` }); throw e; });
+  await editor.getByRole('button', { name: 'Change: The script' }).click().catch(async (e) => { if (process.env.E2E_SHOTS) await editor.screenshot({ path: `${process.env.E2E_SHOTS}/script-wake-editor.png`, fullPage: true }); throw e; });
+  await editor.getByLabel('Runs in the background').check();
+  const help = await editor.locator('.script-can').textContent();
+  if (!help.includes('wake(text): makes this conversation go on now with that text')) throw new Error(`the editor's help: ${help}`);
+  await editor.getByRole('button', { name: 'Save', exact: true }).click().catch(async (e) => { if (process.env.E2E_SHOTS) await editor.screenshot({ path: `${process.env.E2E_SHOTS}/script-wake-editor.png`, fullPage: true }); throw e; });
+  if (!(await waitFor(async () => (await stored(page, 'customTools')).user[0].background === true, T.medium))) throw new Error('the editor did not save that it runs in the background');
+  await editor.close();
+};
+ACTIONS['script-wake'] = { model: 'script-wake', answer: 'Allow with 1 edit', expect: ['WAKE SET OK', 'WAKE OK', 'WAKE END OK'] };
+CARD['script-wake'] = async ({ page, errors }) => {
+  const card = page.getByRole('alertdialog');
+  await card.getByRole('button', { name: 'Edit wake', exact: true }).click({ timeout: T.medium }).catch(() => errors.push('the card has no wake to edit'));
+  await card.getByLabel('wake', { exact: true }).selectOption('call', { timeout: T.medium }).catch(() => errors.push('the card offers no wake "call"'));
+};
+AFTER['script-wake'] = async (page) => {
+  await page.getByText(/^WAKE (OK|LIST|:)/).waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: /^Scripts: 1 running/ }).click({ timeout: T.medium });
+  const menu = await page.locator('.watches-menu').innerText();
+  if (!['alerts.watch', 'wakes the chat when it calls wake()', 'wake() · Alert: disk full'].every((s) => menu.includes(s))) throw new Error(`menu: ${menu}`);
+  await shot(page, 'script-wake-menu');
+  await page.keyboard.press('Escape');
+  await page.getByText(/^WAKE END/).waitFor({ timeout: 15000 });
+};
+
+// A task from a script the model writes (background.start): its card shows the whole script; once allowed it goes
+// on, wakes the chat (wake "call"), and the model reads its log and stops it.
+ACTIONS['background-start'] = { model: 'background-start', answer: 'Allow', expect: ['START OK', 'STOP OK'] };
+CARD['background-start'] = async ({ page, errors }) => {
+  const card = await page.getByRole('alertdialog').innerText().catch(() => '');
+  if (!['Run the script of watcher in the background', "note('watching');", 'await sleep(30);', 'call'].every((s) => card.includes(s))) errors.push(`card: ${card.slice(0, 400)}`);
+};
+AFTER['background-start'] = async (page) => {
+  await page.getByText(/^STOP /).waitFor({ timeout: 15000 });
+  // Its details in the menu: who stopped it, how long it ran, its code.
+  await page.getByRole('button', { name: /^Scripts: 0 running/ }).click({ timeout: T.medium });
+  const row = page.locator('.script-row', { hasText: 'watcher' });
+  if (!(await row.getByRole('button', { name: 'Hide' }).isVisible())) await row.getByRole('button', { name: 'Show' }).click({ timeout: T.medium });
+  await row.getByText('Details', { exact: true }).click({ timeout: T.medium });
+  const said = await row.innerText();
+  const code = await row.getByLabel('Code of watcher').innerText().catch(() => '');
+  if (!said.includes('Stopped by the model (background.stop)') || !said.includes('Ran for') || !code.includes("wake('ready');")) throw new Error(`details: ${said.slice(0, 400)}`);
+  await shot(page, 'background-start-details');
+  await page.keyboard.press('Escape');
+};
+// A message sent to a running task (background.send): its script's receive() gets it, and it wakes the chat with it.
+ACTIONS['background-send'] = { model: 'background-send', answer: 'Allow', expect: ['SEND SET OK', 'SEND OK'] };
+AFTER['background-send'] = async (page) => {
+  await page.getByText(/^SEND (OK|WAKE|STOP)/).waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: /^Scripts: 0 running/ }).click({ timeout: T.medium });
+  const menu = await page.locator('.watches-menu').innerText();
+  if (!menu.includes('receive() · hello')) throw new Error(`menu: ${menu}`);
+};
+
+// A task that reads another tab twice (browser.read_page): its first read asks, "Always allow reading" sets
+// the site to read freely, and the second read runs without a card.
+let dealsTab;
+BEFORE['read-freely'] = async (page) => {
+  dealsTab = await page.context().newPage();
+  await dealsTab.goto(`http://localhost:${PORT}/deals`);
+  await page.context().pages().find((p) => p.url().includes('/shop.html'))?.bringToFront();
+  await page.bringToFront();
+  // The cards of a read, as they come.
+  await page.evaluate(() => {
+    window.readCards = 0;
+    new MutationObserver((changes) => {
+      for (const c of changes) for (const n of c.addedNodes) if (n.nodeType === 1 && n.matches?.('[role="alertdialog"]') && n.textContent.includes('browser.read_page') && !n.textContent.includes('background.start')) window.readCards++;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+};
+ACTIONS['read-freely'] = { model: 'read-freely', answer: [{ button: 'Allow' }, { button: 'Always allow reading' }], expect: ['READ SET OK', 'READ FREELY OK'] };
+AFTER['read-freely'] = async (page) => {
+  await page.getByText(/^READ FREELY/).waitFor({ timeout: 15000 });
+  const cards = await page.evaluate(() => window.readCards);
+  if (cards !== 1) throw new Error(`cards of a read: ${cards}`);
+  // The page bar's select (the panel's tab is of the same site) and Settings → Site policies say it.
+  const bar = await page.locator('select[title*="may do on this site"]').inputValue();
+  if (bar !== 'read-freely') throw new Error(`page bar: ${bar}`);
+  const options = await page.context().newPage();
+  await options.goto(page.url().replace('sidepanel.html', 'options.html#site-policies'));
+  const select = options.getByLabel(`Policy on localhost:${PORT}`, { exact: true });
+  await select.waitFor({ timeout: T.medium });
+  if ((await select.inputValue()) !== 'read-freely') throw new Error(`Site policies: ${await select.inputValue()}`);
+  await options.close();
+  await dealsTab?.close();
 };

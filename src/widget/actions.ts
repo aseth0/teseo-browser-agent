@@ -5,7 +5,7 @@
 import type { CollectionItem } from '../storage/collection';
 import type { ThinkingLevel } from '../core/types';
 import { matchesAny } from '../skills/match';
-import { parseVariable } from '../skills/variables';
+import { parseVariable } from '../content/variables';
 import { fillTemplate, placeholdersOf } from '../tools/custom/values';
 import { hostOf } from '../core/util';
 import { patternHost } from '../page/permissions';

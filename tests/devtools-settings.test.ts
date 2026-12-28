@@ -36,11 +36,11 @@ describe('the Chromium DevTools group', () => {
 
   it('is offered in Settings only where the debugger API is', () => {
     const chromium = render({ devtoolsTools: true } as Settings);
-    expect(chromium.text).toContain('Run the browser tools on DevTools');
+    expect(chromium.text).toContain('Offer the DevTools tools');
     delete fake.browser.debugger;
     const firefox = render({ devtoolsTools: true } as Settings);
     expect(firefox.text).toContain('This feature is not available in your browser. See the documentation.');
-    expect(firefox.text).not.toContain('Run the browser tools on DevTools');
+    expect(firefox.text).not.toContain('Offer the DevTools tools');
     expect(firefox.toggles).toBe(0);
   });
 });

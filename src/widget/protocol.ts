@@ -2,11 +2,12 @@
 // widget only learns the actions' names and the lines to show; the background checks every request
 // against the page the message really comes from.
 import type { ActionInput, OutputLine, WidgetAction } from './actions';
-import { isHandoff, type Handoff, type HandoffTo } from '../core/handoff';
+import type { HandoffTo } from '../core/handoff';
 import type { ActionDetail, Message } from '../core/types';
 import type { HastNode } from '../markdown/tree';
 import type { StepTrace } from './steps';
 import type { Decision } from '../policy/engine';
+import type { WidgetSettings } from '../storage/settings';
 
 // { type: WIDGET_ACTIONS } → WidgetActionsReply: the actions of the sender's page.
 export const WIDGET_ACTIONS = 'browser-agent:widget-actions';
@@ -20,6 +21,7 @@ export const WIDGET_RUN = 'browser-agent:widget-run';
 // that click as the user's gesture. With `chat` (a WidgetOutputs' id), the panel then goes on with that
 // request and its answer; with `action` (its id and what it takes and reads), it sends its message.
 // With `floating` (the chat floats on that tab), they go to that chat instead, no side panel opened.
+// From a window without a side panel (an installed app's), the chat opens full screen in a tab instead.
 export const WIDGET_OPEN_CHAT = 'browser-agent:widget-open-chat';
 export interface OpenChatAction {
   id: string;
@@ -27,9 +29,10 @@ export interface OpenChatAction {
   reads?: Record<string, string>;
 }
 
-// { type: WIDGET_FLOATING, open } → {}: the chat floats on the sender's tab, or no longer
+// { type: WIDGET_FLOATING, open, blocked? } → {}: the chat floats on the sender's tab, or no longer
 // (storage.session FLOATING_PREFIX + tab id: { conversationId? }, the conversation it shows, written
-// by the floating chat itself, so that it goes on after the page reloads).
+// by the floating chat itself, so that it goes on after the page reloads). `blocked`: nor can it float
+// there, the page letting no frame run (background/floating-tabs).
 export const WIDGET_FLOATING = 'browser-agent:widget-floating';
 export const FLOATING_PREFIX = 'floating:';
 export interface FloatingChat {
@@ -42,6 +45,10 @@ export interface FloatingChat {
 // frame's tab, unused and unexpired; spent either way. Kept in storage.session (FRAME_TICKETS).
 export const FRAME_TICKET = 'browser-agent:frame-ticket';
 export const FRAME_REDEEM = 'browser-agent:frame-redeem';
+// { type: FRAME_STARTED, ticket } → { started }: from the widget, a moment after the frame loaded: whether
+// its ticket is spent. Still kept, nothing ran in the frame: the page's server sandboxed its document, and
+// with it every frame in it, an extension's too.
+export const FRAME_STARTED = 'browser-agent:frame-started';
 export const FRAME_TICKETS = 'floatingTickets';
 export const FRAME_TICKET_PARAM = 'ticket';
 // To the widget of a tab, from the extension: { type: WIDGET_FLOAT, toggle? } → { floated: boolean }
@@ -96,10 +103,18 @@ export const RUNS_ELSEWHERE = `${ANSWERING_ELSEWHERE}: wait for that turn to end
 // its conversation: { type: FLOATING_TO_PANEL, tab, to, opened } → { moved } (background/float-to-panel).
 // Opened and moved, the widget closes the floating chat.
 export const WIDGET_TO_PANEL = 'browser-agent:widget-to-panel';
-// { type: WIDGET_PLACE, site, patch } → the place now: from the widget, its place on its site changed,
-// made by the background inside the places' lock (widget/places), only when `site` is the sender's own
-// page's (widgetSite); else no answer.
+// What the widget reads, asked of the background (background/page-values): storage is closed to a page's
+// scripts where the browser can close it. Each from a page's top frame only, else no answer.
+// { type: WIDGET_PLACE, patch } → the place now: the widget's place on its site changed, made by the
+// background inside the places' lock (widget/places) for the site of the page the browser says the message
+// comes from (widgetSite); a patch with anything but a place's known fields, or one out of range, gets no
+// answer.
 export const WIDGET_PLACE = 'browser-agent:widget-place';
+// { type: WIDGET_PLACE_NOW } → { place }: the widget's place on the sender's site (nothing of the others').
+export const WIDGET_PLACE_NOW = 'browser-agent:widget-place-now';
+// { type: WIDGET_SETTINGS } → { settings? }: what the widget needs of the settings (storage/keys
+// WIDGET_SETTINGS_KEY).
+export const WIDGET_SETTINGS = 'browser-agent:widget-settings';
 export const FLOATING_TO_PANEL = 'browser-agent:floating-to-panel';
 export type ChatState = 'idle' | 'working' | 'waiting';
 
@@ -116,7 +131,6 @@ export interface ConversationPayload {
   shown?: string; // how the chat shows that message (Part shown)
   agentId?: string; // the agent the action belongs to; none: Default
 }
-export type ChatHandoff = Handoff<ConversationPayload>;
 export type { HandoffTo } from '../core/handoff';
 export { handoffTo } from '../core/handoff';
 // One read back from storage.session, which another version of the extension may have written:
@@ -127,7 +141,6 @@ export function isConversationPayload(v: unknown): v is ConversationPayload {
   const optional = (key: string) => h[key] === undefined || typeof h[key] === 'string';
   return h.kind === 'conversation' && Array.isArray(h.messages) && optional('conversationId') && optional('send') && optional('shown') && optional('agentId');
 }
-export const isChatHandoff = (v: unknown): v is ChatHandoff => isHandoff(v, isConversationPayload);
 // The keyboard shortcut's command (manifest commands), and its message to a tab: show or hide the
 // widget on this site.
 export const WIDGET_COMMAND = 'toggle-page-widget';
@@ -138,7 +151,7 @@ export const WIDGET_TOGGLE = 'browser-agent:widget-toggle';
 export type WidgetMessage =
   | { type: typeof WIDGET_ACTIONS }
   | { type: typeof WIDGET_OPEN_CHAT; chat?: string; action?: OpenChatAction; floating?: boolean }
-  | { type: typeof WIDGET_FLOATING; open: boolean }
+  | { type: typeof WIDGET_FLOATING; open: boolean; blocked?: true }
   | { type: typeof WIDGET_FLOAT; toggle?: boolean }
   | { type: typeof WIDGET_REPAINT }
   | { type: typeof WIDGET_HIDE; hidden: boolean }
@@ -147,11 +160,14 @@ export type WidgetMessage =
   | { type: typeof WIDGET_STICKY; on: boolean }
   | { type: typeof STICKY_UNPIN; conversationId: string }
   | { type: typeof WIDGET_TO_PANEL }
-  | { type: typeof WIDGET_PLACE; site: string; patch: WidgetPlace }
+  | { type: typeof WIDGET_PLACE; patch: WidgetPlace }
+  | { type: typeof WIDGET_PLACE_NOW }
+  | { type: typeof WIDGET_SETTINGS }
   | { type: typeof FLOATING_TO_PANEL; tab: number; to: HandoffTo; opened: boolean }
   | { type: typeof WIDGET_TOGGLE }
   | { type: typeof FRAME_TICKET }
-  | { type: typeof FRAME_REDEEM; ticket: string };
+  | { type: typeof FRAME_REDEEM; ticket: string }
+  | { type: typeof FRAME_STARTED; ticket: string };
 export interface WidgetReplies {
   [WIDGET_ACTIONS]: WidgetActionsReply;
   [WIDGET_OPEN_CHAT]: { opened: boolean };
@@ -165,16 +181,20 @@ export interface WidgetReplies {
   [STICKY_UNPIN]: Record<string, never>;
   [WIDGET_TO_PANEL]: { opened: boolean; moved: boolean };
   [WIDGET_PLACE]: WidgetPlace;
+  [WIDGET_PLACE_NOW]: { place: WidgetPlace };
+  [WIDGET_SETTINGS]: { settings?: WidgetSettings };
   [FLOATING_TO_PANEL]: { moved: boolean };
   [WIDGET_TOGGLE]: void;
   [FRAME_TICKET]: { ticket?: string };
   [FRAME_REDEEM]: { shown: boolean };
+  [FRAME_STARTED]: { started: boolean };
 }
 
-// The storage key of the actions (widget/store), which the widget watches too.
+// The storage key of the actions (widget/store); the widget hears of its changes from the background
+// (core/protocol PAGE_VALUES_CHANGED).
 export const ACTIONS_KEY = 'pageActions';
 
-// The storage key of the widget's place and state per site, written by the widget itself.
+// The storage key of the widget's place and state per site, written for the widget by the background.
 export const WIDGET_PLACES = 'pageWidgetPlaces';
 export interface WidgetPlace {
   x?: number;
@@ -207,6 +227,7 @@ export interface WidgetActionsReply {
   actions: WidgetActionInfo[];
   always?: boolean; // the bubble stays without actions (Settings → Bubble: on every website)
   floating?: boolean; // the chat floats on this tab (reopened after the page reloads)
+  noPanel?: boolean; // the tab's window has no side panel (an installed app's, a popup): the chat floats there
 }
 
 // Characters of the selection, and of each value read from the page, an action is given.
@@ -237,16 +258,25 @@ export type WidgetRunEvent =
   | { type: 'reply'; reply: WidgetRunReply };
 
 // A write the card asks the user about (as the chat's confirmation card shows it), and the answers.
+// problem and edited: asked again, the values the user edited could not be used (policy/engine).
 export interface ActionConfirm {
+  tool?: string;
   summary: string;
   details?: ActionDetail[];
   host: string;
+  once?: true; // no "always" to offer (policy/engine)
+  problem?: string;
+  edited?: Record<string, string>;
 }
 export type CardDecision = Extract<Decision, 'allow' | 'always' | 'deny'>;
+// The card's answer: the decision alone, or with the arguments the user edited on it first (by field).
+export type CardAnswer = CardDecision | { decision: CardDecision; edits: Record<string, string> };
+export const cardAnswer = (a: CardAnswer): { decision: CardDecision; edits?: Record<string, string> } => (typeof a === 'string' ? { decision: a } : a);
 
 // The card's answer to a 'confirm', on the same port; closing the port is a deny.
 export interface WidgetConfirmReply {
   type: 'confirm-reply';
   id: string;
   decision: CardDecision;
+  edits?: Record<string, string>;
 }

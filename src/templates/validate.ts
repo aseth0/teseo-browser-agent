@@ -1,7 +1,7 @@
 // What makes a page template valid, for the options editor and for templates.save (the model).
 import { NAME, PATTERN } from '../skills/validate';
-import { findVariables } from '../skills/variables';
-import { liquidProblems, readsPage, renderProblems } from './liquid';
+import { findVariables } from '../content/variables';
+import { liquidProblems, readsPage, renderProblems } from '../content/liquid';
 import { viewBodies } from './render';
 import type { PageTemplate, TemplateView } from './types';
 

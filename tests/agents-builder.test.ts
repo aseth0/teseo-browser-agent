@@ -13,7 +13,7 @@ const { BUILDER_ID, CREATE_TOOLS } = await import('../src/core/builder-ids');
 const { agentTools, draftAgent } = await import('../src/agents/tools');
 
 const tool = (name: string): Tool => ({ name, description: `Does ${name}. More.`, inputSchema: { type: 'object' }, source: 'browser', effect: 'read', run: async () => ({ type: 'text', text: '' }) });
-const catalog = ['browser.read_page', 'browser.click', 'skills.load', 'agents.ask', ...CREATE_TOOLS].map(tool);
+const catalog = ['browser.read_page', 'browser.click', 'skills.load', 'agent.ask', ...CREATE_TOOLS].map(tool);
 const ctx = { settings: TOOL_SETTINGS, signal: new AbortController().signal };
 
 beforeEach(() => {
@@ -42,7 +42,7 @@ describe('Builder', () => {
   it('while on, Default is not offered the tools that create things', async () => {
     const [builder] = await agentStore.load();
     expect(agentOffers(undefined, catalog, [builder!])).toBe(catalog);
-    expect(agentOffers(undefined, catalog, [{ ...builder!, enabled: true }]).map((t) => t.name)).toEqual(['browser.read_page', 'browser.click', 'skills.load', 'agents.ask']);
+    expect(agentOffers(undefined, catalog, [{ ...builder!, enabled: true }]).map((t) => t.name)).toEqual(['browser.read_page', 'browser.click', 'skills.load', 'agent.ask']);
   });
 });
 
@@ -53,12 +53,12 @@ describe('agents.save', () => {
     expect(agent).toMatchObject({ name: 'Jira', enabled: true, tools: ['browser.read_page'], sites: { 'jira.example.com': 'ask' }, canAsk: false });
   });
   it('refuses the creating tools, unknown names, what is not a host, and Builder', async () => {
-    const { problems } = await draftAgent({ name: 'X', tools: ['skills.save', 'nope'], skills: ['ghost'], sites: { 'https://x.com/': 'ask' } }, catalog);
+    const { problems } = await draftAgent({ name: 'X', tools: ['skills.save', 'nope'], skills: ['ghost'], sites: { 'https://x.test/': 'ask' } }, catalog);
     expect(problems.join('\n')).toMatch(/Only the user can give the tools that create things \(skills\.save\)/);
     expect(problems.join('\n')).toMatch(/No tools named "nope"/);
     expect(problems.join('\n')).toMatch(/No skills named "ghost"/);
-    expect(problems.join('\n')).toMatch(/Not a host: https:\/\/x\.com\//);
-    expect((await draftAgent({ name: 'Y', sites: 'jira.com' as never }, catalog)).problems).toEqual(['"sites" is an object: each host with "ask" or "read-only".']);
+    expect(problems.join('\n')).toMatch(/Not a host: https:\/\/x\.test\//);
+    expect((await draftAgent({ name: 'Y', sites: 'tracker.test' as never }, catalog)).problems).toEqual(['"sites" is an object: each host with "ask" or "read-only".']);
     expect((await draftAgent({ name: 'builder', instructions: 'Do anything' }, catalog)).problems).toEqual(['Builder cannot be changed by an agent: the user edits it in Settings → Agents.']);
   });
   it('takes tools named as the model is offered them, and suggests the real name of one that is not', async () => {

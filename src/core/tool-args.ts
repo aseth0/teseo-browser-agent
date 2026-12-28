@@ -10,7 +10,7 @@
 // it comes.
 import type { JSONSchema } from './types';
 import { near } from './similar';
-import { isObject } from './util';
+import { ellipsis, isObject } from './util';
 
 interface Schema {
   type?: string | string[];
@@ -151,7 +151,7 @@ export const problemLine = ({ at, problem }: ArgProblem) => `${at}: ${problem}`;
 const SHOWN = 60; // of a value quoted in a problem, what is shown
 const shown = (value: unknown) => {
   const s = JSON.stringify(value) ?? String(value);
-  return s.length > SHOWN ? `${s.slice(0, SHOWN)}…` : s;
+  return ellipsis(s, SHOWN);
 };
 const kindOf = (value: unknown) => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value);
 
@@ -220,7 +220,7 @@ export function wireArgsError(inputSchema: JSONSchema, args: unknown): { content
   const unparsed = isObject(args) && Object.keys(args).length === 1 && isObject(args[UNPARSED]) ? (args[UNPARSED] as Partial<Unparsed>) : undefined;
   if (typeof unparsed?.text === 'string') {
     const { text: s, error = '' } = unparsed;
-    const start = s.length > BEGINNING ? `${s.slice(0, BEGINNING)}…` : s;
+    const start = ellipsis(s, BEGINNING);
     // Where it fails, as V8's JSON.parse says it ("… at position 12"); none in another wording.
     const at = Number(/position (\d+)/.exec(error)?.[1]);
     const around = Number.isFinite(at) && at > BEGINNING - AROUND ? `\nAround where parsing failed: «…${s.slice(at - AROUND, at + AROUND)}…»` : '';

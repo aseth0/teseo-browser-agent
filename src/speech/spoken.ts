@@ -2,6 +2,7 @@
 // reading rules (speech/languages), when it has any. The model reads the digits; the marks between them
 // and the units after them it does not.
 import type { ReadingRules } from './languages';
+import { escapeRegExp } from '../core/util';
 
 // A pair from Settings → Speak: what is written, and how to say it.
 export interface SpokenPair {
@@ -18,15 +19,13 @@ export function parsePairs(spec: string): SpokenPair[] {
 }
 export const pairsText = (pairs: SpokenPair[]): string => pairs.map((p) => `${p.written} = ${p.said}`).join('\n');
 
-const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 export function spoken(text: string, pairs: readonly SpokenPair[], rules?: ReadingRules): string {
   let out = text;
   for (const { written, said } of pairs) if (written) out = out.split(written).join(said);
   if (!rules) return out;
 
   // The longest first: "ms" before "m", "min" before "m".
-  const units = Object.keys(rules.units).sort((a, b) => b.length - a.length).map(escaped).join('|');
+  const units = Object.keys(rules.units).sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
   if (units) {
     // 0,26 s · 45 ms · 30%: the unit by its name, one or several.
     out = out.replace(new RegExp(`(\\d+(?:[.,]\\d+)?)\\s?(${units})(?![\\p{L}\\d])`, 'gu'), (_, n: string, unit: string) => {
@@ -36,7 +35,7 @@ export function spoken(text: string, pairs: readonly SpokenPair[], rules?: Readi
   }
   if (rules.thousands) {
     // 1.000.000: thousands, not decimals (2.1.321 is neither, and stays).
-    const t = escaped(rules.thousands);
+    const t = escapeRegExp(rules.thousands);
     const other = rules.thousands === '.' ? ',' : '\\.';
     out = out.replace(new RegExp(`(?<![\\d.,])\\d{1,3}(?:${t}\\d{3})+(?![\\d${t}]|${other}\\d)`, 'g'), (n) => n.split(rules.thousands!).join(''));
   }

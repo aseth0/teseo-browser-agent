@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { ChatRender } from '../../storage/settings-types';
-import { DIAGRAM_ICON, JIRA_ICON, MARKDOWN_ICON, TECH_ICON, TEXT_ICON } from '../../ui/icons';
+import { DIAGRAM_ICON, JIRA_ICON, JSON_ICON, MARKDOWN_ICON, TECH_ICON, TEXT_ICON } from '../../ui/icons';
 import { Popover } from '../../ui/Popover';
 
 // How the chat is shown: one button that opens the choice.
@@ -10,6 +10,7 @@ const RENDER_MODES: { value: ChatRender; label: string; icon: ReactNode }[] = [
   { value: 'jira', label: 'Jira markup', icon: JIRA_ICON }, // to paste in an issue or a comment
   { value: 'tech', label: 'Layers', icon: TECH_ICON }, // with the requests sent to the model
   { value: 'diagrams', label: 'Diagrams', icon: DIAGRAM_ICON }, // each turn's steps drawn above its answer
+  { value: 'json', label: 'JSON', icon: JSON_ICON }, // the conversation as the next request sends it, as a JSON tree
 ];
 
 // The view saved, as this build shows it: one it does not have (saved by another build of the

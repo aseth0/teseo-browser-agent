@@ -81,6 +81,10 @@ export function openSidePanel(tab: { id?: number; windowId: number }, follows: b
   return opened;
 }
 
+// A tab whose window turned out to have no side panel (widget/no-panel), opened one with the pin off: not
+// noted as having one, which it never showed.
+export const forgetTabPanel = (tabId: number) => noteTabPanel(tabId, false);
+
 // The pin turned on from a tab's panel: the window's panel opens in its place, the tab's own off first
 // (or the browser would keep showing it there). Run by the background, in the message the click sent
 // (OPEN_WINDOW_PANEL): turning the tab's panel off closes it, and in it the browser would not take the

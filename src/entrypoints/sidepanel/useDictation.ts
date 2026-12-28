@@ -22,7 +22,9 @@ import { chunkRecorder, levelMeter } from '../../voice/recorder';
 import { startSession, type Session, type SessionEnd } from '../../voice/session';
 import { silenceText, voiceTarget, type VoiceTarget } from '../../voice/settings';
 import type { ProviderConfig } from '../../storage/settings';
-import { dictationOptions, transcribe } from '../../voice/transcribe';
+import { dictationChunk } from '../../voice/compose';
+import type { DictationCompare } from '../../voice/protocol';
+import { dictationOptions } from '../../voice/transcribe';
 import type { ComposerHandle } from './MentionComposer';
 
 export type DictationState = 'idle' | 'starting' | 'recording' | 'finishing';
@@ -54,7 +56,8 @@ function endNote(end: SessionEnd, silenceMs: number): string | undefined {
 // The microphone released.
 const release = (stream: MediaStream) => stream.getTracks().forEach((t) => t.stop());
 
-export function useDictation({ composer, setInput, conversationId }: { composer: RefObject<ComposerHandle | null>; setInput: (update: (now: string) => string) => void; conversationId: string }): Dictation {
+// `chat`: the conversation's model, which composes with Compare transcriptions on (voice/compare).
+export function useDictation({ composer, setInput, conversationId, chat }: { composer: RefObject<ComposerHandle | null>; setInput: (update: (now: string) => string) => void; conversationId: string; chat?: { providerId?: string; model?: string } }): Dictation {
   const { settings } = useSettingsContext();
   const [state, setState] = useState<DictationState>('idle');
   const [note, setNote] = useState<string>();
@@ -107,6 +110,9 @@ export function useDictation({ composer, setInput, conversationId }: { composer:
     const target = voiceTarget(settings);
     const { provider, model } = target;
     if (!provider || !model) return setNote(NO_MODEL_NOTE);
+    const compare: DictationCompare | undefined = target.compareModel
+      ? { model: target.compareModel, ...(chat?.providerId && chat.model && { chatProviderId: chat.providerId, chatModel: chat.model }) }
+      : undefined;
     setState('starting');
     const fail = (why: { note?: string; problem?: MicProblem }) => {
       if (run.current !== mine) return;
@@ -126,7 +132,7 @@ export function useDictation({ composer, setInput, conversationId }: { composer:
       setHeard(undefined);
       setNote(endNote(end, target.silenceStopMs));
     };
-    if (FLOATING) return startOffscreen(mine, target, provider, model, fail, onEnd);
+    if (FLOATING) return startOffscreen(mine, target, provider, model, compare, fail, onEnd);
     let stream: MediaStream;
     try {
       stream = await openMic((c) => navigator.mediaDevices.getUserMedia(c), target.deviceId);
@@ -147,7 +153,7 @@ export function useDictation({ composer, setInput, conversationId }: { composer:
       peak: meter.peak,
       send: (audio, tail) => {
         out(1);
-        return transcribe(provider, audio, { ...dictationOptions({ ...target, model }, tail), conversationId }, requests.signal).finally(() => out(-1));
+        return dictationChunk(provider, audio, { ...dictationOptions({ ...target, model }, tail), conversationId }, compare, requests.signal).then((r) => r.text).finally(() => out(-1));
       },
       silenceLevel: target.silenceLevel,
       silenceStopMs: target.silenceStopMs,
@@ -164,7 +170,7 @@ export function useDictation({ composer, setInput, conversationId }: { composer:
   };
 
   // Floating: the same, recorded in the offscreen document.
-  const startOffscreen = async (mine: number, target: VoiceTarget, provider: ProviderConfig, model: string, fail: (why: { note?: string; problem?: MicProblem }) => void, onEnd: (end: SessionEnd) => void) => {
+  const startOffscreen = async (mine: number, target: VoiceTarget, provider: ProviderConfig, model: string, compare: DictationCompare | undefined, fail: (why: { note?: string; problem?: MicProblem }) => void, onEnd: (end: SessionEnd) => void) => {
     let remote: RemoteDictation;
     let heardLevel = 0;
     try {
@@ -179,6 +185,7 @@ export function useDictation({ composer, setInput, conversationId }: { composer:
         silenceLevel: target.silenceLevel,
         ...(Number.isFinite(target.silenceStopMs) && { silenceStopMs: target.silenceStopMs }),
         conversationId,
+        ...(compare && { compare }),
       }, { insert: heardNow, onEnd, level: (l) => void (heardLevel = l), pending: (n) => mounted.current && setPending(n), stopping });
     } catch (e) {
       const problem = micProblem(e);

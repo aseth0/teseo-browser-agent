@@ -4,7 +4,7 @@ import { text } from '../../core/model-texts';
 import { namedTab } from '../../core/util';
 import { fields } from '../define';
 
-export const tabIdProp = { tabId: { type: 'number', description: "Tab from browser__list_tabs; default: this chat's tab (workingOn), even if the user switched." } };
+export const tabIdProp = { tabId: { type: 'number', description: "Tab from browser__list_tabs; default: workingOn, this chat's tab." } };
 
 // For Tool.tabOf: the tab the policy judges the call by (none: the panel's).
 export const tabOfArgs = (args: unknown): number | undefined => namedTab(args);

@@ -5,10 +5,16 @@ import type { ReactNode } from 'react';
 import { autoInjectGlobal, type AutoInjectKind } from '../context/auto-inject';
 import { historyOn, includePageOn, memoryOn, mentionsOn, withAutoAttach, type MentionKind } from '../storage/settings-select';
 import { Switch } from './Collection';
-import { SectionHead, SectionTabs, StatStrip } from './SectionParts';
+import { MatchCard, MatchCards, SectionHead, SectionTabs, StatStrip } from './SectionParts';
+import { NumberField } from './NumberField';
+import { SESSION_RANGES, sessionStoreOf } from '../session-store/settings';
+import { SESSION_ATTACH_DEFAULTS, sessionAttachOf } from '../session-store/attach-settings';
+import { AutoAttachCard } from './AutoAttachBlock';
+import { semanticTarget } from '../memory/semantic';
 import { SectionTop } from './SectionTop';
 import { GoTo } from './text-pages';
 import type { PatchSectionProps as Props } from './useSettings';
+import { numberText } from '../core/util';
 
 // The kinds whose switch is their section's auto-attach (its own page has the same one).
 const AUTO_ATTACH_SWITCH: Partial<Record<AutoInjectKind, ['memory' | 'bookmarks' | 'history', 'enabled' | 'steps']>> = {
@@ -95,6 +101,54 @@ function autoInjectRows({ settings, onChange }: Props) {
   return { fromPage, byMatch, mentions };
 }
 
+// Settings → Auto-inject → Session store (session-store/): its switch, its two numbers and the parts
+// attached on their own (session-store/attach).
+function SessionStoreTab({ settings, onChange }: Props) {
+  const stored = settings.sessionStore ?? {};
+  const store = sessionStoreOf(settings.sessionStore);
+  const set = (change: Partial<typeof stored>) => onChange({ sessionStore: { ...stored, ...change } });
+  const off = !store.enabled;
+  return (
+    <>
+      <p className="hint">
+        A long text the conversation was given (a tool's result, a file, a PDF, a tab's audio or a recording you attached) goes whole to the
+        model for a few requests, then only as a one-line reference like <code>[s3 · …]</code>. It stays within reach for the session: the
+        model reads it again with <code>session__read</code>, finds text in everything kept with <code>session__search</code> and counts with{' '}
+        <code>session__count</code>, which take the place of <code>tools__read_more</code>. The chat keeps everything whole and shows each
+        reference as a small badge. The chat's ✨ menu leaves it out of one conversation.
+      </p>
+      <SwitchRows label="Session store" rows={[{
+        key: 'sessionStore', label: 'Session store', on: store.enabled, set: (enabled) => set({ enabled }), page: ['compaction', 'Compaction'],
+        about: 'Off: every result goes as Compaction → During a turn says, and a cut is read on with tools__read_more.',
+      }, {
+        key: 'sessionMeaning', label: 'Also match by meaning', sub: off, on: !!stored.meaning, set: (meaning) => set({ meaning }), page: ['memory', 'Memory'],
+        blocked: off ? 'The session store is off' : !semanticTarget(settings) ? "Memory's Semantic search is not set up" : undefined,
+        about: <>The parts of references are also matched to your message by meaning, with Memory's Semantic search (its model and its
+          Meaning needed), and <code>session__search</code> finds by meaning too. It sends what the conversation was given (pages, results,
+          files) to the embeddings provider, each part once, in the background; the vectors last until the browser closes. Between the
+          model's steps, by words only. The chat's ✨ menu (Match by meaning) leaves it out of one conversation.</>,
+      }]} />
+      <MatchCards>
+        <MatchCard title="Sent whole for" about="Requests to the model that carry it whole (yours and the model's own after a tool), then its reference" off={off}
+          value={<>{store.wholeFor} <span className="match-card-unit">{store.wholeFor === 1 ? 'request' : 'requests'}</span></>}>
+          <input type="range" min={SESSION_RANGES.wholeFor[0]} max={SESSION_RANGES.wholeFor[1]} value={store.wholeFor} aria-label="Sent whole for, requests"
+            disabled={off} onChange={(e) => set({ wholeFor: Number(e.target.value) })} />
+        </MatchCard>
+        <MatchCard title="Stays whole when shorter than" about="Shorter texts always go whole and get no reference" off={off}
+          value={<>{numberText(store.minChars)} <span className="match-card-unit">characters</span></>}>
+          <NumberField className="narrow-input" min={SESSION_RANGES.minChars[0]} max={SESSION_RANGES.minChars[1]} value={stored.minChars}
+            placeholder={String(store.minChars)} label="Stays whole when shorter than, characters" disabled={off} onSave={(minChars) => set({ minChars })} />
+        </MatchCard>
+        <AutoAttachCard auto={{ ...stored.autoAttach, enabled: sessionAttachOf(stored).enabled }} defaults={SESSION_ATTACH_DEFAULTS} label="Attach what matches"
+          rangeLabel="Match needed for a part" onChange={(change) => set({ autoAttach: { ...stored.autoAttach, ...change } })}
+          about={<>With your message, and after the results of each of the model's steps, the parts (about 1,000 characters) of its references
+            that match what you wrote, what the model wrote or the arguments of its calls, as excerpts it can read whole with{' '}
+            <code>session__read</code>. Never what the request already carries; each part at most once a turn, left out after as many requests as its reference.</>} />
+      </MatchCards>
+    </>
+  );
+}
+
 const onOf = (rows: Row[]) => rows.filter((r) => !r.sub && r.on).length;
 const mainOf = (rows: Row[]) => rows.filter((r) => !r.sub).length;
 
@@ -111,6 +165,7 @@ export function AutoInjectSection(props: Props) {
         { label: 'From the page', value: <>{onOf(fromPage)} <span className="stat-of">/ {mainOf(fromPage)} on</span></>, sub: 'The page, and what its site has' },
         { label: 'By a match', value: <>{onOf(byMatch)} <span className="stat-of">/ {mainOf(byMatch)} on</span></>, sub: steps.length ? `Also between steps: ${steps.join(', ')}` : "Not between the model's steps" },
         { label: 'Mentions', value: <>{onOf(mentions)} <span className="stat-of">/ {mentions.length} on</span></>, sub: 'Attached when you write them' },
+        { label: 'Session store', value: sessionStoreOf(props.settings.sessionStore).enabled ? 'On' : 'Off', sub: sessionStoreOf(props.settings.sessionStore).enabled ? `Whole for ${sessionStoreOf(props.settings.sessionStore).wholeFor} requests, then a reference` : 'Every result whole, as Compaction says' },
       ]} />
       <SectionTabs label="Auto-inject" tabs={[
         { id: 'page', label: 'From the page', render: () => <SwitchRows rows={fromPage} label="Sent from the page and its site" /> },
@@ -126,6 +181,7 @@ export function AutoInjectSection(props: Props) {
             <SwitchRows rows={mentions} label="Mentions" />
           </>,
         },
+        { id: 'session', label: 'Session store', render: () => <SessionStoreTab {...props} /> },
         { id: 'limits', label: 'Limits', render: () => <SectionTop page="auto-inject" /> },
       ]} />
     </section>

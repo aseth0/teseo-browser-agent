@@ -16,18 +16,20 @@ import { withDebugger } from '../devtools/cdp';
 import { hasEverySite } from '../page/granted';
 import { CAPTURE_OPEN_CHAT } from '../core/protocol';
 import { handoff, type HandoffTo } from '../core/handoff';
-import { WIDGET_FLOAT, WIDGET_HIDE } from '../widget/protocol';
+import { chatWithoutPanel } from '../widget/no-panel';
+import { hideWidget } from '../widget/hide';
+import { WIDGET_FLOAT } from '../widget/protocol';
 import { crop, dragArea, type Area } from './area';
 import { askToOpenChat, layoutSettled, noticeInPage, pageMetrics, scrollPageTo } from './page';
 import { chatTarget, leftOutNote, pagePlan } from './plan';
 import { CHAT_ATTACH, type CaptureKind, type ImagesPayload } from './protocol';
 
 type Tab = { id: number; windowId: number };
-// What the background gives it (background/capture-host): whether the chat floats on a tab
-// (background/floating-tabs), the pin's mode (background/panel-mode), whether a window's side panel
+// What the background gives it (background/capture-host): whether the chat for a tab is the one on its
+// page (background/floating-tabs), the pin's mode (background/panel-mode), whether a window's side panel
 // shows (background/panel-windows), and the settings as the worker applies them (background/settings).
 export interface CaptureDeps {
-  floatingNow: (tabId: number) => boolean;
+  chatOnPage: (tabId: number) => boolean;
   panelFollowsNow: () => boolean | undefined;
   panelShownIn: (windowId: number) => boolean;
   settingsNow: () => Promise<unknown>;
@@ -53,7 +55,7 @@ export function startCapture(kind: CaptureKind, tab: Tab, how: How, deps: Captur
   if (running.has(tab.id)) return Promise.resolve();
   running.add(tab.id);
   const follows = deps.panelFollowsNow();
-  const { panel, to } = chatTarget(tab.id, deps.floatingNow(tab.id), follows);
+  const { panel, to } = chatTarget(tab.id, deps.chatOnPage(tab.id), follows);
   const first = panel && kind !== 'section' && !(follows !== false && deps.panelShownIn(tab.windowId));
   const opened = first ? openSidePanel(tab, follows, false, 'capture').catch((e: unknown) => console.error('[capture]', e)) : Promise.resolve();
   return opened.then(() => captureInto(kind, tab, to, first, how, deps)).finally(() => running.delete(tab.id));
@@ -62,7 +64,10 @@ export function startCapture(kind: CaptureKind, tab: Tab, how: How, deps: Captur
 // `opened`: the side panel opened for it, which narrows the page: captured once its layout settled.
 // Without the access it needs, nothing is captured: the chat says why, or the page does for a section
 // (no chat could be opened for it there, the key's gesture gone).
-async function captureInto(kind: CaptureKind, tab: Tab, to: HandoffTo, opened: boolean, how: How, deps: CaptureDeps) {
+async function captureInto(kind: CaptureKind, tab: Tab, asked: HandoffTo, opened: boolean, how: How, deps: CaptureDeps) {
+  // A window without a side panel (an installed app's), which the worker did not know yet
+  // (background/floating-tabs: just started) or whose page shows no widget.
+  const to = await chatWithoutPanel(tab, asked);
   if (how.pageKey && !(await hasEverySite())) {
     if (kind === 'section' && to.tab === undefined) return void (await bestEffort(inPage(tab.id, noticeInPage, NO_ACCESS), 'capture'));
     return handOver(tab.id, to, { images: [], note: NO_ACCESS });
@@ -83,7 +88,7 @@ async function captureInto(kind: CaptureKind, tab: Tab, to: HandoffTo, opened: b
   }
   await handOver(tab.id, to, attach);
   // The side panel opened from the page, while the drag's gesture lasts, or else from a button by the section.
-  if (to.tab === undefined && area) await bestEffort(inPage(tab.id, askToOpenChat, CAPTURE_OPEN_CHAT, area), 'capture');
+  if (to.tab === undefined && !to.full && area) await bestEffort(inPage(tab.id, askToOpenChat, CAPTURE_OPEN_CHAT, area), 'capture');
 }
 
 // To the chat that is to attach it; the one floating on the page shown, unfolded, with what it got.
@@ -91,10 +96,6 @@ async function handOver(tabId: number, to: HandoffTo, attach: Omit<ImagesPayload
   await browser.storage.session.set({ [CHAT_ATTACH]: handoff<ImagesPayload>({ kind: 'images', ...attach }, to) });
   if (to.tab !== undefined) await bestEffort(sendTab(tabId, { type: WIDGET_FLOAT }), 'capture');
 }
-
-// The bubble and the floating chat off the page while it is captured (answered once painted so); no
-// widget there, nothing to hide.
-const hideWidget = (tabId: number, hidden: boolean) => sendTab(tabId, { type: WIDGET_HIDE, hidden }).catch(() => undefined);
 
 // The visible part, or the whole page (a section is dragged first: captureInto).
 const shoot = async (kind: CaptureKind, tab: Tab): Promise<Shot> => (kind === 'full-page' ? fullPage(tab) : { images: [await visible(tab)] });

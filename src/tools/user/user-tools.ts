@@ -100,15 +100,18 @@ export function userTools(): Tool[] {
       name: 'user.plan',
       description:
         'Use this at the start of any task with several steps, before acting. Shows the user your plan for a task, with as many steps or phases as you think it needs, and how it goes. Send the whole list every time, each step "pending", ' +
-        '"in_progress" or "done", with one step in progress at a time; update it as you go.',
+        '"in_progress" or "done", with one step in progress at a time; update it as you go. It can go in the same step as other tool calls. ' +
+        'A step may have a `detail`: one short sentence on what it involves or how you will check it, only when the title alone does not say it. ' +
+        'The plan may have a `goal`: the task in one short sentence.',
       inputSchema: {
         type: 'object',
         properties: {
+          goal: { type: 'string' },
           steps: {
             type: 'array',
             items: {
               type: 'object',
-              properties: { title: { type: 'string' }, status: { type: 'string', enum: ['pending', 'in_progress', 'done'] } },
+              properties: { title: { type: 'string' }, status: { type: 'string', enum: ['pending', 'in_progress', 'done'] }, detail: { type: 'string' } },
               required: ['title', 'status'],
             },
           },
@@ -125,9 +128,9 @@ export function userTools(): Tool[] {
     {
       name: 'chat.compact',
       description:
-        'Compacts this conversation when the current turn ends: from the next message on, the earlier turns go to you trimmed and summarized, ' +
-        'while the chat and the saved conversation keep them whole. Use it when the user asks, or on your own when the conversation has grown long ' +
-        'and its earlier turns are no longer needed in full (for example, before starting an unrelated task). Call it once, then finish the turn.',
+        "Compacts this conversation now, as the user's Compact now does: everything so far is replaced, for you, by a summary, and you go on from it in the same turn. " +
+        'The chat and the saved conversation keep every message whole. Use it when the user asks, when the context line says the window is filling up, ' +
+        'or before starting an unrelated task. What the summary does not keep is gone for you.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -139,11 +142,9 @@ export function userTools(): Tool[] {
       },
       source: 'user',
       effect: 'read', // nothing is lost: only what goes to the model changes
-      // The side panel compacts once the turn ends (sidepanel/useCompaction), with the call's instructions (compactCall).
-      run: async (_args, ctx) => {
-        interact(ctx);
-        return { type: 'text', text: text('result.compact_scheduled') };
-      },
+      // The run compacts once the step's calls end (core/agent-loop, LoopContext.compact), with the call's
+      // instructions; the chat's side panel when the turn ends, had the run not (sidepanel/useCompaction, compactCall).
+      run: async () => ({ type: 'text', text: text('result.compact_scheduled') }),
     },
   ];
 }

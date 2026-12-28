@@ -3,7 +3,7 @@ import { HELLO, HOST, PORT, QUIET_MS, stored, T, waitFor } from '../lib.mjs';
 import { mock } from '../mock/state.mjs';
 import { recordClipboard, toolCount } from './helpers.mjs';
 import { SCANNED_PDF, TEXT_PDF } from '../pdf-fixtures.mjs';
-import { ACTIONS, AFTER, BEFORE, BETWEEN, CHAT_VIEW, CHECK, EXPECT, MESSAGES, MID_TURN, MODEL_OF, TEMPLATES } from './tables.mjs';
+import { ACTIONS, AFTER, BEFORE, BETWEEN, CARD, CHAT_VIEW, CHECK, CONVERSATIONS, EXPECT, MESSAGES, MID_TURN, MODEL_OF, PAGES, RUN, SESSION_STORE, SITE_POLICIES, TEMPLATES } from './tables.mjs';
 
 // The conversation as saved, once it is: the panel saves it after the turn's last render, so the answer on
 // screen does not mean it is stored yet.
@@ -20,6 +20,15 @@ Object.assign(TEMPLATES, {
     body: 'Product: {{ page | one: "h1" }}\n{%- assign links = page | select: "nav a" %}\n{%- for l in links %}\n- {{ l }} · {{ l | attr: "href" }}\n{%- endfor %}' }] }],
 });
 // UI steps to run after the conversation, before reading the UI.
+// The page bar's matches list one by this name (a site skill or template): opened, then closed again.
+const matchesList = async (page, name) => {
+  await page.getByRole('button', { name: /^Matches on this site: / }).click();
+  const list = page.getByRole('group', { name: 'Matches on this site' });
+  const shown = await list.innerText();
+  await page.keyboard.press('Escape');
+  if (!shown.includes(name)) throw new Error(`the page bar's matches lack ${name}: ${shown.replace(/\s+/g, ' ').slice(0, 200)}`);
+};
+
 Object.assign(AFTER, {
   // The turn stops at the step limit, says so, and Continue picks it up without a new message. Its ▾
   // (from the keyboard) lets the next turn's run go past the default, for that run only: the turn
@@ -69,23 +78,31 @@ Object.assign(AFTER, {
       await page.keyboard.press('Escape');
     }
   },
-  // The chip opens what the template sends and how each variable did.
+  // The page bar's matches open to the template, and its row to what it sends and how each variable did.
   'page-template': async (page) => {
-    await page.getByRole('button', { name: /^Site template "test-template"/ }).click();
+    const matches = page.getByRole('button', { name: /^Matches on this site: 1 site template/ });
+    await matches.click();
+    const template = page.getByRole('button', { name: /^Site template "test-template"/ });
+    const said = (await template.innerText()).replace(/\s+/g, ' ');
+    if (!said.includes('test-template · main') || !said.includes('4 found')) throw new Error(`template row: ${said}`);
+    await template.click();
     // Opening it reads the page again: the details are there once read.
     await page.locator('.template-details').getByText('Sent with your next message').waitFor({ timeout: T.medium });
     // What it sends first; the diagnosis folded under its line (everything found), open on a click.
     const details = page.locator('.template-details');
     const shown = await details.innerText();
-    if (shown.indexOf('Sent with your next message') > shown.indexOf('Diagnosis') || !/Diagnosis · \d+ lookups?, all found/.test(shown) || shown.includes('main:2 select')) throw new Error(`chip details: ${shown.slice(0, 300)}`);
+    if (shown.indexOf('Sent with your next message') > shown.indexOf('Diagnosis') || !/Diagnosis · \d+ lookups?, all found/.test(shown) || shown.includes('main:2 select')) throw new Error(`template details: ${shown.slice(0, 300)}`);
     await details.getByText('Diagnosis').click();
     await details.getByText('main:2 select "nav a": 3 elements').waitFor({ timeout: T.short });
-    // With the page not sent ("Page" off here; an agent not given the site too), the chip says so.
+    // With the page not sent ("Page" off here; an agent not given the site too), the button and the row say so.
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /^Attach the active page to each message: on/ }).click();
-    const withheld = page.getByRole('button', { name: /^Not sent: "Page" is off\. Site template "test-template"/ });
-    await withheld.waitFor({ timeout: T.short });
-    if (!(await withheld.innerText()).includes('test-template')) throw new Error(`withheld chip: ${await withheld.innerText()}`);
+    const withheld = page.getByRole('button', { name: /^Matches on this site: 1 site template \(not sent: "Page" is off/ });
+    await withheld.click();
+    const row = page.getByRole('button', { name: /^Not sent: "Page" is off\. Site template "test-template"/ });
+    await row.waitFor({ timeout: T.short });
+    if (!(await row.innerText()).includes('test-template')) throw new Error(`withheld row: ${await row.innerText()}`);
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /^Attach the active page to each message: off/ }).click();
   },
   // The model's template is stored as the model's.
@@ -93,13 +110,17 @@ Object.assign(AFTER, {
     const templates = await stored(page, 'templates');
     const saved = templates?.user.find((t) => t.name === 'shop-product');
     if (saved?.createdBy !== 'model' || saved.views[0]?.body !== 'Product: {{ page | one: "h1" }}' || saved.views[0].replacePage) throw new Error(`saved template: ${JSON.stringify(saved)}`);
+    await matchesList(page, 'shop-product'); // it matches the page at once
   },
   // The saved skill is stored as the model's, and the card showed it whole without "always".
   'skill-save': async (page) => {
     const skills = await stored(page, 'skills');
     const saved = skills.user.find((s) => s.name === 'shop-buy');
     if (saved?.createdBy !== 'model' || !saved.body.includes('{{selector:#cart}}')) throw new Error(`saved skill: ${JSON.stringify(saved)}`);
+    await matchesList(page, 'shop-buy'); // it matches the page at once
   },
+  // The site skill is among the page bar's matches.
+  'site-skill': (page) => matchesList(page, 'test-site'),
   // Layers: Sent under your message and under each answer whose tools ran, Received under each answer.
   'tech-view': async (page) => {
     await page.getByRole('button', { name: 'Show the chat as: Markdown' }).click();
@@ -156,17 +177,24 @@ Object.assign(AFTER, {
     if (r.composerBottom > r.height + 1) throw new Error(`the composer is outside the window: ${JSON.stringify(r)}`);
   },
   'context-usage': (page) => page.getByTitle(/^Context:/).click(),
-  // Page bar icons: the conversation JSON as sent (with the hidden page block), and raw replies.
+  // The chat as JSON: the next request as a tree (with the hidden page block), which folds; raw replies.
   'chat-view': async (page) => {
-    await page.getByRole('button', { name: 'Show the conversation as sent to the model (JSON)' }).click();
-    const json = await page.locator('.chat-json pre').innerText();
+    if (await page.getByRole('button', { name: /as sent to the model \(JSON\)/ }).count()) throw new Error('the page bar still has the JSON button');
+    await page.getByRole('button', { name: 'Show the chat as: Markdown' }).click();
+    await page.getByRole('menuitemradio', { name: 'JSON' }).click();
+    const layer = page.locator('.chat-json');
+    const json = await layer.locator('.json-tree').innerText({ timeout: T.medium });
     for (const want of ['"role": "system"', '"content": "hello 1\\n<untrusted_page_content', '"role": "assistant"']) {
-      if (!json.includes(want)) throw new Error(`conversation JSON lacks ${want}`);
+      if (!json.includes(want)) throw new Error(`the next request's JSON lacks ${want}`);
     }
-    const summary = page.locator('.chat-json > summary > span').first();
-    await summary.click();
-    if ((await page.locator('.chat-json').getAttribute('open')) !== null) throw new Error('the conversation JSON does not collapse');
-    await summary.click();
+    // A message folds in the tree; the layer folds whole.
+    const message = layer.locator('.json-tree > details > .json-children > details').first();
+    await message.locator('> summary').click();
+    if ((await message.getAttribute('open')) !== null) throw new Error('a message of the JSON tree does not fold');
+    if (!(await layer.getByRole('button', { name: 'Download the JSON' }).count())) throw new Error('the JSON view has no download');
+    if (await page.locator('.msg.assistant').count()) throw new Error('the JSON view still shows the bubbles');
+    await page.getByRole('button', { name: 'Show the chat as: JSON' }).click();
+    await page.getByRole('menuitemradio', { name: 'Markdown' }).click();
     // One selector for how replies are shown: Markdown (default) or plain text.
     await page.getByRole('button', { name: 'Show the chat as: Markdown' }).click();
     await page.getByRole('menuitemradio', { name: 'Plain text' }).click();
@@ -207,14 +235,11 @@ AFTER['context-learned'] = async (page) => {
   const windows = async () => (await stored(page, 'settings')).contextWindows;
   if (!(await waitFor(async () => (await windows())?.['env|context-learned'] === 32000, T.short))) throw new Error(`stored: ${JSON.stringify(await windows())}`);
 };
-// Compacted from the meter: a line says it is summarizing; then a divider where the turns it kept
-// start, with the summary, and a mark at the bottom whose link opens it; the next message goes with
-// it, and its layer says so.
-// Compacted from the meter without a summary: the next message goes with the first turn trimmed.
+// Compacted from the meter without a summary: the next message goes with everything before it trimmed.
 AFTER['compaction-trim'] = async (page) => {
   await page.getByTitle(/^Context:/).click();
   await page.getByRole('button', { name: 'Compact now' }).click();
-  await page.locator('.compaction-mark').waitFor({ timeout: T.long });
+  await page.locator('.compaction-divider').waitFor({ timeout: T.long });
   await page.keyboard.press('Escape');
   await page.getByPlaceholder(/Ask something/).fill('hello 3');
   await page.getByPlaceholder(/Ask something/).press('Enter');
@@ -222,34 +247,42 @@ AFTER['compaction-trim'] = async (page) => {
   const sees = await page.getByText(/TRIMMED SEES/).innerText().catch(() => '');
   if (sees) throw new Error(sees.slice(0, 300));
 };
-// The model called chat.compact with instructions in the third turn: compacted once it ended, the
-// summary written with them, and the mark says so; the next message goes with the summary.
+// The model called chat.compact with instructions in the third turn: compacted at once, the summary
+// written with them, and the turn goes on from it; the divider says so, and the next message goes after
+// the summary.
 AFTER['compaction-tool'] = async (page) => {
-  const mark = page.locator('.compaction-mark');
-  await mark.waitFor({ timeout: T.long });
-  if ((await mark.getAttribute('title')) !== 'Instructions: "keep FOCUS-7"') throw new Error(`mark title: ${await mark.getAttribute('title')}`);
+  const divider = page.locator('.compaction-divider');
+  await divider.waitFor({ timeout: T.long });
+  const title = await divider.locator('> summary').getAttribute('title');
+  if (!title?.endsWith('Instructions: "keep FOCUS-7"')) throw new Error(`divider title: ${title}`);
+  if (!(await divider.locator('> summary').innerText()).includes('Compacted · 3 turns')) throw new Error(`divider: ${await divider.innerText()}`);
   if (await page.getByText(/SUMMARY SEES/).count()) throw new Error('the summary request lacked the instructions');
+  const saved = await savedConversation(page);
+  const on = saved.history.find((m) => m.compaction);
+  if (on?.role !== 'tool' || !on.compaction.through || on.compaction.summary !== 'SUMMARY-FOCUS') throw new Error(`saved compaction: ${JSON.stringify(on?.compaction)} on ${on?.role}`);
   await page.getByPlaceholder(/Ask something/).fill('hello 4');
   await page.getByPlaceholder(/Ask something/).press('Enter');
   await page.getByText(/TOOL COMPACTED (OK|SEES)/).waitFor({ timeout: T.long });
-  if (await page.locator('.compaction-mark').count() !== 1) throw new Error('compacted more than once');
+  if (await page.locator('.compaction-divider').count() !== 1) throw new Error('compacted more than once');
 };
+// Compacted from the meter: a line says it is summarizing; then a divider where it ran, with the
+// summary; the next message goes with it in place of everything before, and its layer says so.
 AFTER.compaction = async (page) => {
   await page.getByTitle(/^Context:/).click();
   await page.getByRole('button', { name: 'Compact now' }).click();
-  await page.locator('.compaction-status').getByText('Compacting 2 earlier turns: summarizing with').waitFor({ timeout: T.medium });
+  await page.locator('.compaction-status').getByText('Compacting 3 turns: summarizing with').waitFor({ timeout: T.medium });
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/compaction-running.png` });
-  await page.locator('.compaction-divider').waitFor({ timeout: T.long });
+  const divider = page.locator('.compaction-divider');
+  await divider.waitFor({ timeout: T.long });
   if (await page.locator('.compaction-status').count()) throw new Error('the line stayed after compacting');
   await page.keyboard.press('Escape');
-  const mark = page.locator('.compaction-mark');
-  if (!(await mark.innerText()).includes('Compacted here · 2 turns')) throw new Error(`mark: ${await mark.innerText()}`);
-  await mark.getByRole('button', { name: '↑ Show where' }).click();
-  if (!(await page.locator('.compaction-divider').evaluate((d) => d.open))) throw new Error('the link did not open the divider');
+  if (!(await divider.locator('> summary').innerText()).includes('Compacted · 3 turns')) throw new Error(`divider: ${await divider.innerText()}`);
+  if (await page.locator('.compaction-mark').count()) throw new Error('a mark besides the divider');
+  await divider.locator('> summary').click();
   if (!(await page.locator('.compaction-body').innerText()).includes('SUMMARY-OK')) throw new Error('the divider lacks the summary');
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/compaction-done.png` });
   const saved = await savedConversation(page);
-  if (!saved.history.some((m) => m.compaction?.summary === 'SUMMARY-OK')) throw new Error('the compaction was not saved');
+  if (!saved.history.some((m) => m.compaction?.summary === 'SUMMARY-OK' && m.compaction.through)) throw new Error('the compaction was not saved');
   await page.getByPlaceholder(/Ask something/).fill('hello 4');
   await page.getByPlaceholder(/Ask something/).press('Enter');
   await page.getByText(/COMPACTED (OK|SEES)/).waitFor({ timeout: T.long });
@@ -259,12 +292,12 @@ AFTER.compaction = async (page) => {
   const last = page.locator('.messages details.layer.sent').last();
   const title = await last.locator('> summary .prompt-section-title').innerText();
   const note = await last.locator('.conv-compacted').innerText().catch(() => '');
-  if (!title.endsWith('· compacted') || !note.includes('Earlier turns went compacted: 2 turns')) throw new Error(`layer: ${title} / ${note}`);
-  // Each message's pieces as it went: the summary first, in the message of the first turn kept; all
-  // new, since the call before went uncompacted. The site skill's block went with a turn the summary
-  // replaced: your message carries it whole again, not its reminder.
+  if (!title.endsWith('· compacted') || !note.includes('Everything before went compacted: 3 turns')) throw new Error(`layer: ${title} / ${note}`);
+  // The message's pieces as it went: the summary first, then your message; all new, since the call
+  // before went uncompacted. The site skill's block went with a turn the summary replaced: your message
+  // carries it whole again, not its reminder.
   const pieces = (await last.locator('details.conv-msg.new .conv-piece-head > span:first-child').allInnerTexts()).join('|');
-  if (!pieces.startsWith('Summary of the earlier turns|Your message|Site skill reminder|Page block|Message time|Your message|Site skill "test-site"|Page block|Message time')) throw new Error(`compacted pieces: ${pieces}`);
+  if (!pieces.startsWith('Summary of the conversation so far|Your message|Site skill "test-site"|Page block|Message time')) throw new Error(`compacted pieces: ${pieces}`);
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/compaction-layers.png` });
   await page.getByRole('button', { name: 'Show the chat as: Layers' }).click();
   await page.getByRole('menuitemradio', { name: 'Markdown' }).click();
@@ -308,6 +341,25 @@ AFTER['image-upload'] = async (page) => {
   const image = saved.history[0].parts.find((p) => p.type === 'image');
   if (!image || image.data !== '') throw new Error(`saved image: ${JSON.stringify(image).slice(0, 100)}`);
 };
+// A picture attached is kept as it came, by its name: browser.attach_file gives it to a page's hidden input
+// through its label, then a text file the model writes to a drop zone. Confirmed each time, though the
+// site lets the agent act, and with no site policy to choose on the card.
+PAGES['attach-file'] = '/upload.html';
+SITE_POLICIES['attach-file'] = { [HOST]: 'auto' };
+MESSAGES['attach-file'] = 'put it on the page';
+ACTIONS['attach-file'] = { model: 'attach-file', answer: [{ button: 'Allow' }, { button: 'Allow' }], expect: 'ATTACH OK' };
+BEFORE['attach-file'] = async (page) => {
+  await page.getByLabel('Files to attach').setInputFiles({ name: 'red.png', mimeType: 'image/png', buffer: RED_PNG });
+  await page.locator('.attachment img').waitFor({ timeout: T.short });
+};
+CARD['attach-file'] = async ({ page, errors }) => {
+  const card = page.getByRole('alertdialog');
+  await card.getByRole('button', { name: 'More', exact: true }).click({ timeout: T.medium }).catch(() => undefined);
+  const said = await card.innerText({ timeout: T.medium }).catch(async () => `(no card) ${await page.locator('.messages').innerText()}`);
+  if (!said.includes('"red.png" (image/png, 73 B)') || !said.includes('attached by you')) errors.push(`attach card: ${said.slice(0, 300)}`);
+  if (await card.getByRole('button', { name: 'On this site ▾' }).count()) errors.push('the attach card offers a site policy');
+};
+
 // A PDF with text and one without (a scan), from the paperclip: the first goes as its pages' text,
 // the second as an image of its page, each with its chip; the saved conversation keeps their names only.
 EXPECT['pdf-attach'] = 'PDF OK';
@@ -719,7 +771,7 @@ CHECK['markdown'] = async ({ page, errors }) => {
 // policy with its longest label, the conversation's own, a selection) and content wider than the
 // panel in the messages, the page never gets wider than the panel, nor can it be scrolled sideways.
 TEMPLATES['narrow-panel'] = TEMPLATES['page-template'];
-ACTIONS['narrow-panel'] = { model: 'narrow-panel-with-a-rather-long-model-name', answer: [{ button: `Allow on ${HOST} ▾` }, { menuitem: 'In this conversation' }], expect: ['NARROW OK', 'this conversation'], policy: 'ask' };
+ACTIONS['narrow-panel'] = { model: 'narrow-panel-with-a-rather-long-model-name', answer: [{ button: "On this site ▾" }, { menuitem: 'In this conversation' }], expect: ['NARROW OK', 'this conversation'], policy: 'ask' };
 MESSAGES['narrow-panel'] = `Buy it ${'Unbroken'.repeat(30)}`;
 AFTER['narrow-panel'] = async (page) => {
   await page.locator('select[title*="may do on this site"]').selectOption('auto');
@@ -761,4 +813,100 @@ CHECK['narrow-panel'] = async ({ page, errors }) => {
     return seen;
   });
   if (guarded.wide > 0 || guarded.scrolled) errors.push(`something wider than the panel widens the page by ${guarded.wide}px and its button's focus scrolls it by ${guarded.scrolled}px`);
+};
+
+// Settings → Auto-inject → Session store → Attach what matches: the page read goes as its reference by the
+// third request, and the part your message matches is attached after the step's results; then a message
+// gets the part it matches. The chat shows each as a pill.
+SESSION_STORE['session-attach'] = { enabled: true };
+MESSAGES['session-attach'] = 'what is the refund policy for annual subscriptions?';
+EXPECT['session-attach'] = ['SESSION STEP OK', 'SESSION MESSAGE OK'];
+AFTER['session-attach'] = async (page) => {
+  if (!(await page.locator('.msg-auto-pill[title^="Session parts that match the model\'s step"]').count())) throw new Error('no pill for the parts attached after the step');
+  await page.getByPlaceholder(/Ask something/).fill('and the API limit of requests per minute?');
+  await page.getByPlaceholder(/Ask something/).press('Enter');
+  await page.getByText(/SESSION MESSAGE (OK|SEES)/).waitFor({ timeout: T.turn });
+  if (!(await page.locator('.msg-auto-pill[title^="Session parts that match your message"]').count())) throw new Error('no pill for the parts attached with the message');
+};
+
+// Session store → Also match by meaning (with Memory's Semantic search, the mock's /embeddings): the page read
+// two turns before is embedded by parts in the background, and a message with none of its words gets the
+// part about refunds by meaning, in its own block; the pill says so.
+SESSION_STORE['session-meaning'] = { enabled: true, meaning: true };
+BEFORE['session-meaning'] = (page) => page.evaluate(async () => {
+  const { settings } = await chrome.storage.local.get('settings');
+  settings.memory = { ...settings.memory, semantic: { enabled: true, providerId: 'env', model: 'embed' } };
+  await chrome.storage.local.set({ settings });
+});
+MESSAGES['session-meaning'] = 'read the handbook';
+EXPECT['session-meaning'] = ['READ IT', 'SESSION MEANING OK'];
+AFTER['session-meaning'] = async (page) => {
+  const send = async (text, answer) => {
+    await page.getByPlaceholder(/Ask something/).fill(text);
+    await page.getByPlaceholder(/Ask something/).press('Enter');
+    await page.getByText(answer).waitFor({ timeout: T.turn });
+  };
+  await send('thanks', 'YOU ARE WELCOME');
+  // Embedded in the background once the page is about to go as its reference.
+  if (!(await waitFor(async () => mock.embedded.some((texts) => texts.some((t) => t.includes('refunded within 30 days'))), T.medium))) throw new Error(`not embedded: ${JSON.stringify(mock.embedded).slice(0, 300)}`);
+  await send('can I get my money back?', /SESSION MEANING (OK|SEES)/);
+  const pill = page.locator('.msg-auto-pill[title^="Session parts that match your message"]');
+  if (!(await pill.count()) || !(await pill.last().getAttribute('title')).includes('by meaning')) throw new Error('no pill for the part attached by meaning');
+};
+
+// A long conversation's older turns are folded behind a mark (ui/chat/fold): 36 turns saved, the last 30
+// drawn. The mark says what is behind it and opens it; a chapter chosen from the list opens the fold to
+// it; what was opened folds again; and the turn sent then leaves one more behind the mark.
+const FOLD_DAY = (day) => new Date(new Date().getFullYear(), 2, day, 12).getTime();
+CONVERSATIONS['chat-fold'] = [{
+  id: 'aaaaaaaa-0000-4000-8000-00000000f01d', title: 'Thirty-six weeks', createdAt: Date.now() - 3_600_000, updatedAt: Date.now() - 60_000, site: 'shop.test', model: 'mock-model', turns: 36,
+  history: Array.from({ length: 36 }, (_, n) => [
+    { role: 'user', parts: [{ type: 'text', text: `FOLD-Q${n + 1}` }], phases: [{ id: `p${n}`, kind: 'start', label: 'Start', at: FOLD_DAY(n < 3 ? 1 : 2) }], ...(n === 1 && { chapter: 'Week two' }) },
+    { role: 'assistant', parts: [{ type: 'text', text: `FOLD-A${n + 1}` }] },
+  ]).flat(),
+}];
+MODEL_OF['chat-fold'] = 'basic';
+RUN['chat-fold'] = async ({ page, errors }) => {
+  const history = page.getByRole('button', { name: 'Conversation history', exact: true });
+  if (!(await history.count())) await page.locator('.topbar .bar-more').click();
+  await history.click();
+  await page.locator('.history-item').filter({ hasText: 'Thirty-six weeks' }).locator('.history-open').click();
+  const mark = page.getByRole('group', { name: 'Earlier turns, folded' });
+  const marked = async (text) => (await waitFor(async () => (await mark.innerText()).replace(/\s+/g, ' ').includes(text), T.medium)) || errors.push(`fold: the mark does not say "${text}": ${(await mark.innerText().catch(() => 'no mark')).replace(/\s+/g, ' ')}`);
+  const drawn = async (n, what) => (await waitFor(async () => (await page.locator('.msg.user').count()) === n, T.medium)) || errors.push(`fold: ${what}: ${await page.locator('.msg.user').count()} of your messages drawn, not ${n}`);
+  await marked('6 earlier turns · 1–2 Mar · 1 chapter');
+  await drawn(30, 'opened');
+  if (await page.getByText('FOLD-A6', { exact: true }).count()) errors.push('fold: a folded turn is drawn');
+  if (await mark.getByRole('button', { name: /Show 20 more/ }).count()) errors.push('fold: offers 20 more with 6 folded');
+  // The chapters list marks the folded one; choosing it draws from its turn on and brings it into view.
+  await page.getByRole('button', { name: 'Chapters (1)', exact: true }).click();
+  const chapter = page.getByRole('menuitem', { name: /Week two/ });
+  if (!(await chapter.innerText()).includes('folded')) errors.push('fold: the chapters list does not mark the folded chapter');
+  await chapter.click();
+  await marked('1 earlier turn');
+  await drawn(35, 'a chapter chosen');
+  if (!(await waitFor(() => page.getByRole('group', { name: 'Chapter: Week two' }).isVisible(), T.medium))) errors.push('fold: the chapter chosen is not in view');
+  const again = page.getByRole('button', { name: 'Fold again', exact: true });
+  if (!(await page.locator('.fold-again').innerText()).includes('35 of 36 turns shown')) errors.push('fold: the chip does not say how many are shown');
+  await again.click();
+  await marked('6 earlier turns');
+  await drawn(30, 'folded again');
+  if (await again.count()) errors.push('fold: the chip stays with nothing opened');
+  // To the chapter, and all of them.
+  await mark.getByRole('button', { name: /^To “\s*Week two\s*”$/ }).click();
+  await drawn(35, 'to the chapter');
+  await mark.getByRole('button', { name: 'Show all 1', exact: true }).click();
+  await drawn(36, 'all');
+  if (await mark.count()) errors.push('fold: the mark stays with every turn drawn');
+  await again.click();
+  await drawn(30, 'folded again from all');
+};
+CHECK['chat-fold'] = async ({ page, errors }) => {
+  // The turn sent is drawn, and the oldest drawn one went behind the mark.
+  const mark = (await page.getByRole('group', { name: 'Earlier turns, folded' }).innerText().catch(() => '')).replace(/\s+/g, ' ');
+  if (!mark.includes('7 earlier turns')) errors.push(`fold: after a turn, the mark says: ${mark}`);
+  if ((await page.locator('.msg.user').count()) !== 30) errors.push(`fold: after a turn, ${await page.locator('.msg.user').count()} of your messages drawn`);
+  // Saved whole: the fold is only what is drawn.
+  const saved = await savedConversation(page);
+  if (saved.history.filter((m) => m.role === 'user').length !== 37) errors.push(`fold: saved with ${saved.history.filter((m) => m.role === 'user').length} turns`);
 };

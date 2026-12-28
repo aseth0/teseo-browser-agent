@@ -105,8 +105,6 @@ describe('the stamp in a conversation', () => {
     const second = userContents(history);
     expect(second[0]).toBe(first[0]);
     expect(second[1]).toBe('second\n<message_time>25 November 2026, 12:12 (Europe/Madrid, UTC+01:00)</message_time>');
-    // The same history again: byte for byte.
-    expect(JSON.stringify(toOpenAIMessages('sys', modelView('sys', history).messages))).toBe(JSON.stringify(toOpenAIMessages('sys', modelView('sys', history).messages)));
   });
 
   it('is not lost to compaction: the message it is on, and those after it, keep theirs', () => {

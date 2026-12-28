@@ -2,17 +2,17 @@
 // (entrypoints/page-keys) or in one of the extension's own pages. A key the user pressed runs its
 // command (PAGE_KEY to the background, at once: the side panel opens only within the key press) and
 // the page never gets it. Heard first, before the page's own listeners, but not while Settings records
-// one (data-key-recorder).
+// one (data-key-recorder). The keys come from `source`: storage in the extension's own pages
+// (shortcuts/store storedKeys), the background in a web page (shortcuts/asked askedKeys).
 import { browser } from 'wxt/browser';
 import { PAGE_KEY } from '../core/protocol';
 import { sendRuntime } from '../core/runtime';
-import { commandFor, type PageKeys } from './keys';
-import { loadPageKeys, onPageKeysChanged } from './store';
+import { commandFor, type KeysSource, type PageKeys } from './keys';
 
-export function listenKeysSetHere(): () => void {
+export function listenKeysSetHere(source: KeysSource): () => void {
   let keys: PageKeys = {};
-  void loadPageKeys().then((got) => (keys = got), () => undefined);
-  const unwatch = onPageKeysChanged((got) => (keys = got));
+  void source.load().then((got) => (keys = got), () => undefined);
+  const unwatch = source.watch((got) => (keys = got));
 
   const onKey = (e: KeyboardEvent) => {
     // Cut off from the extension (reloaded under the page): the key is left to the new copy, and this one leaves.

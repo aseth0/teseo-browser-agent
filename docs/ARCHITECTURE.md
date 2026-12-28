@@ -147,11 +147,35 @@ one to find elements, and answers refs like the others):
 
 | tool | effect |
 |---|---|
-| `browser.read_page({ref?, depth?, filter?})` | read |
+| `browser.read_page({ref?, depth?, filter?, from?})` | read |
 | `browser.get_page_text()` · `browser.find({query})` · `browser.find_in_dom({selector, attr?})` · `browser.get_html({selector?, from?, maxChars?})` · `browser.get_structured_data()` · `browser.screenshot()` | read |
 | `browser.list_tabs({window?})` · `browser.scroll({ref?, direction})` | read |
-| `browser.click({ref})` · `browser.type({ref, text, clear?, submit?})` · `browser.select({ref, value})` | write |
-| `browser.press_key({key, ref?})` · `browser.navigate({url})` · `browser.switch_tab({tabId})` | write |
+| `browser.click({ref})` · `browser.type({ref, text \| edits, clear?, submit?})` · `browser.select({ref, value})` | write |
+| `browser.press_key({key, ref?})` · `browser.navigate({url, tabId?, keep_tab?})` · `browser.switch_to_tab({tabId})` | write |
+| `browser.attach_file({ref, files?, text_file?, how?})` | write, confirmed every call |
+
+**A field's whole text** (`tools/browser/field-edit`): the outline shows a field's value cut to 60 characters,
+and a code editor (CodeMirror 5 and 6, Monaco, Ace) keeps its text in a model of its own, draws only the lines on
+screen and types through a hidden input that holds little or none of it. So the outline names a code editor with
+its library and size, a long textarea with its size, and a named frame of another site as unreadable (notes the
+page script leaves, written in TEXT_DEFS by `page/field-notes`); `browser.read_page` on a field's ref gives its
+whole text (`from` to read on); `browser.type` and `devtools.type` take `edits` (`tools/text-edits`) instead of
+`text`, and change a code editor's text through the editor, never by typing at its caret. The editor's instance is
+in the page's own world: `page/editor-main`, injected there beside page-agent (`world: 'MAIN'`), answers the page
+script (`content/code-editor`) over synchronous DOM events, in the top document and its same-origin frames, and
+replaces only the part that differs through the editor's API (its undo kept). Without it, or with an editor it does
+not know, the field says it cannot be reached.
+
+**Files given to a page** (`browser.attach_file`): what you attach to a message is kept as it came
+(`session-files/store`: the extension's IndexedDB, by conversation and name, emptied when the browser
+starts and when the conversation is deleted), and the message tells the model the names
+(`session-files/kept`, `files.kept`); a text file the model writes in the call is kept too. The page
+script (`content/give-files`) gives them as a choice in a file input (the ref, its label, or the
+upload button beside it), a paste into an editable element, or a drop, with synthetic events: in
+Firefox built with the page's own constructors (`wrappedJSObject`), as its content scripts' reach the
+page's listeners empty. A field that relies on the browser's own paste gets nothing. The tool is a
+write judged by the site (read-only refuses it) but confirmed on every call, also where the site lets
+the agent act, with no site policy on its card (`Tool.asksEachTime`).
 
 Execution (`src/content/actions.ts`): synthetic events from the page script — a real mouse's
 pointer/mouse sequence + `element.click()`, the focus moved as a press moves it, and Playwright's
@@ -168,12 +192,13 @@ says so instead of "clicked". What hovering or focusing shows does not count: a 
 style, `data-*`) of the element and what holds it, unless it changes from the click event on.
 
 **The DevTools engine** (Settings → Chromium DevTools, off by default): while it is on, the catalog
-lays engine variants over the synthetic tools by name (`src/tools/browser/engine-tools.ts`,
-`engineToolsFor`): `browser.click`, `type`, `press_key`, `scroll` send real input; `browser.screenshot`
+adds the `devtools.*` tools beside the synthetic `browser.*` ones, in a group of their own
+(`src/tools/browser/engine-tools.ts`, `engineToolsFor`), and the model picks: `devtools.click`, `type`,
+`press_key`, `scroll`, `hover` and `drag` send real input; `devtools.screenshot`
 captures any tab, one element (`ref`) or the whole page (`fullPage`), as a phone or in dark mode
-(`view`), with sensitive fields masked (`content/mask`); `browser.wait_for` can also wait for the
-network to be idle (`networkIdle`, requests counted by id only); `browser.hover` and `browser.drag` are
-offered only then. No fallback, but one: a tab not shown (in the background, its window minimized),
+(`view`), with sensitive fields masked (`content/mask`). Only `browser.wait_for` is laid over its
+synthetic one, to also wait for the network to be idle (`networkIdle`, requests counted by id only).
+No fallback, but one: a tab not shown (in the background, its window minimized),
 which real input does not reach, gets the synthetic action and a reply that says so (hover, drag and
 keys with modifiers fail and say why). While input is sent, the page widget's hosts (`ba-widget`) let
 the pointer through (`content/locate` `inputStart`/`inputEnd`). Otherwise what the engine cannot do
@@ -261,6 +286,48 @@ Every handoff to a chat (a conversation from the widget, images, audio, a record
 The review's **What the model gets** is `recordingPreview` (`recording/block`): the same block the message carries,
 its size against Settings → Limits, and how many calls would go without their bodies.
 
+**The chat agent's tabs** (`background/agent-tab`): its tab is the chat's, and only `browser.switch_to_tab` moves
+it (`ToolContext.workOn`: every later call runs there through `LoopTools.tabFor`; the panel is told, `own-tab`, and
+binds the chat to it where it can, the window's side panel and the Agents Panel). `browser.navigate` never loads a page
+in a tab of the user's: `ToolContext.agentTab` opens a new background tab (`page/background-tab`), or loads it again
+in one the agent opened, kept by conversation in the session storage (`agentTabs`). A sub-agent's navigation stays in
+its own tab. `browser.switch_tab` is read as `browser.switch_to_tab` in what was saved (`core/renamed-tools`).
+
+**Agents asking agents** (`src/agents/`): `agent.ask` (`agents/ask`) runs another agent within the turn
+(`background/sub-agent`) and returns its answer. `agent.start`, `agent.wait` and `agent.send` (`agents/panel`) start
+agents that work while the caller goes on, one level only, each starting with no page (a tab of its own opens on its
+first call that works on one: `background/sub-agent` ownTabOf; in the panel, `background/agent-run` ownTab, then its row's
+tab; it closes when the agent ends unless it asked to keep it, `browser.navigate`'s `keep_tab`, offered from the second
+level down by `background/run-setup`): in a chat of the Agents Panel the page makes each a row of its own (`entrypoints/manager`, `background/panel-page`); in any other chat its session hosts
+them (`background/started-agents`), saves their conversations under its own (`startedBy`, in its project) and tells
+the chat how they are (the strip over the message box, `sidepanel/StartedStrip`). Either way the caller is told
+between turns when one settles (`manager/notices`): the signal and its row, never the answer. Names the agents'
+tools had before (`agents.ask`, `panel.start`…) are read as these in what was saved (`core/renamed-tools`).
+
+**Rooms** (`src/rooms/`): a room (`rooms/store`) is a channel shared by the user and a set of agents, over a board
+kept in storage (`rooms/board`, Web Locks serialize its writes): what each agent is asked is a task on it. Three write
+to an agent (`rooms/ask`): the user, naming it with `@` (`withUserAsk`, no moderator call); the moderator
+(`rooms/moderator`), which only picks who answers a message that names nobody (`room.assign`); and another agent,
+naming it in its answer (`withHandOvers`, at most the room's hand-overs since the user last wrote). A task the
+moderator gives with `after` (`rooms/after`) waits until the ones it names have ended, and starts with their answers
+(to check them, or go on from them); one that declined, until the moderator gives another in its place. The room's tools
+(`rooms/tools`, `rooms/comments`) only edit the board: the moderator's assign and board; an agent's board, comment,
+decline and blocked. The Agents Panel's page acts on it (`manager/room-tasks`, `entrypoints/manager/useRoomTasks`):
+each agent has one row under the moderator's, and so one conversation, for all it is asked in the room, one task at a
+time; the page gives it the next (`askText`: what was written to it, and what was said in the channel since it last
+answered, what other agents wrote marked as data), tells the board how it goes, hands a comment to an agent whose
+task ended, and wakes the moderator when an agent declines, with nothing else. Comments reach an agent at work between
+two of its steps (`attachAfter`, labelled On the board).
+What the user writes naming nobody is first asked about to each agent of the room (`rooms/poll`, `background/room-poll`,
+`ROOM_POLL`): one request to its own model, with its instructions and the channel, no tools, nothing kept; the moderator
+gets the message with who said yes and who said no, kept with it (`votes`) for the channel.
+The room's channel (`entrypoints/manager/RoomChannel`) is worked out of the moderator's conversation, which its chat
+tells the page (`MANAGER_RUN`, kept in `manager/runs`), and the board (`rooms/channel`): only shown, nothing of it reaches the model.
+Under each of the user's messages, a chip per agent (`rooms/chips`, `RoomChips`) says whether it wants to answer and how it goes; one more is the moderator's.
+What an agent did (`rooms/steps`: `RoomSteps`, under its chip or behind its message's icons) comes of its run as its chat tells it, else of its saved conversation.
+How each room is shown (its View menu, `entrypoints/manager/RoomView`) is kept apart, under a key of its own
+(`rooms/views`): the rooms and their boards stay as other builds read them, and nothing of it reaches the model.
+
 ---
 
 ## Per-domain modularity: what a site gets
@@ -343,7 +410,8 @@ extended with an optional `matches` list (Chrome match patterns, `src/skills/typ
   without it (`NO_REASONING`). Some servers only emit reasoning when asked via the extra request body.
 - Secrets (API keys, providers' extra headers, MCP servers' headers and client secrets and the
   provider whose key fills their `{{apiKey}}`, MCP OAuth sign-ins, custom tools' and their sources' header values) never live in `chrome.storage.local`,
-  which content scripts can read and write and whose `onChanged` tells them every change:
+  which content scripts can read and write where the browser cannot close it to them (Firefox, and Chromium
+  under earlier versions), and whose `onChanged` tells them every change there:
   `storage/secrets` keeps them in the extension's own IndexedDB, which only its pages and worker can
   open. `loadSettings` puts them back into the settings; a change is told through `storage.local` as a
   random stamp (`secretsRev`), never the value. Each is kept with the URL it was saved for (a
@@ -359,7 +427,10 @@ extended with an optional `matches` list (Chrome match patterns, `src/skills/typ
 - Reading needs a host permission per site, requested at runtime from the page bar (or
   `<all_urls>` from Settings); nothing is granted upfront.
 - Per-site action policy (`src/policy/store.ts`, by agent, in the extension's own IndexedDB like the
-  secrets, so no content script can allow its own site): `ask` (default) | `auto` | `read-only`.
+  secrets, so no content script can allow its own site): `ask` (default) | `read-freely` | `auto` | `read-only`.
+  `read-freely` (reads on any tab without asking, writes asked as under `ask`) is kept with the others: a build
+  that does not know it asks for every call there (its engine reaches the card for any value but `auto` and
+  `read-only`), as under `ask`.
   Editable from the side panel's page bar and Settings; the chat floating on a page has none in its
   bar (the page could lead a click there). The action log kept "in this browser" lives there too, and
   so does what gives each agent its reach (`agents/profiles`, secret `agentAccess`: its sites, whether
@@ -376,10 +447,27 @@ extended with an optional `matches` list (Chrome match patterns, `src/skills/typ
   never read (dropped unread under the old keys). The MCP sign-ins of earlier versions are moved the
   same way. An MCP server's policy, its key in agents' sites and its logs go by its name (`mcp:<name>`):
   they move with it when it is renamed and go when it is removed (`mcp/server-keys`).
+- **`storage.local` closed to content scripts** (`background/page-values`): the worker calls
+  `storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })` on every start, where the browser has it
+  (Chromium; feature-detected, a failure logged). The browser keeps the level across restarts and updates. A
+  content script's `get` and `set` are refused there, and it hears no `onChanged`. The extension's own pages
+  (side panel, Options, popup, the floating chat's frame, offscreen) are trusted contexts and read storage as
+  before. The scripts that run in web pages never touch `browser.storage` (a test walks their imports:
+  `tests/page-scripts-no-storage.test.ts`): what they read comes by message, from the background, which answers
+  only a page's top frame for the widget's values and works out the site from the message's sender, never from
+  its payload. `WIDGET_SETTINGS` gives the widget's settings, `WIDGET_PLACE_NOW` its place on that site (no
+  other site's), and `WIDGET_PLACE` changes that place, its fields checked first (`placePatch`) and written
+  inside the places' lock. `PAGE_KEYS` gives the keys set in Settings → Shortcuts, to a page's script in any
+  frame. When one of those values or the widget's actions change, the background tells the tabs
+  (`PAGE_VALUES_CHANGED`; a place's change only goes to its site's tabs), and their scripts ask again
+  (`core/page-values`). Firefox has no `setAccessLevel`: the same messages serve its pages, but its
+  `storage.local` stays open to content scripts. While the level is closed, a build older than this one
+  loaded on the same profile gets nothing from storage in its page scripts (no theme, places or page keys)
+  until a build with this change runs again.
 - *Known exception:* saved conversations (`history/store`), memory (`memory/store`) and the rest of the
-  settings (system prompt, the model texts, agents' instructions) are still in `storage.local`, where a
-  content script can read them, and write the latter. Moving them to the extension's IndexedDB is
-  pending. Some of those settings give power, and a content script could change them there too:
+  settings (system prompt, the model texts, agents' instructions) are still in `storage.local`. In Chromium
+  that is closed to content scripts (above); in Firefox a content script can read them, and write the latter. Moving them to the extension's IndexedDB is
+  pending. Some of those settings give power, and a content script could change them there too (Firefox):
   an MCP server's `trustReadOnlyHints` (its "read-only" tools run without asking), `enabled` and
   `onDemand`; the base URL of a provider without a key (Ollama, LM Studio: with `<all_urls>` granted,
   the conversation would go to another host without notice); `disabledTools`; and the browser agent's
@@ -394,7 +482,9 @@ extended with an optional `matches` list (Chrome match patterns, `src/skills/typ
   (`conversationPolicies` in `src/policy/store.ts`: storage.session by conversation, over the site
   policies). A
   denial or a `read-only` block goes back to the model as a tool error (`read-only` still allows reads).
-  `alwaysAsk` may be a function of the arguments: `history.read` asks only in full.
+  The card of a read on another tab (`once`, `reads`) offers **Always allow reading** (decision `reads`), which sets
+  the site to `read-freely`; a card in a page (the widget's) takes it, as `always`, for a one-time allow.
+  `alwaysAsk` may be a function of the arguments: `history.read` asks only to read a reference (`ref`), a result or file of the conversation.
 - Site access: the manifest grants only the known cloud providers; any other provider site (local
   servers included) is asked for from Settings (Test connection) or from the chat the first time.
 - Prompt-injection mitigation: web content is always wrapped as untrusted and the system prompt
@@ -402,7 +492,9 @@ extended with an optional `matches` list (Chrome match patterns, `src/skills/typ
   content cannot close or open an untrusted block: its `<untrusted_…` tags get a fullwidth `＜`
   (`neutralizeTags` in `core/origin-marks`, applied wherever web values are marked). A WebMCP schema
   past `webmcpSchema` is left out, and an HTTP custom tool's reply names its URL without the query.
-- Loop limits: max steps per turn, Stop button (aborts and denies pending confirmations).
+- Loop limits: max steps per turn, Stop button (aborts and denies pending confirmations). The chat then answers the
+  calls left without a result (`markStopped`); one that ran others inside it (a script's steps, `agent.ask`) with how
+  far it got (`core/stopped-steps`), from what the chat was told as it went.
 - Action log (Settings → Logs, `logs/actions`): every tool call with the policy's decision, the call's
   summary and site, never its arguments or results; off, per session or kept; exported as JSON.
 - Word blacklist (Settings → Word blacklist, `src/word-blacklist/`): the user's sensitive terms are
@@ -456,20 +548,21 @@ src/
     page-keys.ts             # the keys set in Settings → Shortcuts, heard in pages
     sidepanel/               # React: App, Chat, ErrorBoundary, usePageTarget; also full-screen in a tab (sidepanel.html?full)
     floating/                # floating.html: the chat floating on a page (the widget's iframe), its only web-accessible page
-    manager/                 # the agent manager page: several chats (sidepanel.html?tab=…&manager iframes), one per tab
+    manager/                 # the agent manager page: every session listed, several chats (sidepanel.html?tab=…&manager iframes), one per tab
     options/                 # Settings
     popup/                   # the toolbar popup: a newer version's notice, site access, Record, a tab's Audio
     audio/                   # the review of a tab's audio
+    whats-new/               # What's new: CHANGELOG.md bundled, opened once per new release (background/whats-new, core/whats-new)
     mic/                     # the one-time microphone grant for dictation
     offscreen/               # the offscreen document (a tab's audio, the floating chat's dictation, reading aloud)
-  background/  tool-catalog.ts  session.ts  agent-run.ts  run-setup.ts  sub-agent.ts  widget-host.ts  frame-tickets.ts (the floating chat's one-time tickets)  sticky-chat.ts (the floating chat's pinned conversation)  widget-run.ts  summarize.ts  capture-host.ts  floating-tabs.ts  panel-windows.ts (where the side panel shows, in Vivaldi)  panel-trace.ts (its opens and states, in storage.session `panelTrace`)
+  background/  tool-catalog.ts  session.ts  agent-run.ts  run-setup.ts  sub-agent.ts  started-agents.ts (the agents a chat started in the background)  scripts.ts (the script tools that run in the background)  widget-host.ts  page-values.ts (what a page's scripts read, by message; storage.local closed to them)  frame-tickets.ts (the floating chat's one-time tickets)  sticky-chat.ts (the floating chat's pinned conversation)  widget-run.ts  summarize.ts  capture-host.ts  floating-tabs.ts  panel-windows.ts (where the side panel shows, in Vivaldi)  panel-trace.ts (its opens and states, in storage.session `panelTrace`)
                memory-index.ts  session-host.ts  recording-host.ts  audio-host.ts  speech-host.ts   # a background session's host: its pill, shortcut and resume; the recorder's, a tab's audio's, reading aloud's
-               badge.ts  notify.ts  open-chat.ts  shortcuts.ts  tab-access.ts  keep-awake.ts  float-to-panel.ts  panel-mode.ts  watches.ts
+               badge.ts  notify.ts  open-chat.ts  shortcuts.ts  tab-access.ts  keep-awake.ts  float-to-panel.ts  panel-mode.ts  watches.ts  scheduled.ts  scheduled-check.ts
   core/        types.ts  agent-loop.ts  parts-builder.ts  tool-exec.ts  tool-args.ts  tool-registry.ts  protocol.ts (panel↔background messages)  handoff.ts (what is handed to a chat)  texts/ (TEXT_DEFS)
                sources.ts (the context parts' sources)  builder-ids.ts  memory-names.ts  site-policy.ts  mcp-keys.ts   # leaves that several feature folders name without importing each other
   browser/     open-manager.ts                  # host glue: the extension's pages opened in a tab, for the background and the pages (core calls no browser API; core/side-panel is to move here)
   providers/   openai-compat.ts  wire.ts  context-window.ts  registry.ts  reasoning.ts  sse.ts  headers.ts  connection-test.ts  provider-access.ts  util.ts
-  tools/       browser/ (read-tools.ts  write-tools.ts  engine-tools.ts  watch-tools.ts)  custom/ (tools without code; script-tool.ts, the script base)  user/  define.ts  http.ts  load.ts  match.ts  match-turn.ts  match-meaning.ts  # Settings → Tools → Matching (docs/context.md)
+  tools/       browser/ (read-tools.ts  write-tools.ts  engine-tools.ts  watch-tools.ts)  custom/ (tools without code; script-tool.ts, the script base)  user/  define.ts  http.ts  load.ts  load-names.ts  load-query.ts  match.ts  match-turn.ts  match-meaning.ts  # tools on demand (load*: by name too), Settings → Tools → Matching (docs/context.md)
   content/     a11y.ts  a11y-names.ts  dom-find.ts  dom-tree.ts  extractors.ts           # pure DOM extractors (jsdom-testable); never TEXT_DEFS (lint): core/clip, core/origin-marks
   vendor/      playwright/                      # Playwright's roleUtils and injected-script pieces (Apache-2.0): roles, names, hidden-ness (content/a11y-names); hit test, fill checks (content/actions)
   page/        bridge.ts  protocol.ts  webmcp.ts  access.ts  background-tab.ts   # background → page-agent messaging, site access, WebMCP
@@ -486,21 +579,24 @@ src/
                sections.ts                      # Headings grouped as sections that fold (chat, page widget)
   search/      bm25.ts                          # ranking for memory and bookmarks; history/rank.ts for conversations
   web/         tools.ts  results.ts             # web.search, web.read, web.show_user in background tabs
-  script/      quickjs.ts  request.ts           # the script engine of custom tools (QuickJS in WebAssembly); the script tool is tools/custom/script-tool.ts
-  widget/      actions.ts  output-lines.ts  steps.ts  run.ts  store.ts  protocol.ts  selection-bar.ts  ui/   # the page widget and its actions
+  script/      quickjs.ts  request.ts  runs.ts  run-text.ts   # the script engine of custom tools (QuickJS in WebAssembly), and those running in the background (storage.session); the script tool is tools/custom/script-tool.ts
+  widget/      actions.ts  output-lines.ts  steps.ts  run.ts  store.ts  protocol.ts  selection-bar.ts  asked.ts (what the widget reads, asked of the background)  site.ts  ui/   # the page widget and its actions
   capture/     protocol.ts  plan.ts  run.ts  area.ts  page.ts   # screenshots from the popup and shortcuts into the chat (CHAT_ATTACH)
   audio/       protocol.ts  session.ts  tab-capture.ts  offscreen.ts  offscreen-document.ts  transcript.ts   # a tab's audio: its state, its capture in the offscreen document, its transcript
   voice/       session.ts  transcribe.ts  recorder.ts  mic.ts  protocol.ts  offscreen.ts  remote.ts   # dictation (the floating chat's in the offscreen document), and the transcription a tab's audio uses
   speech/      spoken.ts  pieces.ts  plan.ts  languages/  request.ts  trim.ts  player.ts  offscreen.ts  session.ts  protocol.ts  pill.ts  selection.ts  settings.ts  profiles.ts  tool.ts  markdown.ts   # Speak: text read aloud by a TTS model, in pieces, in the offscreen document
   recording/   recorder.ts  ledger.ts  devtools.ts  webrequest.ts  filter.ts  bodies.ts  pill.ts  presets.ts  review.ts  …   # a recording of a page's requests
-  shortcuts/   keys.ts  listen.ts  script.ts   # keys set in Settings → Shortcuts, heard in pages (entrypoints/page-keys) and run by background/shortcuts
+  shortcuts/   keys.ts  listen.ts  script.ts  store.ts  asked.ts (the keys, asked of the background in a page)   # keys set in Settings → Shortcuts, heard in pages (entrypoints/page-keys) and run by background/shortcuts
   storage/     settings.ts  settings-types.ts  settings-secrets.ts  settings-migrate.ts  settings-select.ts  keys.ts  collection.ts  secrets.ts
                export-file.ts  settings-transfer.ts  # Settings → Export and import: one file of parts (each a section's own export), secrets scrubbed
   watches/     store.ts  run.ts  conditions.ts  tab-holds.ts   # tab watches: stored, started and ended (background/watches listens)
+  scheduled/   types.ts  schedule.ts  judge.ts  message.ts  history.ts  store.ts  protocol.ts   # scheduled tasks: when, the check, what then; run by background/scheduled (an agent woken in a session with no chat: background/session runAway)
   logs/        actions.ts                       # the action log (Settings → Logs)
   ui/                                           # the React pieces of Settings and the chat, shared by the pages
   look/        palette.ts                       # theme colors, shared by the React pages and the page widget
-  manager/     protocol.ts  rows.ts  tabs.ts   # the agent manager's messages with its chats, its rows, the tabs offered
+  manager/     protocol.ts  rows.ts  sessions.ts  tabs.ts   # the agent manager's messages with its chats, its rows, its list of sessions, the tabs offered
+  rooms/       store.ts  moderator.ts  board.ts  tools.ts  comments.ts  after.ts  channel.ts  chips.ts  views.ts   # the Agents Panel's rooms: agents on a shared board, run by a moderator
+  projects/    store.ts                                    # the Agents Panel's projects: their boxes, and how many conversations each keeps (a conversation says its project: history/store)
   word-blacklist/ core.ts  request.ts  gate.ts  store.ts   # sensitive terms masked for the model, restored in its answers
   devtools/    cdp.ts  mask-rules.ts            # the only chrome.debugger caller (the engine, tools/browser/engine*); the settings and the badge given by the background
 tests/                       # vitest unit tests + fixtures, e2e/ (Playwright)

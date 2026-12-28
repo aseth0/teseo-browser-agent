@@ -25,6 +25,8 @@ export async function* parseSSE(body: ReadableStream<Uint8Array>): AsyncGenerato
     const evt = parseBlock(buffer);
     if (evt) yield evt;
   } finally {
+    // Left before its end: the rest is not read, so it is not sent either.
+    void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }

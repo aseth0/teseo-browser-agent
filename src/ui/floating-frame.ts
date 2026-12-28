@@ -18,7 +18,21 @@ export const MANAGER_AGENT = params.get('agent') || undefined;
 export const MANAGER_CONVERSATION = params.get('conversation') || undefined;
 // &row=<key>: its row; &parent=<key>: the row whose agent started it (agents/panel). A row the user
 // started (none) has the panel's tools: its runs carry it.
+// &project=<id>: the project its row is of (projects/store), which a conversation it starts is saved with.
+export const MANAGER_PROJECT = MANAGER ? params.get('project') || undefined : undefined;
+// Started by another row's agent: of its parent's project, which is not chosen in it.
+export const MANAGER_CHILD = MANAGER && !!params.get('parent');
+// &room=<id>: the chat of a room's moderator (rooms/): its agent, project and conversation are the room's, chosen
+// nowhere in it, and it works on no page.
+export const MANAGER_ROOM = MANAGER ? params.get('room') || undefined : undefined;
+// The task of a room's board the chat's agent works on (rooms/board): its room's tools, and the comments for it.
+const taskParam = MANAGER ? Number(params.get('task')) : NaN;
+export const MANAGER_TASK = Number.isInteger(taskParam) && taskParam > 0 ? taskParam : undefined;
 export const MANAGER_PANEL_ROW = MANAGER && !params.get('parent') ? params.get('row') || undefined : undefined;
+// Where the agents this chat's agent starts work (agents/panel withPanel): in rows of the Agents Panel
+// (true), in the background of the chat ('chat': any chat outside the panel), or it starts none (a row an
+// agent of the panel started).
+export const STARTS_AGENTS: boolean | 'chat' = MANAGER_PANEL_ROW !== undefined ? true : MANAGER ? false : 'chat';
 // sidepanel.html?full: the chat full-screen, in a normal tab (browser/open-manager). Its agent and model are
 // its own, as in the agent manager; it works on the page as the window's side panel does.
 export const FULL = params.has('full');

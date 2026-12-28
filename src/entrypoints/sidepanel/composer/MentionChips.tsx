@@ -8,7 +8,7 @@ import type { MentionChipsIn } from './useMentionChips';
 const INLINE_ICONS: Record<InlineKind, ChatIconName> = { skill: 'skill', tool: 'tool', agent: 'agent' };
 
 const inlineChipTitle = (kind: InlineKind, name: string, props: { forceTool?: boolean; disabledTools?: string[] }) =>
-  kind === 'skill' ? `Loads the skill "${name}" for this message` : kind === 'agent' ? `Asks the model to ask the agent "${name}" (agents.ask)` : toolChipTitle(name, props);
+  kind === 'skill' ? `Loads the skill "${name}" for this message` : kind === 'agent' ? `Asks the model to ask the agent "${name}" (agent.ask)` : toolChipTitle(name, props);
 
 const toolChipTitle = (name: string, props: { forceTool?: boolean; disabledTools?: string[] }) =>
   `${props.forceTool ? 'The model must call' : 'Asks the model to use'} ${name}` +

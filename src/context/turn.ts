@@ -5,8 +5,8 @@
 import type { ContextItem } from '../core/messages';
 import type { BackgroundToPanel } from '../core/protocol';
 import type { AccessRequest, Message } from '../core/types';
-import { hostOf } from '../core/util';
 import { autoAttachItems } from '../history/auto';
+import { cardMeaningTarget } from '../history/card-meaning';
 import { historyMentionItems } from '../history/mention';
 import { bookmarkMentionItems } from '../bookmarks/mention';
 import { bookmarkAutoItems } from '../bookmarks/auto';
@@ -26,11 +26,14 @@ import type { MemoryItem } from '../memory/store';
 import { meaningOffFor } from './meaning-off';
 import { MEANING_FAILED_NOTICE, meaningCandidates, queryMeaning, type QueryTurn } from '../memory/query-meaning';
 import { siteContextItems } from './site-context';
+import { sessionAttachItems } from '../session-store/attach';
 import { buildPageContext, readPageValues } from './pipeline';
 import { runPageTemplates } from '../templates/run';
 import { seenWhole } from './compaction';
+import { readsMoreHistory } from './request';
 import { historyOn, mentionsOn, type MentionKind } from '../storage/settings-select';
 import { noPhases, type PhaseRecorder } from '../core/phases';
+import { numberText } from '../core/util';
 
 interface TurnInput {
   history: Message[]; // ending with the user's message
@@ -62,7 +65,7 @@ interface TurnDeps {
 const attached = (n: number) => (n ? `${n} attached` : undefined);
 
 // The items, the tools mentioned (offered even if off, and asked for), and the agents mentioned (to be
-// asked through agents.ask, offered likewise).
+// asked through agent.ask, offered likewise).
 export async function turnContext(input: TurnInput, deps: TurnDeps): Promise<{ items: ContextItem[]; mentionedTools: string[]; mentionedAgents: string[] }> {
   const { history, tabId, url, conversationId } = input;
   const { settings, skills, templates } = deps;
@@ -81,7 +84,7 @@ export async function turnContext(input: TurnInput, deps: TurnDeps): Promise<{ i
   // left it out: asked here, as the choice may not have reached the panel yet (context/meaning-off).
   const memory = deps.memory ?? [];
   const asks = on('memoryMeaning') && !(await meaningOffFor(conversationId));
-  const { meaning, failed } = asks ? await step('Memory by meaning', () => queryMeaning(settings, typed, meaningCandidates(memory, hostOf(url), on, !!deps.memoryOpts?.reads), input.turn), (r) => (r.failed ? 'could not be asked' : 'asked')) : {};
+  const { meaning, failed } = asks ? await step('Memory by meaning', () => queryMeaning(settings, typed, meaningCandidates(memory, url, on, !!deps.memoryOpts?.reads), input.turn), (r) => (r.failed ? 'could not be asked' : 'asked')) : {};
   if (failed) deps.send({ type: 'notice', text: MEANING_FAILED_NOTICE });
   const site = await step('Site skills and memory', () => siteContextItems({ settings, skills, templates, memory, memoryOpts: deps.memoryOpts, url, typed, history: seen, skip: input.skip, meaning }), (r) => attached(r.items.length));
   const active = site.skills;
@@ -102,9 +105,21 @@ export async function turnContext(input: TurnInput, deps: TurnDeps): Promise<{ i
   if (mentions('bookmarks')) items.push(...(await counted('Bookmarks mentioned', () => bookmarkMentionItems(typed, settings))));
   if (on('bookmarkAuto')) items.push(...(await counted('Bookmarks matched', () => bookmarkAutoItems(typed, seen, settings))));
   // And those your message matches well enough, on their own (Settings → History → Auto-attach).
-  const auto = on('historyAuto') ? await step('Saved conversations matched', () => autoAttachItems(typed, seen, settings.history?.autoAttach ?? {}, conversationId), (r) => attached(r.items.length)) : { items: [] };
+  // A card's pieces by meaning too (Also match by meaning), as memory asks: its vector of your message is asked once.
+  const cardTarget = asks ? cardMeaningTarget(settings) : undefined;
+  const auto = on('historyAuto')
+    ? await step('Saved conversations matched', () => autoAttachItems(typed, seen, settings.history?.autoAttach ?? {}, conversationId, cardTarget && { target: cardTarget, turn: input.turn }, readsMoreHistory(settings)), (r) => (r.failed ? 'by words only' : attached(r.items.length)))
+    : { items: [], failed: false };
   items.push(...auto.items);
+  if (auto.failed && !failed) deps.send({ type: 'notice', text: MEANING_FAILED_NOTICE });
   if (auto.check) deps.send({ type: 'auto-attach', check: auto.check });
+  // The parts of the session store's references your message matches (Settings → Auto-inject → Session store).
+  // By meaning too (Also match by meaning), as memory asks: its vector of your message is asked once.
+  if (on('sessionAuto')) {
+    const parts = await step('Session parts matched', () => sessionAttachItems('message', [typed], history, settings, input.skip, conversationId, asks ? { match: true, turn: input.turn } : undefined), (r) => (r.failed ? 'by words only' : attached(r.items.length)));
+    items.push(...parts.items);
+    if (parts.failed && !failed && !auto.failed) deps.send({ type: 'notice', text: MEANING_FAILED_NOTICE });
+  }
   let mentionedTools: string[] = [];
   if (mentions('tools')) {
     mentionedTools = parseInline(typed, 'tool', toolNamed(deps.toolNames)).map((m) => m.name);
@@ -129,7 +144,7 @@ export async function turnContext(input: TurnInput, deps: TurnDeps): Promise<{ i
     // Unread, not missing: so the model does not take it that the page has none of them.
     const valueOf = values.error === undefined ? valueTextOf(values.values) : () => `the page could not be read (${values.error})`;
     items.push(...siteSkillValueItems(active, valueOf), ...fromTemplates.items);
-    const page = await step('Reading the page', () => buildPageContext(tabId, { replacedBy: mentioned.replacedBy ?? fromTemplates.replacedBy, noSelection: input.noSelection }), (t) => `about ${Math.round(t.length / 4).toLocaleString('en-US')} tokens`);
+    const page = await step('Reading the page', () => buildPageContext(tabId, { replacedBy: mentioned.replacedBy ?? fromTemplates.replacedBy, noSelection: input.noSelection }), (t) => `about ${numberText(Math.round(t.length / 4))} tokens`);
     items.push({ kind: 'page', text: page, source: PAGE_SOURCE });
   } else if (input.noPage) {
     // Said, so the model does not imagine one.

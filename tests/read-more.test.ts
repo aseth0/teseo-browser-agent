@@ -126,7 +126,7 @@ describe('tools.read_more', () => {
 
   it('says when the result is no longer kept (expired, or the extension restarted)', async () => {
     const r = await tool.run({ id: 'gone1234' }, ctx('c1'));
-    expect(r).toEqual({ type: 'text', text: 'That result is no longer kept: call its tool again.', isError: true });
+    expect(r).toEqual({ type: 'text', text: 'That result is no longer kept: call its tool again, or if it was an attached file, ask the user to attach it again.', isError: true });
   });
 
   it('gives the next part as the tool\'s untrusted result, read on by its id', async () => {
@@ -167,7 +167,7 @@ describe('tools.read_more', () => {
     expect(lines).toHaveLength(23);
     expect(lines[1]).toBe('[at 0] row x');
     expect(lines[21]).toBe('…and 10 more: look for something longer.');
-    expect(await tool.run({ id: 'gone1234', find: 'row' }, ctx('c1'))).toMatchObject({ isError: true, text: 'That result is no longer kept: call its tool again.' });
+    expect(await tool.run({ id: 'gone1234', find: 'row' }, ctx('c1'))).toMatchObject({ isError: true, text: 'That result is no longer kept: call its tool again, or if it was an attached file, ask the user to attach it again.' });
   });
 });
 

@@ -3,7 +3,8 @@ import type { FoundContextWindow } from '../core/types';
 
 // Each server family publishes the context window under a different name.
 export function contextWindowOf(m: Record<string, unknown>): number | undefined {
-  for (const key of ['context_length', 'context_window', 'max_model_len', 'max_context_length', 'context_size']) {
+  // max_input_tokens: a gateway that lists each model with LiteLLM's field (not everyone may read its /model/info).
+  for (const key of ['context_length', 'context_window', 'max_model_len', 'max_context_length', 'context_size', 'max_input_tokens']) {
     const v = m[key];
     if (typeof v === 'number' && v > 0) return v;
   }

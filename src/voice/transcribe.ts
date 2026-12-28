@@ -106,3 +106,34 @@ function replyOf(body: string): { text: string; segments?: TimedText[] } {
     return { text: body.trim() };
   }
 }
+
+// What the server says of silence in a chunk (Settings → Voice → Test): Whisper's `no_speech_prob` of
+// each segment (verbose_json), the lowest and highest; or why it gives none: the format refused (400,
+// 422, or a reply that is not JSON), no segment at all (nothing heard), or segments without the field. Nothing is remembered (NO_SEGMENTS):
+// a test asks once.
+export type SilenceProbability = { min: number; max: number; segments: number } | { none: 'format' | 'empty' | 'field' };
+
+export function silenceProbabilityOf(body: string): SilenceProbability {
+  let reply: { text?: unknown; segments?: unknown };
+  try {
+    reply = JSON.parse(body) as { text?: unknown; segments?: unknown };
+  } catch {
+    return { none: 'format' };
+  }
+  if (!reply || typeof reply !== 'object') return { none: 'format' };
+  // No segment and no text: nothing heard. No segment but a text: the server just leaves segments out.
+  const heard = typeof reply.text === 'string' && reply.text.trim() !== '';
+  if (Array.isArray(reply.segments) && !reply.segments.length && !heard) return { none: 'empty' };
+  const probs = (Array.isArray(reply.segments) ? reply.segments : [])
+    .map((s) => (s as { no_speech_prob?: unknown } | null)?.no_speech_prob)
+    .filter((p): p is number => typeof p === 'number' && Number.isFinite(p));
+  return probs.length ? { min: Math.min(...probs), max: Math.max(...probs), segments: probs.length } : { none: 'field' };
+}
+
+export async function silenceProbability(p: ProviderConfig, audio: Blob, o: TranscribeOptions, signal?: AbortSignal): Promise<SilenceProbability> {
+  const { url, init } = transcriptionRequest(p, audio, { ...o, format: 'verbose_json' });
+  const res = await fetch(url, { ...init, signal: limited(signal) });
+  if (res.status === 400 || res.status === 422) return { none: 'format' };
+  await assertOk(res, 'audio/transcriptions');
+  return silenceProbabilityOf(await res.text());
+}

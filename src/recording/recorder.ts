@@ -6,7 +6,7 @@
 // anything to the model: the review does, once the user says so.
 import { browser } from 'wxt/browser';
 import { errorText } from '../core/errors';
-import { hostOf } from '../core/util';
+import { hostOf, numberText, sleep } from '../core/util';
 import { storageGet } from '../storage/area';
 import { watchKey } from '../storage/watch';
 import type { HandoffTo } from '../core/handoff';
@@ -18,7 +18,7 @@ import { initialTicks } from './review';
 import { SETTLE_MS, startWebRequest } from './webrequest';
 
 const CUT_BODY = 2000;
-const CUT_NOTE = `Bodies cut to ${CUT_BODY.toLocaleString('en-US')} characters: the recording was too big to hand to the chat.`;
+const CUT_NOTE = `Bodies cut to ${numberText(CUT_BODY)} characters: the recording was too big to hand to the chat.`;
 // An engine's reason ("no access to shop.example.test") as the sentence a failed start says.
 const sentence = (why: string) => `${why.charAt(0).toUpperCase()}${why.slice(1).replace(/\.?$/, '.')}`;
 
@@ -33,7 +33,7 @@ export interface StartOptions {
 
 interface Deps {
   awake: (on: boolean) => void; // the worker kept awake while it records (background/keep-awake)
-  route: (tabId: number) => HandoffTo; // the chat a recording that stopped by itself goes to
+  route: (tabId: number) => HandoffTo | Promise<HandoffTo>; // the chat a recording that stopped by itself goes to
   onChange: (status: RecordingStatus | undefined) => void; // the badge and the pill
   // How long bodies on their way still come after a stop; how often the status and the mirror are written.
   timing?: { settleMs: number; statusMs: number; mirrorMs: number };
@@ -94,7 +94,7 @@ export function createRecorder(deps: Deps) {
     else if ('leftOut' in m) change((r) => ({ ...r, leftOut: m.leftOut }));
     else if ('step' in m) change((r) => ({ ...r, steps: [...(r.steps ?? []), m.step] }));
     else if ('note' in m) change((r) => ({ ...r, notes: [...(r.notes ?? []), m.note] }));
-    else if ('ended' in m && live) void finish(m.ended).then((r) => handOff(deps.route(r.tabId)));
+    else if ('ended' in m && live) void finish(m.ended).then(async (r) => handOff(await deps.route(r.tabId)));
   };
 
   // Its engine stopped, the bodies on their way let in, what looks sensitive unticked: it waits.
@@ -102,7 +102,7 @@ export function createRecorder(deps: Deps) {
     const current = live!;
     current.finishing ??= (async () => {
       await (await current.engine.catch(() => undefined))?.stop().catch(() => undefined);
-      if (timing.settleMs) await new Promise((r) => setTimeout(r, timing.settleMs));
+      if (timing.settleMs) await sleep(timing.settleMs);
       // What came in meanwhile: each message replaces `live` (change), keeping its `finishing`.
       const last = live?.finishing === current.finishing ? live! : current;
       const endedAt = Date.now();
@@ -220,7 +220,7 @@ export function createRecorder(deps: Deps) {
       const recording = initialTicks({ ...mirror.recording, endedAt, stopped: 'the extension restarted' });
       waiting = { recording, status: { ...mirror.status, state: 'stopped', endedAt, calls: recording.calls.length } };
       await browser.storage.session.remove(RECORDING_LIVE);
-      await handOff(deps.route(recording.tabId));
+      await handOff(await deps.route(recording.tabId));
       await writeStatus(true);
       return mirror.status.tabs;
     },

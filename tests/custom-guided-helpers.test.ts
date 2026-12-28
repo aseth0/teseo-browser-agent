@@ -60,7 +60,8 @@ describe('a pasted request', () => {
   it('keeps every credential out of what the model reads', () => {
     const keys = ['appid', 'private_token', 'access_key', 'subscription-key', 'x-api-key', 'refresh_token', 'id_token', 'X-Amz-Signature', 'jwt', 'sid', 'pwd', 'code'];
     const url = `https://api.example.com/a?q=x&${keys.map((k, i) => `${k}=SECRET${i}`).join('&')}&t=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln`;
-    const body = JSON.stringify({ auth: { password: 'SECRETP', pin: 1234 }, list: [{ token: 'SECRETL' }], note: 'sk-live-0123456789abcdef', n: 5 });
+    // A key's shape put together here: whole, the secret scan (scripts/scan-secrets.sh) would take it for a real one.
+    const body = JSON.stringify({ auth: { password: 'SECRETP', pin: 1234 }, list: [{ token: 'SECRETL' }], note: ['sk', 'live-0123456789abcdef'].join('-'), n: 5 });
     const { http } = parsed(`curl '${url}' -H 'Authorization: Bearer SECRETH' --json '${body}'`);
     expect(modelReads(http)).not.toMatch(/SECRET|eyJ|sk-live/);
     expect(modelReads(http)).toContain('q=x');

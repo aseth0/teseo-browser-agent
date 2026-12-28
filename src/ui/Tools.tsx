@@ -13,6 +13,7 @@ import { openOptions } from './open-options';
 import { Popover } from './Popover';
 import type { SettingsPatch } from './useSettings';
 import { withMember } from './edits';
+import { plural } from '../core/util';
 
 // The tool catalog; with a tabId, plus the tools that page offers (WebMCP). `refresh` (e.g. the
 // tab's URL and the MCP servers) only triggers a new one when it changes.
@@ -239,7 +240,7 @@ function CatalogButton(props: Props & { icon: ReactNode; what: string; name?: st
             hidden={hidden} onDemand={props.onDemand} />
           {hiddenHere > 0 && (
             <p className="hint">
-              {hiddenHere} {hiddenHere === 1 ? 'tool is' : 'tools are'} hidden from this menu (still offered as they are): shown again in Settings → Tools.
+              {plural(hiddenHere, 'tool is', 'tools are')} hidden from this menu (still offered as they are): shown again in Settings → Tools.
             </p>
           )}
           {props.children}

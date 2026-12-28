@@ -54,7 +54,7 @@ describe('where the widget shows up', () => {
     expect(actionsFor([mine], 'https://jira.example.com/', granted2, [])).toEqual([]);
   });
   it('leaves out what is not a URL pattern', () => {
-    expect(widgetMatches([action({ where: ['wikipedia.org', '<all_urls>', 'https://a.com/*'] })], [], [])).toEqual(['https://a.com/*']);
+    expect(widgetMatches([action({ where: ['wikipedia.org', '<all_urls>', 'https://a.test/*'] })], [], [])).toEqual(['https://a.test/*']);
   });
 });
 
@@ -100,7 +100,7 @@ describe('outputLines', () => {
   });
   it('joins an object\'s values, and uses {value} for a plain one', () => {
     expect(outputLines({ title: 'T', id: 2 }, { label: 'A' })).toEqual([{ text: 'T · 2' }]);
-    expect(outputLines(['x', 'y'], { label: 'A', link: 'https://e.com/{value}' })).toEqual([{ text: 'x', href: 'https://e.com/x' }, { text: 'y', href: 'https://e.com/y' }]);
+    expect(outputLines(['x', 'y'], { label: 'A', link: 'https://e.test/{value}' })).toEqual([{ text: 'x', href: 'https://e.test/x' }, { text: 'y', href: 'https://e.test/y' }]);
   });
   it('has no lines when the path finds nothing', () => {
     expect(outputLines({ a: 1 }, { label: 'A', from: 'missing[]' })).toEqual([]);
@@ -136,9 +136,15 @@ describe('runWidgetAction', () => {
     const text = await runWidgetAction(action({}), 'x', [tool({ result: { type: 'text', text: 'plain answer' } })], ctx);
     expect(text).toEqual({ outputs: [{ label: 'Result', lines: [{ text: 'plain answer' }] }] });
   });
-  it('never runs a tool that writes without a card to ask in, nor one for the chat', async () => {
-    for (const t of [tool({ effect: 'write' }), tool({ effect: 'interact' }), tool({ alwaysAsk: true })]) {
-      expect(await runWidgetAction(action({}), 'x', [t], ctx)).toEqual({ error: expect.stringMatching(/no card to ask you in|is for the chat/) });
+  it('never runs a tool that writes without a card to ask in, nor one for the chat (it asks the user, or saves things)', async () => {
+    const refused: [Tool, string][] = [
+      [tool({ effect: 'write' }), 'no card to ask you in'],
+      [tool({ effect: 'interact' }), 'is for the chat'],
+      [tool({ alwaysAsk: true }), 'is for the chat'],
+      [tool({ effect: 'write', alwaysAsk: true }), 'is for the chat'],
+    ];
+    for (const [t, why] of refused) {
+      expect(await runWidgetAction(action({}), 'x', [t], ctx)).toEqual({ error: expect.stringContaining(why) as string });
       expect(t.run).not.toHaveBeenCalled();
     }
   });
@@ -149,8 +155,8 @@ describe('runWidgetAction', () => {
   });
   it('says what went wrong: a missing tool, no access, an error answer', async () => {
     expect(await runWidgetAction(action({}), 'x', [], ctx)).toEqual({ error: expect.stringContaining('not available') });
-    const noAccess = tool({ result: () => { throw new AccessRequiredError({ origin: 'https://api.x.com/*', site: 'api.x.com', title: 'x' }, 'no'); } });
-    expect(await runWidgetAction(action({}), 'x', [noAccess], ctx)).toEqual({ error: expect.stringContaining('No access to api.x.com') });
+    const noAccess = tool({ result: () => { throw new AccessRequiredError({ origin: 'https://api.x.test/*', site: 'api.x.test', title: 'x' }, 'no'); } });
+    expect(await runWidgetAction(action({}), 'x', [noAccess], ctx)).toEqual({ error: expect.stringContaining('No access to api.x.test') });
     expect(await runWidgetAction(action({}), 'x', [tool({ result: { type: 'text', text: 'HTTP 404', isError: true } })], ctx)).toEqual({ error: 'HTTP 404' });
   });
 });
@@ -240,7 +246,7 @@ describe('actions that write', () => {
     const t = write();
     const { access, asked, saved } = at({}, 'always');
     expect(await runWidgetAction(buy, '', [t], ctx, access)).toEqual({ outputs: [{ label: 'Result', lines: [{ text: 'done' }] }] });
-    expect(asked).toEqual([{ summary: 'Buy it', details: [{ label: 'Item', value: 'Echidna' }], host: 'shop.example.com' }]);
+    expect(asked).toEqual([{ tool: 'shop.buy', summary: 'Buy it', details: [{ label: 'Item', value: 'Echidna' }], host: 'shop.example.com' }]);
     expect(saved).toEqual([['shop.example.com', 'auto']]);
   });
   it('acts without asking where the site lets it, never where it is read only, nor when denied', async () => {
@@ -259,10 +265,6 @@ describe('actions that write', () => {
     const late = { ...at({}).access, confirm: async () => (run.abort(), 'allow' as const) };
     expect(await runWidgetAction(buy, '', [t], { settings: TOOL_SETTINGS, tabId: 7, signal: run.signal }, late)).toEqual({ error: 'Stopped.' });
     expect(t.run).not.toHaveBeenCalled();
-  });
-  it('never runs the tools that ask the user, or that save things', async () => {
-    expect(await runWidgetAction(action({ tool: 'user.ask' }), '', [tool({ name: 'user.ask', effect: 'interact' })], ctx)).toMatchObject({ error: expect.stringContaining('is for the chat') });
-    expect(await runWidgetAction(action({ tool: 'skills.save' }), '', [tool({ name: 'skills.save', effect: 'write', alwaysAsk: true })], ctx)).toMatchObject({ error: expect.stringContaining('is for the chat') });
   });
 });
 

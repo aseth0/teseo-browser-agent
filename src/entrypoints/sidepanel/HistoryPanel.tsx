@@ -1,7 +1,9 @@
 // The saved conversations, over the chat: grouped by when they were last touched, or the best matches
 // of a search first (search/bm25); open one to go on with it, rename, export (Markdown or JSON) or delete it,
 // or select several and delete them. Deleting is confirmed inside the panel: a side panel shows no confirm().
+// One of a project of the Agents Panel says which, by its mark and name.
 // One open in another chat now (history/held) does not open here: one in the Agents Panel shows its row there.
+import { underStarter } from '../../history/started';
 import { Icon } from '../../ui/chat-icons';
 import { useEffect, useState } from 'react';
 import { errorText } from '../../core/errors';
@@ -19,7 +21,7 @@ import { useSettingsContext } from '../../ui/settings-context';
 import { InlineConfirm } from '../../ui/InlineConfirm';
 import { PanelHead } from './PanelHead';
 import { useAttempt } from '../../ui/useAttempt';
-import { isEnter } from '../../ui/enter';
+import { isEnter } from '../../look/enter';
 import { TitleLinks } from '../../ui/TitleLinks';
 import { plainTitle } from '../../history/title-links';
 import { openOffTitle, type OpenOff } from './WatchesMenu';
@@ -27,6 +29,10 @@ import { heldConversations, heldElsewhere, type Holder } from '../../history/hel
 import { useHeldConversations } from '../../ui/useHeld';
 import { sendRuntime } from '../../core/runtime';
 import { SHOW_IN_MANAGER } from '../../core/protocol';
+import { projectOf, type Project } from '../../projects/store';
+import { useProjects } from '../../ui/useProjects';
+import { ProjectMark } from '../manager/ProjectParts';
+import { plural } from '../../core/util';
 
 interface Props {
   currentId?: string; // none: no chat (the Agents Panel's own history)
@@ -73,6 +79,7 @@ export function HistoryPanel({ currentId, openOff, onOpen, onClose, onShowInMana
   const { list, unread } = useHistoryList(query);
   const selection = useHistorySelection(list);
   const held = useHeldConversations();
+  const projects = useProjects();
   const { selecting, setSelecting, setPicked, selected, allSelected, stopSelecting, deleteSelected } = selection;
 
   const open = async (id: string) => {
@@ -87,7 +94,7 @@ export function HistoryPanel({ currentId, openOff, onOpen, onClose, onShowInMana
     else downloadText(fileName(c, 'json'), JSON.stringify(conv, null, 1));
   };
 
-  const conversations = (n: number) => `${n} ${n === 1 ? 'conversation' : 'conversations'}`;
+  const conversations = (n: number) => plural(n, 'conversation');
 
   // Searching: the best matches; otherwise the pinned ones first, then by when they were touched.
   const groups = query.trim() ? (list?.length ? [['Best matches', list] as const] : []) : Object.entries(Object.groupBy(list ?? [], (c) => (c.pinned ? 'Pinned' : groupOf(c.updatedAt))));
@@ -127,8 +134,9 @@ export function HistoryPanel({ currentId, openOff, onOpen, onClose, onShowInMana
         {groups.map(([group, items]) => (
           <section key={group}>
             <div className="history-group">{group}</div>
-            {items!.map((c) => (
-              <HistoryItem key={c.id} c={c} query={query} current={c.id === currentId} selection={selection}
+            {(query.trim() ? items! : underStarter(items!)).map((c) => (
+              <HistoryItem key={c.id} c={c} project={projectOf(c, projects)} query={query} current={c.id === currentId} selection={selection} starter={c.startedBy === undefined ? undefined : (list?.find((p) => p.id === c.startedBy)?.title ?? '')}
+                under={!query.trim() && c.startedBy !== undefined && items!.some((p) => p.id === c.startedBy)}
                 renaming={renaming === c.id} setRenaming={setRenaming} openOff={openOff} attempt={attempt} onOpen={() => open(c.id)} exportAs={(format) => exportAs(c, format)}
                 heldBy={heldElsewhere(held, c.id, currentId)} onShow={() => onShowInManager(c.id)} />
             ))}
@@ -141,8 +149,11 @@ export function HistoryPanel({ currentId, openOff, onOpen, onClose, onShowInMana
 
 // A saved conversation in the list: open it (or pick it, while selecting), rename, pin, export or
 // delete it.
-function HistoryItem({ c, query, current, selection, renaming, setRenaming, openOff, attempt, onOpen, exportAs, heldBy, onShow }: {
+function HistoryItem({ c, project, query, current, selection, renaming, setRenaming, openOff, attempt, onOpen, exportAs, heldBy, onShow, starter, under }: {
+  starter?: string; // started in the background by the agent of the conversation with that title ('': one no longer listed)
+  under?: boolean; // and listed right under it
   c: ConversationMeta | Conversation;
+  project?: Project; // the one it is of, in the Agents Panel
   query: string;
   current: boolean;
   selection: ReturnType<typeof useHistorySelection>;
@@ -161,7 +172,7 @@ function HistoryItem({ c, query, current, selection, renaming, setRenaming, open
   const click = () => (selecting ? onPick() : heldBy === 'manager' ? onShow() : attempt(onOpen()));
   const title = selecting ? 'Select or unselect it' : heldBy ? HELD_TITLE[heldBy] : openOffTitle(openOff, 'Open and go on with it');
   return (
-    <div className={`history-item${current ? ' current' : ''}${picked ? ' selected' : ''}`}>
+    <div className={`history-item${current ? ' current' : ''}${picked ? ' selected' : ''}${under ? ' started-under' : ''}`}>
       {selecting && <input type="checkbox" checked={picked} aria-label={`Select ${plainTitle(c.title)}`} onChange={onPick} />}
       {renaming ? (
         <input className="history-rename" defaultValue={c.title} aria-label="New title" autoFocus
@@ -176,7 +187,9 @@ function HistoryItem({ c, query, current, selection, renaming, setRenaming, open
           {query.trim() && 'history' in c && <Snippet text={snippetOf(c, query, { prefix: true })} query={query} />}
           <span className="history-meta">
             {c.origin === 'manager' && <span className="history-origin" title="Started in the Agents Panel"><Icon name="agents" size={11} /> </span>}
-            {[heldBy && HELD_NOTE[heldBy], agentNames(c), c.site, c.model, `${c.turns} ${c.turns === 1 ? 'message' : 'messages'}`, c.tokens !== undefined && `${shortTokens(c.tokens)} tokens`].filter(Boolean).join(' · ')}
+            {project && <span className="history-project" title={`Of the project "${project.name}" in the Agents Panel`}><ProjectMark project={project} small /> {project.name} · </span>}
+            {starter !== undefined && <span className="history-origin" title={starter ? `Started in the background by the agent of “${plainTitle(starter)}”` : 'Started in the background by the agent of another conversation'}>↳ </span>}
+            {[heldBy && HELD_NOTE[heldBy], agentNames(c), c.site, c.model, plural(c.turns, 'message'), c.tokens !== undefined && `${shortTokens(c.tokens)} tokens`].filter(Boolean).join(' · ')}
           </span>
         </button>
       )}

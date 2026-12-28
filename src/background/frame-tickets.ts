@@ -11,7 +11,7 @@ import { senderOf } from '../core/sender';
 import { isObject } from '../core/util';
 import { storageRecord } from '../storage/area';
 import { serialized } from '../storage/serial';
-import { FRAME_REDEEM, FRAME_TICKET, FRAME_TICKETS } from '../widget/protocol';
+import { FRAME_REDEEM, FRAME_STARTED, FRAME_TICKET, FRAME_TICKETS } from '../widget/protocol';
 
 // Long enough for a frame to load in a busy browser; a ticket is spent as soon as it has.
 export const TICKET_MS = 2 * 60_000;
@@ -52,11 +52,22 @@ export const redeemTicket = (ticket: unknown, tab: number, now = Date.now()): Pr
     return isTicket(found) && found.tab === tab && found.expires > now;
   });
 
+// Whether the frame that ticket was issued for started: the ticket is spent. Still good for that tab, its
+// frame redeemed nothing: no script ran in it. After a redeem under way (`changing`); a ticket of another
+// tab, or gone by now, says nothing against the frame.
+export const ticketSpent = (ticket: unknown, tab: number, now = Date.now()): Promise<boolean> =>
+  changing(async () => {
+    if (typeof ticket !== 'string' || !TICKET.test(ticket)) return true;
+    const all = await storageRecord<unknown>('session', FRAME_TICKETS);
+    const found = Object.hasOwn(all, ticket) ? all[ticket] : undefined;
+    return !(isTicket(found) && found.tab === tab && found.expires > now);
+  });
+
 // The floating chat's page in a frame (not a tab's top document: that one, opened by a page in a tab of
 // its own, never redeems), whatever its query or fragment.
 export const FLOATING_PAGE = '/floating.html';
-const fromFloatingFrame = (sender: Browser.runtime.MessageSender) =>
-  !!sender.frameId && typeof sender.url === 'string' && sender.url.split(/[?#]/, 1)[0] === browser.runtime.getURL(FLOATING_PAGE);
+export const fromFloatingFrame = (sender: Browser.runtime.MessageSender | undefined) =>
+  !!sender?.frameId && typeof sender.url === 'string' && sender.url.split(/[?#]/, 1)[0] === browser.runtime.getURL(FLOATING_PAGE);
 
 // Asked for by the widget only (a content script of this extension, in a tab's top frame); redeemed by
 // the floating chat's page only, in a page's frame of the tab the ticket is for. A sender refused leaves
@@ -71,6 +82,11 @@ export function listenFrameTickets() {
     const tab = sender.tab?.id;
     if (!fromFloatingFrame(sender) || tab === undefined) return { shown: false };
     return redeemTicket(msg.ticket, tab).then((shown) => ({ shown }));
+  });
+  onRuntime(FRAME_STARTED, (msg, sender) => {
+    const tab = sender.tab?.id;
+    if (!senderOf(sender).fromPage || tab === undefined) return;
+    return ticketSpent(msg.ticket, tab).then((started) => ({ started }));
   });
   // A closed tab's tickets go with it (they would expire anyway).
   browser.tabs.onRemoved.addListener((tabId) => void changing(async () => {

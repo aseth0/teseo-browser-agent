@@ -181,8 +181,10 @@ export function webTools(): Tool[] {
     defineTool({
       name: 'web.search',
       description:
-        "Searches the web with the browser's search engine and lists the results (title, URL, snippet). " +
-        'Use it for current facts or things not on the open page; then read a result with web__read.',
+        "What: Searches the web with the browser's search engine and lists the results (title, URL, snippet). The user's tabs are not touched: " +
+        'it runs in a background tab that closes when done.\n' +
+        'When: For current facts or things not on the open page.\n' +
+        'How: Read a result with web__read, not by navigating to it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -207,8 +209,10 @@ export function webTools(): Tool[] {
     defineTool({
       name: 'web.read',
       description:
-        'Reads a web page by its URL, as readable text (Markdown). It opens the page in a background tab of its own ' +
-        "(in the agent's window, muted, never focused) and closes it when done; the user's own tabs are not touched.",
+        "What: Reads a web page by its URL and returns its text (Markdown). The user's tabs are not touched: the page opens in a background tab " +
+        '(never focused, muted) that closes when done.\n' +
+        'When: Whenever you need to know what another page says: a search result, a link on this page, documentation, a fact to check.\n' +
+        'How: It only reads: it cannot act on that page. A long page comes in parts: `from` reads on.',
       inputSchema: { type: 'object', properties: { url: { type: 'string' }, maxChars: maxCharsParam, from: fromParam }, required: ['url'] },
       source: 'web',
       effect: 'write',
@@ -220,8 +224,9 @@ export function webTools(): Tool[] {
     defineTool({
       name: 'web.show_user',
       description:
-        'Opens a web page in a new tab in front of the user, for them to see it (e.g. a search result they asked for). ' +
-        'It does not read the page: use web__read for that. Use it only when the user wants to see the page.',
+        'What: Opens a URL in a new tab in front of the user, taking them away from the page they were on.\n' +
+        'When: Only when the user asked to see or open a page, or to hand them a page they must act on themselves.\n' +
+        'How: It reads nothing and returns no content: to know what a page says, use web__read.',
       inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
       source: 'web',
       effect: 'write',

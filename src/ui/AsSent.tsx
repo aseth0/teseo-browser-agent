@@ -10,6 +10,7 @@ import { ORIGINS } from './origins';
 import { BlockText, OriginLegend, OriginView } from './PromptSection';
 import { textTokens } from './request-parts';
 import { toolGroupLabel } from './Tools';
+import { plural } from '../core/util';
 
 // The group of the replies every page action shares (they belong to no one tool).
 export const SHARED_GROUP = 'shared';
@@ -26,7 +27,7 @@ const groupLabel = (group: string) => (group === SHARED_GROUP ? 'Shared by every
 export function ToolGroupFold({ group, count, children }: { group: string; count: number; children: ReactNode }) {
   return (
     <details className="tool-group-fold">
-      <summary className="tool-group-fold-head"><strong>{groupLabel(group)}</strong><span className="muted">{count} {count === 1 ? 'tool' : 'tools'}</span></summary>
+      <summary className="tool-group-fold-head"><strong>{groupLabel(group)}</strong><span className="muted">{plural(count, 'tool')}</span></summary>
       {children}
     </details>
   );

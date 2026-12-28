@@ -12,10 +12,10 @@
 // from all of them, by the same paths.
 import { neutralizeTags, text, truncate } from '../core/model-texts';
 import type { Message, Tool, ToolContext, ToolSpec } from '../core/types';
-import { toWireName } from '../core/tool-registry';
+import { toolSpec, toWireName } from '../core/tool-registry';
 import { extractPath } from '../tools/http';
 import { baseParams } from '../tools/custom/runtime';
-import { parseVariable } from '../skills/variables';
+import { parseVariable } from '../content/variables';
 import { isObject } from '../core/util';
 import { errorText } from '../core/errors';
 import type { WidgetAction } from './actions';
@@ -291,7 +291,7 @@ async function askStep(step: ModelStep, prompt: string, tools: Tool[], runner: S
   // Its tools, by their wire names; the JSON is then asked in words only (servers that take tools do
   // not all take response_format with them).
   const offered = (step.tools ?? []).map((n) => tools.find((t) => t.name === n)).filter((t): t is Tool => !!t);
-  const specs: ToolSpec[] = offered.map((t) => ({ name: toWireName(t.name), description: t.description, inputSchema: t.inputSchema }));
+  const specs: ToolSpec[] = offered.map(toolSpec);
   const calls: StepCall[] = [];
   trace({ status: 'running', sent: user });
   let rounds = 0;

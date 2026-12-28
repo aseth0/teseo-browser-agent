@@ -7,6 +7,7 @@ import { findInDom } from '../content/dom-find';
 import { getHtml } from '../content/dom-html';
 import type { Clipped } from '../core/clip';
 import type { ActionOutcome } from '../core/model-texts';
+import { giveFiles } from '../content/give-files';
 import { bringIntoView, click, pressKey, scroll, selectOption, typeText, waitForSettle } from '../content/actions';
 import { endChange, startChange } from '../content/change';
 import { caretAtEnd, clearField, fieldText, focused, focusSpot, inputEnd, inputStart, keysSeenCount, locate, wheelAt } from '../content/locate';
@@ -17,10 +18,12 @@ import { cancelPick, pickElement } from '../content/picker';
 import { runTemplate } from '../content/template-run';
 import { waitFor } from '../content/wait';
 import { startWatch } from '../content/watch';
+import { firstText, pickedText, readText } from '../content/watch-text';
 import { onRuntime, sendRuntime } from '../core/runtime';
-import { PAGE_MESSAGE, SELECTION_CHANGED, WATCH_FIRED, type PageAction, type PageRequest, type PageResponse, type PageResult, type PageResults } from '../page/protocol';
+import { PAGE_MESSAGE, SELECTION_CHANGED, WATCH_CHANGED, WATCH_FIRED, type PageAction, type PageRequest, type PageResponse, type PageResult, type PageResults } from '../page/protocol';
 import { errorText } from '../core/errors';
 import { contextAlive, takeOver, type PageCopy } from '../content/page-copy';
+import { readField, writeField } from '../content/code-editor';
 
 declare global {
   interface Window {
@@ -49,8 +52,8 @@ export default defineUnlistedScript(() => {
   const clipOf = (s: Clipped): Clipped => ({ text: s.text, truncated: s.truncated });
 
   const resolve = (ref: string): Element => {
-    const el = refs.get(ref);
-    if (!el) throw new Error(`${ref} no longer exists on the page; read it again`);
+    const el = refs.resolve(ref);
+    if (!el) throw new Error(refs.whyNot(ref, document));
     return el;
   };
 
@@ -63,9 +66,16 @@ export default defineUnlistedScript(() => {
     switch (a.kind) {
       case 'click':
         return { kind: 'click', ...click(resolve(a.ref)) };
+      case 'files': {
+        const given = giveFiles(resolve(a.ref), a.files, a.how);
+        return { kind: 'files', how: given.how, taken: given.taken, names: a.files.map((f) => f.name) };
+      }
       case 'type':
         await typeText(resolve(a.ref), a.text, { clear: a.clear, submit: a.submit });
         return { kind: 'type', submit: a.submit };
+      case 'set-field':
+        await writeField(resolve(a.ref), a.text);
+        return { kind: 'type' };
       case 'select':
         return { kind: 'select', option: selectOption(resolve(a.ref), a.value) };
       case 'key':
@@ -109,6 +119,7 @@ export default defineUnlistedScript(() => {
     values: (req) => variableValues(document, req.vars, req.maxChars, req.maxItems),
     template: (req) => runTemplate(document, req.views, req.view, req.maxChars),
     describe: (req) => describeElement(resolve(req.ref)),
+    'field-read': (req) => readField(resolve(req.ref)),
     act: (req) => {
       sameSite(req.host);
       return act(req.action);
@@ -174,14 +185,18 @@ export default defineUnlistedScript(() => {
     },
     'watch-start': ({ id, op: _op, ...spec }) => {
       stopWatch(id);
-      const stop = startWatch(document, refs, spec, (fired) => {
+      // Set now: the element has to be there. Started again on a page just loaded, it may still be drawn.
+      const first = spec.changes && spec.last === undefined ? firstText(document, { ...spec, changes: spec.changes }) : null;
+      const stop = startWatch(document, refs, first ? { ...spec, path: first.path, last: first.text } : spec, (fired) => {
         watches.delete(id);
         notify({ type: WATCH_FIRED, id, fired }); // cut off: the background re-injects its watches
-      });
+      }, (text) => notify({ type: WATCH_CHANGED, id, text }));
       watches.set(id, stop);
-      return null;
+      return first;
     },
     'watch-stop': ({ id }) => stopWatch(id),
+    'read-text': ({ find, css, path }) => readText(document, { changes: find, ...(css && { css }), ...(path && { path }) }),
+    'pick-text': (req) => pickElement(document, req.prompt).then((el) => el && { ...pickedText(el), element: describeElement(el) }),
   };
   // TypeScript does not tie an op to its own request: the handler is the op's (Handlers says so).
   type AnyResult = PageResult<PageRequest>;

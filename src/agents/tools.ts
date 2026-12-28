@@ -245,13 +245,13 @@ const unknownProblem = (what: string, list: string[], offered: string[]) => {
   return [`No ${what} named ${list.map((n) => `"${n}"${meant(n)}`).join(', ')}: agents__catalog lists those there are.`];
 };
 
-// The sites as asked, never above "ask"; a site the user lets it act on stays so unless made read
-// only, and an MCP server's key (set from a confirmation card) stays as it is.
+// The sites as asked, never above "ask"; a site the user lets it act on (or read freely) stays so
+// unless made read only, and an MCP server's key (set from a confirmation card) stays as it is.
 function siteList(asked: Record<string, unknown>, before: Record<string, SitePolicy>): Record<string, SitePolicy> {
   const kept = Object.entries(before).filter(([key]) => !isHost(key));
   const hosts = Object.entries(asked)
     .filter(([host]) => isHost(host))
-    .map(([host, p]): [string, SitePolicy] => [host, p === 'read-only' ? 'read-only' : before[host] === 'auto' ? 'auto' : 'ask']);
+    .map(([host, p]): [string, SitePolicy] => [host, p === 'read-only' ? 'read-only' : before[host] === 'auto' || before[host] === 'read-freely' ? before[host] : 'ask']);
   return Object.fromEntries([...kept, ...hosts]);
 }
 

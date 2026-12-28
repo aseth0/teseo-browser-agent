@@ -2,12 +2,12 @@
 // A chat of the Agents Panel waits as that panel's agent, whatever it asks.
 import type { InteractionKind } from '../core/interaction-kinds';
 import type { BackgroundToPanel } from '../core/protocol';
+import { ellipsis } from '../core/util';
 
 const MAX = 140;
-const short = (s: string) => (s.length > MAX ? `${s.slice(0, MAX - 1)}…` : s);
 
 export function questionAlert(q: BackgroundToPanel, agentsPanel = false): { kind: InteractionKind; message: string } | undefined {
-  const of = (kind: InteractionKind, message: string) => ({ kind: agentsPanel ? 'agent-waiting' as const : kind, message: short(message) });
+  const of = (kind: InteractionKind, message: string) => ({ kind: agentsPanel ? 'agent-waiting' as const : kind, message: ellipsis(message, MAX, { total: true }) });
   if (q.type === 'confirm') return of('action', q.host ? `${q.summary} (${q.host})` : q.summary);
   if (q.type === 'access') return of('access', 'Open the chat to allow it or not.');
   if (q.type === 'more-steps') return of('out-of-steps', `${q.agent} stopped after ${q.steps} steps: open the chat to go on or not.`);

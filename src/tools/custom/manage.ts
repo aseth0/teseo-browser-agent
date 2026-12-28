@@ -5,11 +5,12 @@
 // one, confirmed.
 import { adoptPendingSecrets, usedSecrets } from './secrets';
 import { pendingSecretNames } from '../../recording/pending-secrets';
-import { hostOf } from '../../core/util';
+import { errorText } from '../../core/errors';
+import { hostOf, plural } from '../../core/util';
 import { text } from '../../core/model-texts';
 import { checkArgs, coerceArgs, problemLine } from '../../core/tool-args';
 import type { Tool, ToolContext } from '../../core/types';
-import { SCRIPT_BASE, type ScriptRunner } from './script-tool';
+import { SCRIPT_BASE, scriptTimeMs, type ScriptRunner } from './script-tool';
 import { fields } from '../define';
 import { customToolStore } from './store';
 import { customDescription, customRuns, draftCustomTool, editedArgs, readSaveArgs, savedArgs } from './draft';
@@ -21,6 +22,12 @@ import { editedText, editsSchema } from '../text-edits';
 
 // The tools offered on the tab (a custom tool's base must be one of them).
 export type Catalog = (tabId: number | undefined) => Promise<Tool[]>;
+
+const inTurn = (custom: CustomTool): CustomTool => (custom.background ? { ...custom, background: undefined, timeLimit: undefined } : custom);
+// Why a script made for the background failed at a wait or a limit it will not have there.
+const triedInTurn = (custom: CustomTool) =>
+  `custom_tools__try runs it in the turn, with the limits of any script (${scriptTimeMs(inTurn(custom)) / 1000} s). ` +
+  `Its background starts once it is saved and called by its name: up to ${plural(Math.round(scriptTimeMs(custom) / 60_000), 'minute')} there. Try it with shorter waits, then save it.`;
 
 // The user's custom tool a call names; to change it, not one read from a source (a sync replaces it).
 async function namedCustomTool(args: unknown, change: boolean): Promise<CustomTool> {
@@ -70,7 +77,9 @@ export function manageCustomTools(catalog: Catalog, runner?: ScriptRunner): Tool
       ...invalid.map((p) => `The sample does not fit: ${problemLine(p)}.`),
     ];
     if (problems.length) return { ...d, sample, problems, tool: undefined };
-    const tool = runtimeCustomTools([{ ...d.custom, enabled: true }], d.base ? [d.base] : [], runner)[0];
+    // In the turn, also one that will run in the background: tried, its answer is what is wanted. With the
+    // limits of any script, its own time limit (up to hours) left out.
+    const tool = runtimeCustomTools([{ ...inTurn(d.custom), enabled: true }], d.base ? [d.base] : [], runner)[0];
     return { ...d, sample, problems: tool ? [] : ['It cannot be tried here: save it, and it is offered from the next message.'], tool };
   };
   const save = async ({ custom }: Awaited<ReturnType<typeof draftFrom>>) => {
@@ -143,7 +152,13 @@ export function manageCustomTools(catalog: Catalog, runner?: ScriptRunner): Tool
       run: async (args, ctx) => {
         const t = await tried(args, ctx);
         if (!t.tool) return { type: 'text', text: notDone('tried', t.problems), isError: true };
-        return t.tool.run(t.sample, ctx);
+        if (!t.custom.background) return t.tool.run(t.sample, ctx);
+        try {
+          return await t.tool.run(t.sample, ctx);
+        } catch (e) {
+          if (ctx.signal.aborted) throw e;
+          throw new Error(`${errorText(e)}\n${triedInTurn(t.custom)}`, { cause: e });
+        }
       },
     },
     {

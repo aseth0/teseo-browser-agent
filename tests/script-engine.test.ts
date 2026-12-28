@@ -10,9 +10,35 @@ const run = (code: string, more: Partial<ScriptJob> = {}) => runScript({ code, i
 const failure = (code: string, more: Partial<ScriptJob> = {}) => run(code, more).then(() => '', (e: Error) => e.message);
 
 const SCOPE = '\nA script has input and its inputs by name, request(method, path, body), tool(name, args) for the tools in uses ' +
-  '(the browser\'s go as tool("browser.navigate", { url })), note(text) and sleep(seconds); nothing else.';
+  '(the browser\'s go as tool("browser.navigate", { url })), note(text), wake(text), receive(seconds), plan([titles]), step(n, detail) and sleep(seconds); nothing else.';
 
 describe('the script engine', () => {
+  it('tells its caller its steps, the one it is at and its notes; what is no step is thrown at the call', async () => {
+    const said: unknown[] = [];
+    const progress = { plan: (t: string[]) => said.push(t), step: (n: number, d?: string) => said.push([n, d]), note: (t: string) => said.push(t) };
+    await run("plan(['Read', ' Check ']); step(1); note('hi'); step(2, '1 of 2');", { progress });
+    expect(said).toEqual([['Read', 'Check'], [1, undefined], 'hi', [2, '1 of 2']]);
+    expect(await failure('step(1);', { progress })).toContain('step(n) needs the steps first');
+    expect(await failure("plan(['a']); step(2);", { progress })).toContain('1 to 1, not 2');
+    expect(await failure('plan([]);', { progress })).toContain('plan() takes a list of 1 to 50 step titles');
+    expect((await run("plan(['a']); step(1); return 1;")).value).toBe(1); // nobody told: nothing happens
+    expect((await run('return step + plan;', { input: { step: 1, plan: 2 } })).value).toBe(3); // a tool's own input of that name is the input
+  });
+  it('tells each call it makes and how it went, a request without its query', async () => {
+    const said: string[] = [];
+    const progress = { plan: () => {}, step: () => {}, call: (what: string) => (said.push(what), (outcome: string) => void said.push(`${what} ${outcome}`)) };
+    const steps = { tool: async () => ({ ok: false, text: 'no' }), note: () => {}, maxSteps: 5, timeMs: 5000 };
+    await run("await request('get', '/api/items?token=abc'); await tool('a.b');", { progress, steps });
+    expect(said).toEqual(['GET /api/items', 'GET /api/items 200', 'a.b', 'a.b failed']);
+  });
+  it('does not count what it waited for the user in its time', async () => {
+    const from = Date.now();
+    const waited = () => Math.min(400, Date.now() - from); // the user took 400 ms
+    const tool = async () => new Promise<{ ok: boolean; text: string }>((r) => setTimeout(() => r({ ok: true, text: 'yes' }), 400));
+    const steps = { tool, note: () => {}, maxSteps: 5, timeMs: 150 };
+    expect((await run("return (await tool('a.b')).text;", { steps, waited })).value).toBe('yes');
+    expect(await failure("await tool('a.b'); await new Promise(() => {});", { steps, waited: () => 0 })).toBe('The script did not finish in 0.15 s.');
+  });
   it('returns what the script returned, as JSON, and the requests it made', async () => {
     const request = vi.fn(async (method: string, path: string) => ok({ items: [{ id: 1, path, method }] }));
     const r = await run('const a = await request("GET", "/api/items");\nconst b = await request("GET", "/api/more");\nreturn { n: a.data.items.length + b.data.items.length, first: a.data.items[0], at: new Date(0).toISOString(), f: () => 1, u: undefined };', { request });
@@ -60,13 +86,10 @@ describe('the script engine', () => {
     const r = await run(`${spin}\nawait request("GET", "/a");\n${spin}\nawait request("GET", "/b");\n${spin}\nreturn "done";`, { timeMs: 60_000 });
     expect(r).toEqual({ value: 'done', requests: 2 });
   });
-  it('takes the time limit the caller sets', async () => {
-    const never = () => new Promise<never>(() => {});
-    expect(await failure('await request("GET", "/slow");', { request: never, timeMs: 150 })).toBe('The script did not finish in 0.15 s.');
-  });
-  it('stops a script waiting on a request at its time limit, and when the signal says so', async () => {
+  it("stops a script waiting on a request at its time limit (the caller's, or its steps'), and when the signal says so", async () => {
     const steps = { tool: vi.fn(), note: vi.fn(), maxSteps: 5, timeMs: 200 };
     const never = () => new Promise<never>(() => {});
+    expect(await failure('await request("GET", "/slow");', { request: never, timeMs: 150 })).toBe('The script did not finish in 0.15 s.');
     expect(await failure('await request("GET", "/slow");', { request: never, steps })).toBe('The script did not finish in 0.2 s.');
     const stop = new AbortController();
     const stopped = failure('await request("GET", "/slow");', { request: never, signal: stop.signal });

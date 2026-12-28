@@ -3,7 +3,7 @@
 // 2026, 10:42 (Europe/Madrid, UTC+01:00)". Written once, when the message goes (a context part kept with
 // it, as a mention's note is), so it is the same on every later request of the conversation and the
 // provider's prompt cache holds; a setting changed later applies to the messages sent from then on.
-// A task for another agent (agents.ask) ends with one too.
+// A task for another agent (agent.ask) ends with one too.
 import type { ContextItem } from '../core/messages';
 import { text } from '../core/model-texts';
 import type { Message } from '../core/types';

@@ -1,6 +1,6 @@
 // A site to add, typed in a field (Enter or its button adds it), and why it was not added.
 import { useState } from 'react';
-import { isEnter } from './enter';
+import { isEnter } from '../look/enter';
 
 // `add` adds the site typed, or says why not (also once a permission it asks for is answered).
 export function useSiteInput(add: (draft: string) => string | undefined | Promise<string | undefined>) {

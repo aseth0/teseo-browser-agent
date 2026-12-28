@@ -3,7 +3,7 @@
 // the bubble (widget/ui/pop) and beside the selected text (widget/ui/selection-card), each in its own slot.
 import { runAction } from '../client';
 import type { WidgetActionInfo, WidgetRunReply } from '../protocol';
-import { isEnter } from '../../ui/enter';
+import { isEnter } from '../../look/enter';
 import { confirmCard } from './confirm';
 import { el, foldableTree, keepFoldFocus } from './dom';
 import type { FloatingChat } from './floating-chat';
@@ -89,10 +89,10 @@ export function createActionRun(s: WidgetState, { closePop, showPop }: Pick<Pop,
       },
       onConfirm: (request) => new Promise((resolve) => {
         status.hidden = true;
-        asking.replaceChildren(confirmCard(request, (decision) => {
+        asking.replaceChildren(confirmCard(request, (decision, edits) => {
           asking.replaceChildren();
           status.hidden = false;
-          resolve(decision);
+          resolve(edits ? { decision, edits } : decision);
         }));
       }),
     }, own.signal);

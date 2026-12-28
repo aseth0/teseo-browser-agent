@@ -26,8 +26,10 @@ export function useAgent() {
 
   // A new object only when the state changes.
   return useMemo(() => {
-    const { conversationId, history, subs, busy, compacting, status, error, notices, stepLimit, confirmations, usage, phases } = state;
-    return { conversationId, history, live, subs, busy, compacting, status, error, notices, stepLimit, confirmations, usage, phases, ...actions };
+    const { conversationId, history, subs, results, started, busy, compacting, status, error, notices, stepLimit, confirmations, usage, phases, ownTab } = state;
+    const base = { conversationId, history, live, subs, results, started, busy, compacting, status, error, notices, stepLimit, confirmations, usage, phases, ...actions };
+    const own: typeof base & { ownTab?: number } = ownTab === undefined ? base : { ...base, ownTab }; // the tab its run with no page opened
+    return own;
   }, [state, live, actions]);
 }
 
@@ -47,7 +49,7 @@ export function previewAgent(history: Message[], usage: SessionUsage): Agent {
   const nothing = () => {};
   const unsent = () => false;
   return {
-    conversationId: PREVIEW_ID, history, live: noLive(PREVIEW_ID), subs: {}, busy: false, compacting: false, status: '', error: '', notices: [], stepLimit: null, confirmations: [], usage, phases: [],
-    send: unsent, resume: unsent, regenerate: unsent, stop: nothing, respond: nothing, respondAccess: nothing, respondUser: nothing, respondMore: nothing, reset: nothing, open: nothing, compact: () => history, setCompacting: nothing, dismissPlan: nothing,
+    conversationId: PREVIEW_ID, history, live: noLive(PREVIEW_ID), subs: {}, results: [], started: [], busy: false, compacting: false, status: '', error: '', notices: [], stepLimit: null, confirmations: [], usage, phases: [],
+    send: unsent, resume: unsent, regenerate: unsent, stop: nothing, respond: nothing, respondAccess: nothing, respondUser: nothing, respondMore: nothing, reset: nothing, open: nothing, stopStarted: nothing, sayStarted: nothing, compact: () => history, setCompacting: nothing, dismissPlan: nothing, setChapter: nothing,
   };
 }

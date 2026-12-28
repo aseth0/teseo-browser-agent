@@ -67,7 +67,7 @@ export function AgentsSection(props: AgentsProps) {
       <MentionsFold syntax="@agent-name">
         <p className="hint">
           Mention an agent in a message with <code>@agent-name</code> (its name in lowercase, with dashes) to have the model ask it
-          (agents.ask) for that message. Only the agents the chat's agent may ask are offered: it needs <strong>Can ask</strong>, and
+          (agent.ask) for that message. Only the agents the chat's agent may ask are offered: it needs <strong>Can ask</strong>, and
           they <strong>Can be asked</strong> (switch mentions off in Auto-inject → Mentions).
         </p>
         <ModelTextEditor id="agent.mention" />
@@ -102,7 +102,7 @@ export function AgentsSection(props: AgentsProps) {
         }}
         description={descriptionOf} descriptionTitle={(id) => agentOf(id)?.description}
         after={[
-          { head: 'Can ask', className: 'switch', title: 'It may ask the agents that can be asked (agents.ask)', cell: (id) => {
+          { head: 'Can ask', className: 'switch', title: 'It may ask the agents that can be asked (agent.ask)', cell: (id) => {
             if (id === DEFAULT_AGENT_ID) return <Switch label="Browser can ask" checked={!!props.settings.defaultCanAsk} onChange={(on) => props.onChange({ defaultCanAsk: on || undefined })} />;
             const a = agentOf(id);
             return a && <Switch label={`${a.name} can ask`} checked={a.canAsk} onChange={(on) => attempt(agentStore.update(a.id, { canAsk: on }))} />;

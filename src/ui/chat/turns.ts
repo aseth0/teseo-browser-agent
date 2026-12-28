@@ -3,7 +3,9 @@ import { bookmarkAutoOf, MEMORY_SOURCE, memoryIndexOf, memoryMatchOf, PLAN_REMIN
 import { shownText } from '../../core/messages';
 import { cutsIn, stripMarks } from '../../core/model-texts';
 import type { Message, MessageMeta, Part } from '../../core/types';
+import { keyAs, keyOf } from '../keys';
 import { fmtTokens, seconds, shortTokens } from '../Usage';
+import { plural } from '../../core/util';
 
 export type ToolResultPart = Extract<Part, { type: 'tool_result' }>;
 
@@ -24,7 +26,9 @@ const pieceOf = (m: Message, parts: Part[]): Message => {
   const made = piecesOf.get(m) ?? [];
   const same = made.find((piece) => piece.parts.length === parts.length && piece.parts.every((p, i) => p === parts[i]));
   if (same) return same;
-  const piece = { ...m, parts };
+  // Its key from the message's and where its parts start: a copy of the message under the same key
+  // (a chapter started there) gives pieces under the same keys, their views as they were.
+  const piece = keyAs({ ...m, parts }, `${keyOf(m)}:${m.parts.indexOf(parts[0]!)}:${parts.length}`);
   wholeOf.set(piece, wholeOf.get(m) ?? m);
   piecesOf.set(m, [...made, piece]);
   return piece;
@@ -93,7 +97,7 @@ export function stepAttached(result: ToolResultPart): { memory: string[]; bookma
   return {
     memory: attached.flatMap((a) => (a.kind === 'memory' ? matchedTitles(a.source, a.text) : [])),
     bookmarks: attached.flatMap((a) => bookmarkAutoOf(a.source) ?? []),
-    plan: attached.flatMap((a) => (a.source === PLAN_REMINDER_SOURCE ? [a.text] : [])),
+    plan: attached.flatMap((a) => (a.source === PLAN_REMINDER_SOURCE ? [stripMarks(a.text)] : [])), // as the model gets it: without the marks of its values
   };
 }
 
@@ -124,7 +128,7 @@ export function turnStats(messages: Message[]): { label: string; detail: string 
     const first = c.firstTokenMs === undefined ? '' : ` · first token ${seconds(c.firstTokenMs)}`;
     return `Call ${i + 1}: ${fmtTokens(c.input)} in · ${fmtTokens(c.output)} out · ${seconds(c.ms)}${first}${c.reported ? '' : ' (estimated)'}`;
   });
-  const head = `${calls.length === 1 ? '1 model call' : `${calls.length} model calls`}, ${seconds(ms)} from sending your message (reading the page and running tools included).`;
+  const head = `${plural(calls.length, 'model call')}, ${seconds(ms)} from sending your message (reading the page and running tools included).`;
   return { label, detail: [head, ...lines, approx && '~ estimated: the server did not report usage.'].filter(Boolean).join('\n') };
 }
 

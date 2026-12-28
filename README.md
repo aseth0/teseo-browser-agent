@@ -29,8 +29,8 @@ something is shown to you first, unless you allowed it on that site.
   server that speaks `/chat/completions`. Its reasoning is shown as it streams.
 - **Acts with your permission.** Each site has a policy: *Ask before acting*, *Act without asking* or
   *Read only*. Reading is free on the page you are on; anything else asks.
-- **Agents.** Profiles with only the tools, skills, sites and model you give them. Agents can ask each other,
-  and the agent manager runs several at once, each on its own tab.
+- **Agents.** Profiles with only the tools, skills, sites and model you give them. Agents can ask each other or
+  hand a task to one working in the background on its own tab, and the agent manager runs several at once.
 - **Skills, site templates and memory.** Teach it how to do a task once (Agent Skills format), extract
   exactly the data that matters on a site (Liquid templates), and keep notes across conversations, matched by
   their words or, with an embeddings model of your choice, by their meaning.
@@ -45,7 +45,7 @@ something is shown to you first, unless you allowed it on that site.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/chat-confirm.png" alt="A confirmation card in the chat: Allow, Allow on the site, or Deny" /><br/><sub>Every action that changes something is confirmed first.</sub></td>
+<td width="50%"><img src="docs/images/chat-confirm.png" alt="A confirmation card in the chat: the tool, the action and the site, over Allow, On this site and Deny" /><br/><sub>Every action that changes something is confirmed first.</sub></td>
 <td width="50%"><img src="docs/images/widget-action.png" alt="The page widget's card with a summary of the reviews" /><br/><sub>The page widget: a button on the page, an answer in a card.</sub></td>
 </tr>
 </table>

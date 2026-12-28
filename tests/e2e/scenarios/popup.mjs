@@ -1,6 +1,6 @@
 // The toolbar button's popup, opened as a page: where the chat opens.
 import { HELLO, PORT, T } from '../lib.mjs';
-import { EXPECT, MODEL_OF, RUN } from './tables.mjs';
+import { ACTIONS, CARD, EXPECT, MODEL_OF, RUN } from './tables.mjs';
 
 MODEL_OF['action-popup'] = 'basic';
 EXPECT['action-popup'] = HELLO;
@@ -116,4 +116,26 @@ RUN['action-popup'] = async ({ errors, ctx, extId, shop, sw, page }) => {
   const review = page.getByRole('dialog', { name: 'Recording review' });
   await review.waitFor({ timeout: T.short }).catch(() => errors.push('popup: Stop did not bring the review to the chat'));
   await review.getByRole('button', { name: 'Discard' }).click().catch(() => undefined);
+};
+
+// What waits for the user, in the popup: an action to confirm, listed with Allow, Deny and Open; Allow there
+// answers its card in the chat, which goes, and the run goes on.
+ACTIONS['popup-waiting'] = { model: 'act-click', answer: [], expect: 'ACT OK' };
+CARD['popup-waiting'] = async ({ page, errors }) => {
+  const extId = new URL(page.url()).host;
+  const popup = await page.context().newPage();
+  await popup.goto(`chrome-extension://${extId}/popup.html`);
+  const head = popup.locator('#popup-waiting');
+  await head.waitFor({ timeout: T.medium }).catch(() => errors.push('popup: nothing listed as waiting'));
+  const heading = await head.textContent().catch(() => '');
+  if (heading !== '1 waits for you') errors.push(`popup: waiting heading ${heading}`);
+  const label = await popup.locator('.popup-waiting .popup-row').first().getAttribute('aria-label').catch(() => '');
+  if (!/^Action to confirm: .+/.test(label ?? '')) errors.push(`popup: waiting line ${label}`);
+  if (process.env.E2E_SHOTS) await popup.screenshot({ path: `${process.env.E2E_SHOTS}/popup-waiting-popup.png`, clip: { x: 0, y: 0, width: 300, height: 420 } });
+  for (const name of [/^Allow: /, /^Deny: /, /^Open: /]) if (!(await popup.getByRole('menuitem', { name }).count())) errors.push(`popup: no ${name}`);
+  await popup.getByRole('menuitem', { name: /^Allow: / }).click().catch(() => errors.push('popup: could not allow'));
+  await head.waitFor({ state: 'detached', timeout: T.medium }).catch(() => errors.push('popup: the action stays listed once allowed'));
+  await popup.close();
+  await page.bringToFront();
+  await page.getByRole('alertdialog').waitFor({ state: 'detached', timeout: T.medium }).catch(() => errors.push('popup: its card stays in the chat'));
 };

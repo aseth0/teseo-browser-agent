@@ -1,4 +1,4 @@
-// A theme's colors for each mode (Appearance.palette), as the CSS variables of ui/tokens.css they set,
+// A theme's colors for each mode (Appearance.palette), as the CSS variables of look/tokens.css they set,
 // and the text on the accent, on the tag and on the busy color: white or near black, whichever reads
 // better on it (WCAG contrast). Used by the side panel and the options page (ui/appearance) and by the
 // page widget (widget/ui/theme).
@@ -37,14 +37,14 @@ export function contrast(a: string, b: string): number {
 // The text on an accent: white unless near black reads better on it.
 export const onAccent = (accent: string) => (contrast(accent, LIGHT_TEXT) >= contrast(accent, DARK_TEXT) ? LIGHT_TEXT : DARK_TEXT);
 
-// The accent of ui/tokens.css in each mode: a look's when it sets none.
+// The accent of look/tokens.css in each mode: a look's when it sets none.
 export const TOKEN_ACCENT = { light: '#c2410c', dark: '#fb923c' } as const;
-// Bold, italic and inline code of ui/tokens.css in each mode: a look's when it sets none.
+// Bold, italic and inline code of look/tokens.css in each mode: a look's when it sets none.
 export const TOKEN_TEXT = {
   light: { strong: '#9a3412', em: '#6d28d9', code: '#0e7490' },
   dark: { strong: '#fdba74', em: '#c4b5fd', code: '#67e8f9' },
 } as const;
-// The background, surface and text colors of ui/tokens.css in each mode: a look's when it sets none.
+// The background, surface and text colors of look/tokens.css in each mode: a look's when it sets none.
 export const TOKEN_BASE = {
   light: { bg: '#ffffff', surface: '#f5f5f7', fg: '#1d1d1f' },
   dark: { bg: '#1b1b1d', surface: '#242427', fg: '#ececee' },

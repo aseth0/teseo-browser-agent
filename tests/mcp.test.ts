@@ -165,6 +165,6 @@ describe('serverProblems', () => {
     expect(importServers(JSON.stringify({ mcpServers: { 'a__b': { url: 'https://c.test/mcp' } } })).servers[0]!.name).toBe('a_b');
   });
   it('wants a name and an http(s) URL', () => {
-    expect(serverProblems({ id: 'b', name: '', url: 'ftp://m.test', enabled: true }, saved)).toHaveLength(2);
+    expect(serverProblems({ id: 'b', name: '', url: 'ftp://m.test', enabled: true }, saved)).toEqual(['Give it a name', 'The URL must start with http:// or https://']);
   });
 });

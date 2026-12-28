@@ -74,8 +74,8 @@ describe('the correction per model', () => {
     const turn = (n: number): Message[] => [{ role: 'user', parts: [{ type: 'text', context: 'page', text: 'p'.repeat(4000) }, { type: 'text', text: `ask ${n} ${'x'.repeat(4000)}` }] }, { role: 'assistant', parts: [{ type: 'text', text: 'ok' }] }];
     const history = [1, 2, 3, 4, 5, 6].flatMap(turn);
     const cfg = compactionOf({ summarize: false });
-    const plain = compactionStep(history, cfg, { used: 8000, window: 100000, canSummarize: false, auto: true })!;
-    const twice = compactionStep(history, cfg, { used: 8000, window: 100000, canSummarize: false, auto: true, ratio: 2 })!;
+    const plain = compactionStep(history, cfg, { used: 8000, window: 100000, canSummarize: false })!;
+    const twice = compactionStep(history, cfg, { used: 8000, window: 100000, canSummarize: false, ratio: 2 })!;
     expect(twice.before).toBe(plain.before * 2);
   });
 });

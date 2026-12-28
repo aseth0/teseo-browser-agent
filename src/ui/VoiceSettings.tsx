@@ -28,6 +28,7 @@ import { SectionHead, SectionTabs, StatStrip } from './SectionParts';
 import { tabAudioAvailable } from '../core/build';
 import { FeatureNote } from './FeatureNotice';
 import { useProviderModels } from './useProviderModels';
+import { Switch } from './Collection';
 import { VoiceTest } from './VoiceTest';
 import type { PatchSectionProps as Props } from './useSettings';
 
@@ -105,6 +106,16 @@ export function VoiceSection({ settings, onChange }: Props) {
           onChange={(e) => set({ silenceStopSeconds: e.target.value ? clampSilenceStop(Number(e.target.value)) : undefined })}
           onBlur={(e) => (e.target.value = e.target.value ? String(clampSilenceStop(Number(e.target.value))) : '')} />
       </li>
+      <li>
+        <div><strong>Compare transcriptions</strong><span className="hint">Experimental. Each chunk is also transcribed by a second model of the same provider; where the two differ, the chat model composes the sentence (a few seconds at most, else the audio model&apos;s text goes). More requests and a little more time per chunk. Dictation only</span></div>
+        <Switch checked={voice.compare === true} label="Compare transcriptions" onChange={(on) => set({ compare: on || undefined })} />
+      </li>
+      {voice.compare === true && provider && (
+        <li>
+          <div><strong>Second model</strong><span className="hint">Another speech-to-text model on {provider.name}{voice.compareModel?.trim() && voice.compareModel.trim() === voice.model ? ': it is the audio model itself, so nothing is compared' : ''}</span></div>
+          <input aria-label="Second model" className="mono" list={listId} placeholder="whisper-large" value={voice.compareModel ?? ''} onChange={(e) => set({ compareModel: e.target.value.trim() || undefined })} />
+        </li>
+      )}
       <VoiceTest settings={settings} />
     </ul>
   );

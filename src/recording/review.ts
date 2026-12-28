@@ -2,7 +2,7 @@
 // hiding one under a name (••••[name], for a tool's {{secret:name}}).
 import { hideValue, type RecordedCall, type Recording } from './recording';
 import { reasonsOf, resolved } from './sensitive';
-import { hostOf, plural } from '../core/util';
+import { hostOf, nameWords, plural } from '../core/util';
 import { jsonLeaves, queryLeaves } from './variables';
 
 // The calls that look sensitive (a ⚠ not resolved by hiding) start unticked: the user ticks them.
@@ -38,7 +38,7 @@ export function defaultName(key: string): string {
 // A value better not saved for a tool, by its key's words: a password, a card's code, a PIN.
 const RISKY = new Set(['password', 'passwd', 'pass', 'pwd', 'cvv', 'cvc', 'pin', 'otp']);
 export const riskyKey = (key: string) =>
-  splitCamel(key, ' ').toLowerCase().split(/[^a-z0-9]+/).some((word) => RISKY.has(word));
+  nameWords(key).some((word) => RISKY.has(word));
 
 // The sites a recording's calls went to, each with how many, most first (equal ones in the order met).
 export function domainsOf(calls: RecordedCall[]): { host: string; calls: number }[] {

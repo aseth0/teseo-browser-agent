@@ -16,6 +16,7 @@ export const MARKS = {
   mcp: ['\uE010', '\uE011'], // after the cut notes' pair (\uE00E, \uE00F)
   history: ['\uE012', '\uE013'],
   memory: ['\uE014', '\uE015'],
+  // \uE016 and \uE017 are taken: a short result's bounds in a summarized turn (session-store/turns).
 } as const;
 export type Origin = keyof typeof MARKS;
 // Written while marking, before the cut's own text for the model ("…[truncated]"); the detail

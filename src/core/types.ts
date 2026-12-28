@@ -23,13 +23,27 @@ export interface SentText {
   text: string;
   shown?: string;
   from?: 'panel';
+  // Of a notice (from: 'panel') of an agent started in the background of the chat: what it tells, for the
+  // dot of its line, and that agent's saved conversation, which the line opens.
+  noticeState?: 'done' | 'failed' | 'waiting' | 'watching' | 'step';
+  noticeOf?: string;
+  // Of the user's message to a room's moderator: its agents asked whether they would answer it (rooms/poll), by name.
+  votes?: Votes;
+  // Of a notice of a tab watch (watches/) or a script running in the background (script/runs): what it
+  // logged, which the line opens ('' when nothing); noticeBy: a script's.
+  noticeLog?: string;
+  noticeBy?: 'script';
+}
+export interface Votes {
+  yes: string[];
+  no: string[];
 }
 
 export type Part =
   // context marks text injected by the extension (page context, site skills), hidden in the UI.
   // shown: what the chat shows in its place, never sent (a page action's message: its values from the
   // page without the untrusted blocks the model gets them in).
-  // from: 'panel', not yours: a notice from an agent of the Agents Panel this chat started (manager/notices),
+  // from: 'panel', not yours: a notice from an agent this chat started (manager/notices) or a tab watch it set,
   // drawn as a line, not as your message; the model gets it as a user message all the same.
   | ({ type: 'text'; context?: ContextKind; source?: string } & SentText)
   // Model reasoning ("chain of thought"), shown in the UI; sent back to the model only while it works
@@ -38,15 +52,16 @@ export type Part =
   // dismissed: user.plan's, the user took that plan away (never sent to the model)
   | { type: 'tool_call'; id: string; name: string; args: unknown; dismissed?: boolean }
   // userComment: what the user wrote when allowing or denying the call (also inside content).
-  // trace: a sub-agent's run, for the user only (agents.ask)
+  // trace: a sub-agent's run, for the user only (agent.ask)
   // tab: the tab a call named (its tabId), as it was when it ran, for the chat (never sent to the model)
   // attached: what went after it on its own, between the model's steps (context/step-attach; also inside content)
   // devtools: it ran on the DevTools engine (the chat marks it)
-  | { type: 'tool_result'; toolCallId: string; content: string; isError?: boolean; images?: ImagePayload[]; userComment?: string; trace?: SubTrace; tab?: TabSeen; devtools?: true; attached?: { kind: ContextKind; text: string; source?: string }[] }
+  // loaded: the tools it loaded, by their dotted names (tools/load-names), never sent
+  | { type: 'tool_result'; toolCallId: string; content: string; isError?: boolean; images?: ImagePayload[]; userComment?: string; trace?: SubTrace; tab?: TabSeen; devtools?: true; attached?: { kind: ContextKind; text: string; source?: string }[]; loaded?: string[] }
   // An image you attached to your message; `data` empty once saved (saved conversations keep no images).
   | ({ type: 'image' } & ImagePayload);
 
-// What a sub-agent did for one agents.ask call (its reasoning, tool calls and answer): kept with the
+// What a sub-agent did for one agent.ask call (its reasoning, tool calls and answer): kept with the
 // call's result for the user to see, never sent to the model.
 export interface SubTrace {
   agent: string; // its label, as shown
@@ -64,17 +79,18 @@ export interface Message {
   role: 'user' | 'assistant' | 'tool';
   parts: Part[];
   meta?: MessageMeta; // assistant messages: how the call that produced it went (never sent to the model)
-  pageSkipped?: 'off' | 'unreadable'; // your messages: why the page was not attached (for the views)
+  pageSkipped?: 'off' | 'unreadable' | 'none'; // your messages: why the page was not attached (for the views; none: None in the chat's tab picker). Off or none: the pages attached before are left out (context/dedupe pagesLeftOut)
   autoAttach?: AutoAttachCheck; // your messages: what the auto-attach of saved conversations found (for the views)
   toolMatch?: ToolMatch; // your messages: which tool groups it matched and which were offered (tools/match; for the views, and later turns)
   stopped?: boolean; // the last message of a turn the user stopped (the model is told on the next one)
   interrupted?: boolean; // with `stopped`: stopped by a message sent at once (sidepanel/send-queue), not by Stop
   cut?: string; // the last message of a turn cut as it kept repeating this (core/repetition; the model is told on the next one)
   agent?: string; // your messages: the agent it went to (Settings → Agents), by id; none: Browser (for the views)
-  compaction?: Compaction; // your messages: everything before goes to the model compacted (context/compaction)
+  compaction?: Compaction; // everything before it (with `through`: and the message itself) goes to the model compacted (context/compaction)
   systemMemory?: SystemMemory; // your messages: the memory part of the system prompt from this turn on (memory/prompt keepMemory)
   masked?: boolean; // assistant messages: the request went through the word blacklist; the rest of the conversation does too (word-blacklist/gate)
   phases?: TurnPhase[]; // your messages: the phases of the turns it started, with their timings (core/phases; for Layers, never sent)
+  chapter?: string; // your messages and answers: the title of the chapter you started there (ui/chat/chapters; the chat's contents, never sent)
 }
 
 // One phase of a turn (core/phases): what the agent did, when it began (Date.now()) and how long it
@@ -99,18 +115,23 @@ export interface SystemMemory {
   items: { id: string; at: number; pinned: boolean }[]; // at: the item's updatedAt
 }
 
-// How the turns before a message go to the model from then on: their page blocks, tool results and
-// screenshots left out (as `trimmed` says), or replaced by a summary. The history keeps them whole.
+// How the conversation up to a message goes to the model from then on: replaced by a summary, or (not
+// summarized) with its page blocks, tool results and screenshots left out, as `trimmed` says. The
+// history keeps it whole.
 export interface Compaction {
   at: number; // when
   turns: number; // the turns it covers (none: it only trims the turn it is on)
   trimmed: CompactionParts;
   summary?: string;
+  // It covers the message it is on too: everything so far, summarized as one (a compaction made from the
+  // meter, on its own, or by the model's chat.compact, between turns or during one). Without it (those made
+  // before): on the first message it keeps.
+  through?: boolean;
   inner?: number; // of the messages it keeps (its own first), how many go trimmed too: all but the latest few
   before: number; // estimated tokens of the conversation's messages, as they went before it
   after: number; // and as they go now
   ranAfter?: number; // how many messages the chat had when it ran: the chat marks that moment after them
-  instructions?: string; // for its summary, from the model's chat.compact call
+  instructions?: string; // for its summary: from the model's chat.compact call, or written beside Compact now
   short?: { percent: number; target: number; fixed: number }; // it could not reach its target: where it got, the target and what the system prompt and tools take (% of the window)
 }
 // The best saved conversation the auto-attach found for a message, against its threshold.
@@ -216,8 +237,9 @@ export type ToolResult =
   // a value, for what shows it without the model (the page widget), never sent to the model
   // elements: the page's elements as they are in `text` (an action's result), which later requests of
   // the turn may leave out (context/in-run); never kept
-  | { type: 'text'; text: string; isError?: boolean; userComment?: string; data?: unknown; trace?: SubTrace; elements?: string }
-  // note: said with the image (browser.screenshot on the engine: how many fields it masked)
+  // loaded: the tools it loaded (tools.load by name, tools/load-names), kept with its result
+  | { type: 'text'; text: string; isError?: boolean; userComment?: string; data?: unknown; trace?: SubTrace; elements?: string; loaded?: string[] }
+  // note: said with the image (devtools.screenshot: how many fields it masked)
   | ({ type: 'image'; note?: string } & ImagePayload)
   | { type: 'json'; value: unknown };
 
@@ -246,12 +268,16 @@ export class AccessRequiredError extends Error {
 // Whether a call may run (the policy sees every call): refused (the reason, shown to the model) or
 // allowed; and the comment the user wrote when answering, if any (a refusal's reason already
 // includes it).
+// Whether an agent may use a site (its host), as its sites are saved now.
+export type SiteCheck = (host: string) => boolean | Promise<boolean>;
+
 export interface Authorization {
   refused?: string;
   comment?: string;
   args?: unknown; // the call's arguments as the user edited them on the card, to run with
   edited?: EditedValue[]; // what they changed, for the model
   approvedHost?: string; // the tab's site the call was judged by: it acts only while the tab is still on it
+  onlySites?: SiteCheck; // for a tool that touches no site, run by an agent: the sites that agent may use
   seen?: CallSeen; // what the policy saw, for the action log
 }
 
@@ -266,7 +292,7 @@ export interface EditedValue {
 export interface CallSeen {
   summary?: string;
   host?: string;
-  asked?: 'allow' | 'always' | 'session' | 'deny';
+  asked?: 'allow' | 'always' | 'session' | 'reads' | 'deny';
 }
 
 // What a run knows of one of its calls (core/tool-exec, widget/run), for the action log (logs/actions).
@@ -295,7 +321,9 @@ export interface ActionDetail {
   diff?: boolean; // the value is a line diff (tools/line-diff): each line marked added, removed or kept
   // The user may edit it on the card: the argument it sets (a dotted path), its whole proposed value
   // (a list, one per line), and whether it is a list or a long text.
-  edit?: { field: string; value: string; lines?: 'list' | 'text' };
+  // kind: an argument of the call as it is (core/argument-details), edited on its own, and how: a text,
+  // one of its options, a yes/no ("true" / "false"), a number, or JSON (an object, a nested list).
+  edit?: { field: string; value: string; lines?: 'list' | 'text'; kind?: 'text' | 'choice' | 'flag' | 'number' | 'json'; options?: string[]; required?: boolean };
   editOnly?: boolean; // shown only while editing (a field the item leaves empty)
 }
 
@@ -314,17 +342,74 @@ export interface ToolContext {
   skills?: string[]; // the skills an agent (Settings → Agents) was given; none: the enabled ones
   templates?: string[]; // the site templates an agent was given, for the templates tools; none: every one
   agentId?: string; // the agent running (Settings → Agents); none: Browser
+  // The Agents Panel's project the chat is of (projects/store RunProject): what memory.save saves is marked
+  // with it, and with internal memory only its items are read.
+  project?: { id: string; name: string; memory?: 'internal' };
   callId?: string; // the tool call being run (a sub-agent's events name it)
+  // For a run on a tab of its own (background/sub-agent OwnTab): whether that tab stays open once the
+  // agent ends (browser.navigate's keep_tab).
+  keepTab?: (keep: boolean) => void;
+  // For the chat's agent (background/agent-tab): the tab browser.navigate loads `url` in, never one of the
+  // user's nor the one it works on: a new one in the background, or `into`, one it opened before. `opened`:
+  // opened just now, at that URL. None: a run on a tab of its own (a sub-agent's), where it loads in place.
+  agentTab?: (url: string, into?: number) => Promise<{ tabId: number; opened: boolean }>;
+  // browser.switch_to_tab's: the run works on that tab from then on (and the chat, where it can follow). None:
+  // the run stays on its tab (a sub-agent's).
+  workOn?: (tabId: number) => void;
   // The site of the tab the policy (or the user) allowed this call on (Authorization): a tool that
   // acts on that tab checks the tab is still on it right before acting.
   approvedHost?: string;
+  // What a tool result may be in this run, in characters (core/limits toolResultFor): more than the tool
+  // result limit for a model with a large window. None: that limit.
+  resultMax?: number;
+  // An agent's sites (Authorization.onlySites): a tool that touches no site, yet shows what is open on
+  // others (browser.list_tabs), shows only what is on those. None: Browser, every site.
+  onlySites?: SiteCheck;
   // Asks the user in the panel and waits (tools/user); the signal closes the question unanswered.
   interact?: (req: UserRequest, signal?: AbortSignal) => Promise<UserReply>;
   // For a tool that runs others (a script tool's tool(), script/steps): runs one as the model's calls
   // run (the policy, the user's confirmation), and gives its answer with its structured data.
   callTool?: (name: string, args: unknown) => Promise<{ content: string; isError?: boolean; data?: unknown }>;
+  // For a tool that goes on by itself once its call answered (a script that runs in the background): hosted
+  // by the background (background/scripts), resolves to its id. None: this run hosts none.
+  startJob?: (job: BackgroundJob) => Promise<string>;
+  // The tools the model is offered at this step, by their dotted names: what a script it writes may call
+  // (background.start). None: no run says (a widget action, a test).
+  offered?: () => string[];
   // Shows the user each of its steps as it goes, under its call (as a sub-agent's), named `label`.
   emit?: (label: string, message: Message) => void;
+  // The run's messages as they are now (the session tools read them; tools/session-tools): a sub-agent's
+  // are its own run's.
+  messages?: () => Message[];
+}
+
+// What goes on in the background after the call that started it (ToolContext startJob).
+export interface BackgroundJob {
+  tool: string; // its name, as the user reads it
+  args: unknown; // what it was called with
+  callId?: string; // the call that started it: the chat shows its log under it
+  wake: 'end' | 'step' | 'interval' | 'call' | 'never'; // when its conversation goes on by itself ('call': when it calls wake())
+  wakeMinutes?: number; // wake 'interval': how often, at most
+  // What it is, for the user to look at (the menu's Details): its script, the tools it may call, the site
+  // whose API it reaches (its host) and its time limit.
+  code?: string;
+  uses?: string[];
+  site?: string;
+  timeMs?: number;
+  run: (at: BackgroundJobRun) => Promise<string | undefined>; // resolves to what it returned, as text
+}
+// What it is given: its own signal, the tools (each call asked as the model's would be), and whom it tells
+// how far it is.
+export interface BackgroundJobRun {
+  signal: AbortSignal;
+  callTool: NonNullable<ToolContext['callTool']>;
+  plan: (titles: string[]) => void;
+  step: (n: number, detail?: string) => void;
+  note: (text: string) => void;
+  wake: (text: string) => void; // its wake(): its chat goes on with that text, and it goes on
+  receive: (ms?: number) => Promise<string | null>; // its receive(): the oldest message sent to it (background.send), null past `ms`
+  call: (what: string) => (outcome: string) => void; // a request or tool call it made; told how it went once it ends
+  waited: () => number; // ms it has waited for the user so far
 }
 
 // A question for the user, as the model writes it (user.ask).
@@ -350,7 +435,7 @@ export interface Tool {
   inputSchema: JSONSchema;
   source: 'browser' | 'mcp' | 'webmcp' | 'skill' | 'template' | 'user' | 'history' | 'memory' | 'bookmarks' | 'web' | 'custom' | 'agent' | 'speech';
   // Fills the placeholders of its description (yours, Settings → Tools, or its own) for this run:
-  // agents.ask lists the agents it may ask.
+  // agent.ask lists the agents it may ask.
   fillDescription?: (description: string) => string;
   // Its description is a text of its own (a tool trimmed until its group is loaded, tools/load), not
   // the tool's: a description you changed for the tool does not replace it.
@@ -364,8 +449,14 @@ export interface Tool {
   repeatable?: boolean;
   via?: 'devtools'; // runs on the DevTools engine (tools/browser/engine-tools): marked so in Settings, the tools menu and the chat
   // Confirmed every time, without a site policy: always, or for the calls a function says (e.g.
-  // reading a saved conversation in full).
+  // reading a result of a saved conversation, history.read with ref).
   alwaysAsk?: boolean | ((args: unknown) => boolean);
+  // A write judged by its site as any other (read-only refuses it), but confirmed on every call, also
+  // where the site lets the agent act: its card offers no "allow on this site" (browser.attach_file).
+  asksEachTime?: boolean;
+  // Judged by where it goes, not by the tab it runs on (browser.navigate): a run with no tab yet opens it
+  // only once the call is allowed, so asking leaves no blank tab.
+  tabOnceAllowed?: boolean;
   policyHost?: string; // the policy that applies instead of the tab's site ("mcp:<server>")
   // Touches no site the call chooses (web.search: the user's search engine): an agent may use it
   // anywhere, as the tools of a siteless source.
@@ -381,6 +472,9 @@ export interface Tool {
   // The arguments with the values the user edited on the card (ActionDetail.edit, by field); throws
   // what keeps them from being saved (tools/reviewed-save).
   withEdits?(args: unknown, edits: Record<string, string>, ctx: ToolContext): Promise<unknown>;
+  // What the card lets the user edit are the call's own arguments (core/argument-details), not the
+  // fields of a save: the model is told so (result.user_edited_args).
+  editsArguments?: boolean;
   run(args: unknown, ctx: ToolContext): Promise<ToolResult>;
 }
 

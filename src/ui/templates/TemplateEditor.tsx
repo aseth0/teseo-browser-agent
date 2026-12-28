@@ -8,20 +8,19 @@ import { keyOf, patchAt, swapAt } from '../keys';
 import { ModelLabel } from '../ToModel';
 import { SECTION } from './route';
 import { TemplatePreview } from './TemplatePreview';
+import { linesOf } from '../../core/util';
 
 // When the parts of a site template are sent.
 const ON_ITS_PAGES = 'in the note before its data, with every message on its pages (or when you mention it)';
 const ON_LOAD = 'only when the model loads the template (templates__load)';
 const IN_CATALOG = 'in the system prompt, in the list of your site templates';
 
-const lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean);
-
 // A view while it is edited: its paths as typed.
 type ViewDraft = Omit<TemplateView, 'paths'> & { pathsText: string };
 const toDraft = (v: TemplateView): ViewDraft => ({ name: v.name, description: v.description ?? '', replacePage: v.replacePage, body: v.body, pathsText: v.paths.join('\n') });
 const fromDraft = (v: ViewDraft): TemplateView => {
   const description = v.description?.trim();
-  return { name: v.name.trim(), paths: lines(v.pathsText), ...(description && { description }), replacePage: v.replacePage, body: v.body };
+  return { name: v.name.trim(), paths: linesOf(v.pathsText), ...(description && { description }), replacePage: v.replacePage, body: v.body };
 };
 
 export function TemplateEditor({ template, templates, onClose }: { template: PageTemplate; templates: PageTemplate[]; onClose: () => void }) {
@@ -33,7 +32,7 @@ export function TemplateEditor({ template, templates, onClose }: { template: Pag
   const readOnly = !!template.builtin;
   const isNew = !templates.some((t) => t.id === template.id);
   const { webRead: _was, ...rest } = template;
-  const draft: PageTemplate = { ...rest, name: name.trim(), description: description.trim(), matches: lines(matchesText), views: views.map(fromDraft), ...(webRead && { webRead }) };
+  const draft: PageTemplate = { ...rest, name: name.trim(), description: description.trim(), matches: linesOf(matchesText), views: views.map(fromDraft), ...(webRead && { webRead }) };
   // Parsing every view is not free: only when the template changes, not on every render.
   const key = JSON.stringify(draft);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by content: draft is a new object on every render

@@ -4,14 +4,14 @@ import type { ContextItem } from './messages';
 import { bestEffort, errorText } from './errors';
 import { PartsBuilder } from './parts-builder';
 import { fragmentShown } from './repetition';
-import { BLOCK_AFTER, callKey, failuresInTurn } from './repeated-calls';
+import { BLOCK_AFTER, callKey, countResult, failuresInTurn, leftOutOf, repeatKind, resultOf, sameResultsInTurn, type SameResults } from './repeated-calls';
 import { execute } from './tool-exec';
 import { toWireName, type ToolRegistry } from './tool-registry';
-import { namedTab } from './util';
-import { DEFAULT_MAX_STEPS } from './limits';
+import { isObject, kTokens, namedTab } from './util';
+import { CHARS_PER_TOKEN, DEFAULT_MAX_STEPS, resultMaxWithin } from './limits';
 import { text } from './model-texts';
 import { callPhaseId, noPhases, type PhaseHandle, type PhaseRecorder } from './phases';
-import { ToolsUnsupportedError, type AccessRequest, type Authorization, type CallUsage, type ChatEvent, type ChatRequest, type LLMProvider, type TabSeen, type Message, type Part, type ThinkingLevel, type Tool, type ToolCallLog, type ToolContext, type ToolSpec, type WindowSource } from './types';
+import { ToolsUnsupportedError, type AccessRequest, type Authorization, type CallUsage, type ChatEvent, type ChatRequest, type Compaction, type LLMProvider, type TabSeen, type Message, type Part, type ThinkingLevel, type Tool, type ToolCallLog, type ToolContext, type ToolSpec, type WindowSource } from './types';
 
 export type LoopEvent =
   | { type: 'text-delta'; text: string }
@@ -58,10 +58,20 @@ export interface LoopContext {
   // model wrote in that step (context/step-attach; empty when it wrote nothing) and the plan it showed
   // (context/plan-reminder); `messages`: the conversation so far, with the step's results.
   attachAfter?: (reply: string, messages: Message[]) => Promise<ContextItem[]>;
+  // What goes at the very end of a request, given its size (estimated, corrected for the model) and
+  // the rounds of tool calls of this run so far out of its limit: how full the window is
+  // (context/usage-notice) and the rounds. Only sent; none: nothing.
+  atEnd?: (messages: Message[], input: number, rounds: { used: number; max: number }) => Message[];
+  // Between the model's steps, once a step's calls ended: the conversation compacted when the model asked
+  // for it in that step (chat.compact) or the next request would reach the threshold (context/compaction;
+  // background/run-compact). `messages`: the conversation with the step's results; `size`: the next
+  // request's input tokens, as fitView counts them. The compaction goes on the results' message (it covers
+  // everything so far); `note`: for the chat. Nothing: not compacted.
+  compact?: (messages: Message[], size: () => number, signal: AbortSignal) => Promise<{ compaction?: Compaction; note?: string }>;
 }
 
 // What every call of the run gets in its ToolContext.
-export type RunToolContext = Pick<ToolContext, 'tabId' | 'settings' | 'interact' | 'conversationId' | 'idForRequests' | 'skills' | 'templates' | 'agentId'>;
+export type RunToolContext = Pick<ToolContext, 'tabId' | 'settings' | 'interact' | 'conversationId' | 'idForRequests' | 'skills' | 'templates' | 'agentId' | 'project' | 'messages' | 'resultMax' | 'agentTab' | 'workOn'>;
 
 // The tools offered, and how a call is allowed and run.
 export interface LoopTools {
@@ -73,6 +83,10 @@ export interface LoopTools {
   // Where a tool that runs others (a script's tool(), script/steps) finds them: every tool there is,
   // also those not offered to the model (switched off, or not the agent's); none: those offered.
   stepTools?: ToolRegistry;
+  // The tab a call runs on, for a run whose tab is opened only once a tool needs one (a sub-agent's
+  // own, background/sub-agent); none: the context's.
+  // `allowed`: the call passed the policy (a tabOnceAllowed tool's tab is opened only then).
+  tabFor?: (tool: Tool, allowed?: boolean) => Promise<number | undefined>;
   // Called before every call (the policy): whether it may run, and what the user commented.
   authorize?: (tool: Tool, args: unknown, ctx: ToolContext) => Promise<Authorization>;
   // Asks the user for a permission a tool needs; true when granted.
@@ -80,6 +94,16 @@ export interface LoopTools {
   // The feature a tool called but not offered needs, when this build lacks it (tools/build-tools): its
   // reply says the tool is not in this version, not that it is unknown.
   lacking?: (wireName: string) => Feature | undefined;
+  // Tools listed by name and not offered (Settings → Tools → On demand by name, tools/load-names): a call
+  // to one runs it all the same, and `used` loads it; `call`, the wire name of tools.call, which runs one
+  // of them (or one offered) by its name.
+  held?: HeldTools;
+}
+
+export interface HeldTools {
+  tools: ToolRegistry;
+  call?: string;
+  used: (name: string) => void;
 }
 
 // What the loop tells as it goes, besides its events.
@@ -115,7 +139,6 @@ const WINDOW_SOURCE: Record<WindowSource, string> = {
   'model-max': "model's most",
   default: 'default window',
 };
-const kTokens = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : n.toLocaleString('en-US'));
 // What the chat is told when a request is shortened to fit: how full (estimated), of what window and
 // from where, and what the tools weigh of it.
 export function nearlyFull(d: { input: number; window: number; source?: WindowSource; tools: number }): string {
@@ -124,6 +147,14 @@ export function nearlyFull(d: { input: number; window: number; source?: WindowSo
   return `Context nearly full (${kTokens(d.input)} of ${kTokens(d.window)}, ${source}; tools ${kTokens(d.tools)}): earlier results of this turn were shortened more for this request.${unknown}`;
 }
 export const SENT_SHORTER = 'The server said the request was too long: sent again, shortened more.';
+// Said of an answer the server stopped before its end (its finish_reason), or whose stream closed
+// without it saying it had finished; none for one that ended on its own or to call tools.
+export function cutShort(stop: string | undefined): string | undefined {
+  if (stop === 'length') return 'Answer cut short: the model reached its output limit.';
+  if (stop === 'content_filter') return "Answer cut short: the server's content filter stopped it.";
+  if (stop === 'stream_closed') return 'The answer may be incomplete: the server closed the stream without saying it had finished.';
+  return undefined;
+}
 export const loopCut = (fragment: string) => `Reply cut: it kept repeating "${fragmentShown(fragment)}".`;
 
 // What a run knows of its tool results beyond their content, for the view: the page elements each
@@ -137,6 +168,8 @@ interface RunSeen {
 
 export async function* runAgentLoop(history: Message[], opts: LoopOptions, signal: AbortSignal): AsyncGenerator<LoopEvent> {
   const messages = [...history];
+  // The tools read the run's messages as they are (ToolContext.messages).
+  opts = { ...opts, tools: { ...opts.tools, context: { ...opts.tools.context, messages: () => messages } } };
   const usedIds = new Set(history.flatMap((m) => m.parts.flatMap((p) => (p.type === 'tool_call' ? [p.id] : []))));
   const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
   let toolsDisabled = false;
@@ -163,7 +196,8 @@ export async function* runAgentLoop(history: Message[], opts: LoopOptions, signa
       if (specsOf !== tools) [specsOf, toolSpecs] = [tools, tools.specs()];
       const specs = toolsDisabled ? [] : toolSpecs;
       const builder = new PartsBuilder(usedIds);
-      const { view, squeeze, shortened, estimated, full } = fitView(opts, messages, { elements, specs, refused, anchor });
+      const { view: fitted, squeeze, shortened, estimated, input, full } = fitView(opts, messages, { elements, specs, refused, anchor });
+      const view = context.atEnd ? { ...fitted, messages: context.atEnd(fitted.messages, input, { used: step, max: maxSteps }) } : fitted;
       // Told only when it left something out (what does not fit may be all fixed: the prompt, the tools).
       if (shortened && full && !toldFull) {
         toldFull = true;
@@ -195,6 +229,8 @@ export async function* runAgentLoop(history: Message[], opts: LoopOptions, signa
       const assistant: Message = { role: 'assistant', parts, meta, ...(looped && { cut: looped }) };
       messages.push(assistant);
       if (looped) yield { type: 'notice', text: loopCut(looped) };
+      const short = cutShort(answer.stop);
+      if (short) yield { type: 'notice', text: short };
       yield { type: 'message', message: assistant };
       yield { type: 'usage', usage };
       if (looped) {
@@ -210,7 +246,10 @@ export async function* runAgentLoop(history: Message[], opts: LoopOptions, signa
       // Called anyway: the server ignores tool_choice, so the rest go without tools.
       if (toolChoice === 'none') toolsDisabled = true;
 
-      const ran = await runCalls(opts, tools, calls, { elements, failed: failuresInTurn(messages) }, signal);
+      // Left out: as fitted, without the context-use and rounds lines (which change the last result they go after).
+      // The guards count what the model still sees: not the calls behind a compaction of everything so far.
+      const seen = messages.slice(messages.findLastIndex((m) => m.compaction?.through) + 1);
+      const ran = await runCalls(opts, tools, calls, { elements, failed: failuresInTurn(seen), same: sameResultsInTurn(seen, (name) => repeatKind(tools.get(name))), leftOut: leftOutOf(messages, fitted.messages), room: resultRoom(opts, tokens) }, signal);
       if (!ran) {
         yield { type: 'done' };
         return;
@@ -233,8 +272,11 @@ export async function* runAgentLoop(history: Message[], opts: LoopOptions, signa
         };
       }
       const toolMsg: Message = { role: 'tool', parts: results };
+      const compacted = await compactAfter(opts, [...messages, toolMsg], { elements, specs, refused, anchor }, signal);
+      if (compacted.compaction) toolMsg.compaction = compacted.compaction;
       messages.push(toolMsg);
       yield { type: 'message', message: toolMsg };
+      if (compacted.note) yield { type: 'notice', text: compacted.note };
     }
     // Out of steps: the history ends with tool results, so running it again continues the turn.
     yield { type: 'step-limit', steps: maxSteps };
@@ -242,6 +284,20 @@ export async function* runAgentLoop(history: Message[], opts: LoopOptions, signa
   } catch (e) {
     yield signal.aborted ? { type: 'done' } : { type: 'error', error: errorText(e) };
   }
+}
+
+// The conversation compacted once a step's calls ended (LoopContext.compact), as a phase of the turn
+// when it was. One that fails leaves the conversation as it is.
+async function compactAfter(opts: LoopOptions, next: Message[], run: Parameters<typeof fitView>[2], signal: AbortSignal): Promise<{ compaction?: Compaction; note?: string }> {
+  const { compact } = opts.context;
+  if (!compact || signal.aborted) return {};
+  const phases = opts.hooks?.phases ?? noPhases;
+  let size: number | undefined;
+  const at = Date.now();
+  const done = (await bestEffort(compact(next, () => (size ??= fitView(opts, next, run).input), signal), 'compact')) ?? {};
+  const c = done.compaction;
+  if (c) phases.add({ kind: 'compact', label: 'Compacting the conversation', detail: `${c.turns} ${c.turns === 1 ? 'turn' : 'turns'} · ${c.summary ? 'summarized' : 'trimmed'}`, at, ms: Date.now() - at });
+  return done;
 }
 
 // The last request as its server counted it, and as it was estimated (before the model's correction).
@@ -256,7 +312,7 @@ interface Anchor {
 // Its size: from the last call the server reported (`anchor`), that plus what changed since, as
 // corrected for the model; else the whole estimate so corrected.
 // `shortened`: the window left something out of it; `estimated`: the request sent, uncorrected (the
-// next anchor's); `full`: what the chat is told when it was shortened.
+// next anchor's); `input`: its size as corrected; `full`: what the chat is told when it was shortened.
 function fitView(opts: LoopOptions, messages: Message[], run: { elements: ReadonlyMap<string, string>; specs: ToolSpec[]; refused: boolean; anchor?: Anchor }) {
   const { model, context } = opts;
   const { elements, specs, anchor } = run;
@@ -283,7 +339,7 @@ function fitView(opts: LoopOptions, messages: Message[], run: { elements: Readon
   const full = shortened && model.contextWindow
     ? { input: before, window: model.contextWindow, source: model.windowSource, tools: Math.round(rawOf({ messages: [] }) * ratio) }
     : undefined;
-  return { view, squeeze, shortened, estimated: raw, full };
+  return { view, squeeze, shortened, estimated: raw, input, full };
 }
 
 // How a request to the model ended: answered (cut when the model was caught in a loop: `looped`, what
@@ -291,7 +347,7 @@ function fitView(opts: LoopOptions, messages: Message[], run: { elements: Readon
 // server refused it as too long).
 type StepAnswer =
   | { again: 'without-tools' | 'shortened' }
-  | { again?: undefined; reported?: CallUsage['reported']; callStart: number; firstTokenMs?: number; looped?: string };
+  | { again?: undefined; reported?: CallUsage['reported']; callStart: number; firstTokenMs?: number; looped?: string; stop?: string }; // stop: the server's reason (ChatEvent 'done')
 
 // One request to the model, streamed into `builder`: its deltas and notices as they come.
 // `phases`: under the call's phase, its parts: the wait for the first token, then the reasoning and
@@ -305,6 +361,7 @@ async function* streamStep(opts: LoopOptions, request: ChatRequest, builder: Par
   // This call's own signal: cut when the model is caught in a loop, as when the run is stopped.
   const call = new AbortController();
   let looped: string | undefined; // what the model kept repeating
+  let stop: string | undefined;
   const waiting = phases.start({ kind: 'wait', label: 'Waiting for the first token' });
   let part: { kind: 'reasoning' | 'answer'; phase: PhaseHandle } | undefined;
   const partIs = (kind: 'reasoning' | 'answer' | undefined) => {
@@ -316,6 +373,7 @@ async function* streamStep(opts: LoopOptions, request: ChatRequest, builder: Par
     const stream: AsyncIterable<ChatEvent> = model.provider.chat(request, AbortSignal.any([signal, call.signal]));
     for await (const evt of stream) {
       started = true;
+      if (evt.type === 'done') stop = evt.stopReason;
       if (evt.type === 'usage') reported = { input: evt.inputTokens, output: evt.outputTokens, ...(evt.reasoningTokens !== undefined && { reasoning: evt.reasoningTokens }), ...(evt.cachedTokens !== undefined && { cached: evt.cachedTokens }) };
       if (firstTokenMs === undefined && (evt.type === 'text-delta' || evt.type === 'reasoning-delta' || evt.type === 'tool-call')) {
         firstTokenMs = Date.now() - callStart;
@@ -326,7 +384,10 @@ async function* streamStep(opts: LoopOptions, request: ChatRequest, builder: Par
       else if (evt.type === 'reasoning-end') partIs(undefined);
       builder.add(evt);
       if (evt.type === 'text-delta' || evt.type === 'reasoning-delta' || evt.type === 'notice') yield evt;
-      if ((evt.type === 'text-delta' || evt.type === 'reasoning-delta') && (looped = builder.loopAfter(evt.text.length))) break;
+      if ((evt.type === 'text-delta' || evt.type === 'reasoning-delta') && (looped = builder.loopAfter(evt.text.length))) {
+        call.abort(); // before leaving the stream: its request ends with it
+        break;
+      }
     }
   } catch (e) {
     // Models without tool support (e.g. some Ollama models) reject the request: retry without tools.
@@ -348,7 +409,7 @@ async function* streamStep(opts: LoopOptions, request: ChatRequest, builder: Par
     waiting.end(firstTokenMs === undefined ? 'no answer' : undefined);
     partIs(undefined);
   }
-  return { reported, callStart, firstTokenMs, looped };
+  return { reported, callStart, firstTokenMs, looped, ...(!looped && stop && { stop }) };
 }
 
 // The sources whose reads touch no page and ask the user nothing: an MCP server's, the web search, the
@@ -369,8 +430,29 @@ export function runsAlongside(tool: Tool | undefined, args: unknown): boolean {
 // each other that may run alongside (runsAlongside), which run at once; the same call twice does not
 // (its failures are counted one by one). `failed`: how many times each call failed in the turn
 // (core/repeated-calls), counted on as these run. `blockedAgain`: one of them was not run for the
-// second time in the turn, so the model does not heed the reply that says why.
-async function runCalls(opts: LoopOptions, tools: ToolRegistry, calls: ToolCall[], { elements, failed }: { elements: Map<string, string>; failed: Map<string, number> }, signal: AbortSignal): Promise<{ results: Part[]; blockedAgain: boolean } | undefined> {
+// second time in the turn, so the model does not heed the reply that says why. `same`: the calls that
+// gave back the same result in a row (core/repeated-calls), counted on as these run; `leftOut`: the
+// calls whose results the request did not send whole (not a repeat: the model was told to call again).
+interface Guards {
+  elements: Map<string, string>;
+  failed: Map<string, number>;
+  same: SameResults;
+  leftOut: ReadonlySet<string>;
+  room?: ResultRoom;
+}
+
+// The room the step's results have in the model's window, in characters, less as each one comes: a run
+// whose tools may answer at more length than the tool result limit (ToolContext.resultMax, for a model
+// with a known window) holds each result to what is left. None: the limit as it is.
+interface ResultRoom {
+  chars: number;
+}
+function resultRoom(opts: LoopOptions, sent: { input: number; output: number }): ResultRoom | undefined {
+  const { contextWindow, windowSource } = opts.model;
+  if (!contextWindow || windowSource === 'default' || opts.tools.context.resultMax === undefined) return undefined;
+  return { chars: (contextWindow * FULL - sent.input - sent.output) * CHARS_PER_TOKEN };
+}
+async function runCalls(opts: LoopOptions, tools: ToolRegistry, calls: ToolCall[], guards: Guards, signal: AbortSignal): Promise<{ results: Part[]; blockedAgain: boolean } | undefined> {
   const results: Part[] = [];
   let blockedAgain = false;
   for (let i = 0; i < calls.length; ) {
@@ -383,9 +465,13 @@ async function runCalls(opts: LoopOptions, tools: ToolRegistry, calls: ToolCall[
         keys.add(callKey(next.name, next.args));
       }
     }
-    for (const ran of await Promise.all(batch.map((call) => runCall(opts, tools, call, { elements, failed }, signal)))) {
+    // Calls run alongside share the room left; each result then takes its own from it.
+    const { room } = guards;
+    const most = room && Math.floor(room.chars / batch.length);
+    for (const ran of await Promise.all(batch.map((call) => runCall(opts, tools, call, guards, signal, most)))) {
       results.push(ran.result);
       blockedAgain ||= ran.blockedAgain;
+      if (room && ran.result.type === 'tool_result') room.chars -= ran.result.content.length;
     }
   }
   return { results, blockedAgain };
@@ -394,10 +480,11 @@ async function runCalls(opts: LoopOptions, tools: ToolRegistry, calls: ToolCall[
 type ToolCall = Extract<Part, { type: 'tool_call' }>;
 
 // One of the step's calls: its result, told as it ends (LoopHooks.onResult).
-async function runCall(opts: LoopOptions, tools: ToolRegistry, call: ToolCall, { elements, failed }: { elements: Map<string, string>; failed: Map<string, number> }, signal: AbortSignal): Promise<{ result: Part; blockedAgain: boolean }> {
+async function runCall(opts: LoopOptions, tools: ToolRegistry, call: ToolCall, { elements, failed, same, leftOut }: Guards, signal: AbortSignal, room?: number): Promise<{ result: Part; blockedAgain: boolean }> {
   const { hooks = {} } = opts;
   const phases = hooks.phases ?? noPhases;
-  const ctx: ToolContext = { ...opts.tools.context, signal };
+  const base = opts.tools.context.resultMax;
+  const ctx: ToolContext = { ...opts.tools.context, signal, ...(room !== undefined && base !== undefined && { resultMax: resultMaxWithin(base, room) }) };
   const told = (result: Part, blockedAgain = false) => {
     hooks.onResult?.(result);
     return { result, blockedAgain };
@@ -409,6 +496,14 @@ async function runCall(opts: LoopOptions, tools: ToolRegistry, call: ToolCall, {
     hooks.log?.({ tool: tools.get(call.name)?.name ?? call.name, at: Date.now(), ms: 0, refused: 'repeated failing call' });
     return told({ type: 'tool_result', toolCallId: call.id, content: text('result.repeated_call_blocked'), isError: true }, failures > BLOCK_AFTER);
   }
+  const kind = repeatKind(tools.get(call.name));
+  const seen = kind === 'counted' ? same.get(key) : undefined;
+  const times = seen && !leftOut.has(seen.id) ? seen.times : 0;
+  if (seen && times >= BLOCK_AFTER) {
+    seen.times++;
+    hooks.log?.({ tool: tools.get(call.name)?.name ?? call.name, at: Date.now(), ms: 0, refused: 'repeated call, same result' });
+    return told({ type: 'tool_result', toolCallId: call.id, content: text('result.repeated_same_blocked'), isError: true }, times > BLOCK_AFTER);
+  }
   // The tab it names, as it is before the call (what it was asked to act on).
   const named = namedTab(call.args);
   const tab = named === undefined ? undefined : await hooks.tabOf?.(named).catch(() => undefined);
@@ -419,18 +514,27 @@ async function runCall(opts: LoopOptions, tools: ToolRegistry, call: ToolCall, {
   // By the name as written ("browser.find"); the registry has them as the model calls them.
   const callTool: ToolContext['callTool'] = (name, args) => execute(opts, opts.tools.stepTools ?? tools, toWireName(name), args, { ...inner, callId: `${call.id}.${++subCall}` });
   const emit: ToolContext['emit'] = (label, message) => hooks.onSub?.(call.id, label, { type: 'message', message });
-  const name = tools.get(call.name)?.name ?? call.name;
+  const name = calledName(opts, tools, call);
   const phase = phases.start({ kind: DELEGATES.has(name) ? 'agent' : 'tool', label: name, id: callPhaseId(call.id) });
-  const { data: _data, elements: list, ...done } = await execute(withConfirmPhase(opts, phases.under(phase.id)), tools, call.name, call.args, { ...ctx, callId: call.id, callTool, emit }).finally(() => phase.end());
+  const { data: _data, elements: list, ...done } = await execute(withConfirmPhase(opts, phases.under(phase.id)), tools, call.name, call.args, { ...ctx, callId: call.id, callTool, emit, offered: () => tools.list().map((t) => t.name) }).finally(() => phase.end());
   if (done.isError) phase.note(done.content.split('\n')[0]!.slice(0, 120));
   if (list) elements.set(call.id, list);
   if (done.isError) failed.set(key, failures + 1);
-  const content = done.isError && failures ? `${done.content}\n\n${text('result.repeated_failure')}` : done.content;
+  else if (kind === 'changes') same.clear();
+  const again = !done.isError && kind === 'counted' && countResult(same, key, call.id, resultOf(done.content, done.images), leftOut) > 1;
+  const content = done.isError && failures ? `${done.content}\n\n${text('result.repeated_failure')}` : again ? `${done.content}\n\n${text('result.repeated_same_result')}` : done.content;
   return told({ type: 'tool_result', toolCallId: call.id, ...done, content, ...(tab && { tab }) });
 }
 
+// A call's tool by its dotted name: through tools.call, the one it names; one listed by name, too (tools/load-names).
+function calledName(opts: LoopOptions, tools: ToolRegistry, call: ToolCall): string {
+  const { held } = opts.tools;
+  const named = held?.call && call.name === held.call && isObject(call.args) && typeof call.args.name === 'string' ? toWireName(call.args.name) : call.name;
+  return (tools.get(named) ?? held?.tools.get(named))?.name ?? named;
+}
+
 // The tools that hand work to another agent: their phase says so (an agent asked, one started).
-const DELEGATES = new Set(['agents.ask', 'panel.start']);
+const DELEGATES = new Set(['agent.ask', 'agent.start']);
 
 // A call's policy timed: when it asked the user, the wait for the answer is a phase of its own, so the
 // call's own time can be told from yours.

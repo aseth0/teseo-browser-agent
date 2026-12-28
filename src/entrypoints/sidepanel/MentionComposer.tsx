@@ -13,7 +13,7 @@ import { useConversations } from '../../ui/useConversations';
 import type { Mentions } from '../../storage/settings-types';
 import { useTemplates } from '../../ui/templates/useTemplates';
 import { useSkills } from '../../ui/Skills';
-import { isEnter } from '../../ui/enter';
+import { isEnter } from '../../look/enter';
 import { MentionChips } from './composer/MentionChips';
 import { LIST_LABELS, suggestionsFor, typingAt, type AskableAgent, type Suggestion } from './composer/suggestions';
 import { useMentionChips } from './composer/useMentionChips';
@@ -78,6 +78,9 @@ export const MentionComposer = memo(function MentionComposer(props: Props) {
       const el = box.current;
       el?.focus();
       el?.setSelectionRange(el.value.length, el.value.length);
+      // Its suggestions follow the caret: a mention written there (the empty chat's diagram) opens them.
+      if (el) setCaret(el.value.length);
+      setClosed(false);
     },
     selection: () => (box.current ? { value: box.current.value, at: box.current.selectionStart } : undefined),
     caretAfterRender: (at) => {

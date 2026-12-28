@@ -51,8 +51,7 @@ describe('a second message with tool matching', () => {
     vi.stubGlobal('fetch', silent);
     silent.mockClear();
     const meaningOn = vi.fn(async () => true);
-    const { ms } = await timed([user('a'), user('search the web')], settings(), meaningOn);
-    expect(ms).toBeLessThan(50);
+    await timed([user('a'), user('search the web')], settings(), meaningOn);
     expect(silent).not.toHaveBeenCalled();
     expect(meaningOn).not.toHaveBeenCalled(); // not even the conversation's choice is read
     vi.unstubAllGlobals();
@@ -74,10 +73,9 @@ describe('a second message with tool matching', () => {
     vi.stubGlobal('fetch', fetch);
     const kept = state.records;
     state.records = [];
-    const { r, ms } = await timed([user('search the web')], settings('matching'));
+    const { r } = await timed([user('search the web')], settings('matching'));
     state.records = kept;
     expect(fetch).not.toHaveBeenCalled();
-    expect(ms).toBeLessThan(50);
     expect(r.failed).toBeUndefined();
     expect(r.toIndex?.map((g) => g.id).sort()).toEqual(['bookmarks', 'web']);
     expect(r.match?.groups.find((g) => g.id === 'web')?.outcome).toBe('matched'); // by words

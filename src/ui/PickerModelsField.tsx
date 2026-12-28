@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { registeredCount, toggleRegistered } from '../providers/registered-models';
 import type { ProviderConfig } from '../storage/settings';
 import { allowSite } from './ask-permission';
-import { isEnter } from './enter';
+import { isEnter } from '../look/enter';
 import { InlineConfirm } from './InlineConfirm';
 import type { ListedModels } from './useListedModels';
 

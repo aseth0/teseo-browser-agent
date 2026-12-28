@@ -9,7 +9,7 @@ import { cutNote, markValue, text } from '../core/model-texts';
 import type { Message } from '../core/types';
 import { matchesAny } from './match';
 import { isSiteSkill, type Skill } from './types';
-import { findVariables, type ItemsValue, type PageValue } from './variables';
+import { findVariables, type ItemsValue, type PageValue } from '../content/variables';
 
 // Appended to the system prompt. Stable while the set of enabled skills does not change.
 export function skillsInstructions(skills: Skill[]): string {

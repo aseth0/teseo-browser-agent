@@ -26,6 +26,7 @@ const SETTINGS: Partial<Record<keyof Settings, [Kind, string]>> = {
   mentions: ['object', 'Mentions'],
   memory: ['object', 'Memory options'],
   autoInject: ['object', 'Auto-inject'],
+  sessionStore: ['object', 'Auto-inject: session store'],
   bookmarks: ['object', 'Bookmarks'],
   compaction: ['object', 'Compaction'],
   context: ['object', 'Compaction: what is not resent'],
@@ -50,6 +51,7 @@ const SETTINGS: Partial<Record<keyof Settings, [Kind, string]>> = {
   interactions: ['object', 'Alerts'],
   logs: ['object', 'Logs'],
   updateCheck: ['boolean', 'Check for a new version'],
+  whatsNew: ['boolean', "Show what's new after an update"],
 };
 
 // The fields of a setting that belong to this browser: never exported, and yours kept on import.

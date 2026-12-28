@@ -40,12 +40,12 @@ vi.mock('../src/agents/profiles', () => ({ agentStore: { load: async () => [], o
 vi.mock('../src/background/settings', () => ({ settingsNow: async () => ({}) }));
 vi.mock('../src/background/panel-mode', () => ({ panelFollowsNow: () => true }));
 vi.mock('../src/background/panel-windows', () => ({ panelShownIn: () => false }));
-vi.mock('../src/background/floating-tabs', () => ({ markFloating: vi.fn() }));
+vi.mock('../src/background/floating-tabs', () => ({ noteTab: vi.fn() }));
 const { hostWidget } = await import('../src/background/widget-host');
 const { CHAT_HANDOFF, FLOATING_PREFIX, FLOAT_COMMAND, WIDGET_ACTIONS, WIDGET_CHATS, WIDGET_OPEN_CHAT } = await import('../src/widget/protocol');
 const { newAction } = await import('../src/widget/actions');
 
-hostWidget(() => undefined);
+hostWidget({ stopFloating: () => undefined, awayToPanel: () => undefined });
 const fromPage = { tab: { id: 7, windowId: 2, url: 'https://shop.example.com/' }, frameId: 0, url: 'https://shop.example.com/' };
 const ask = (msg: unknown) => new Promise((resolve) => onMessage.emit(msg, fromPage, resolve));
 const settle = () => new Promise((r) => setTimeout(r, 10));

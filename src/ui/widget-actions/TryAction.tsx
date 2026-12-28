@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { answersInJson, pageTextNames, type WidgetAction } from '../../widget/actions';
 import { hasSteps, type StepTrace } from '../../widget/steps';
-import type { ActionConfirm, CardDecision, WidgetRunReply } from '../../widget/protocol';
+import type { ActionConfirm, CardAnswer, CardDecision, WidgetRunReply } from '../../widget/protocol';
 import { runAction } from '../../widget/client';
 import { Markdown } from '../Markdown';
 
@@ -47,7 +47,7 @@ export function TryAction({ action, upTo, onTried, legend = 'Try' }: { action: W
       onStep: (step) => setTrace((t) => [...t.filter((x) => x.i !== step.i), step].sort((a, b) => a.i - b.i)),
       onDelta: (kind, text) => setLive((l) => ({ ...l, [kind]: l[kind] + text })),
       // A write is asked here, as the card would.
-      onConfirm: (request) => new Promise((resolve) => setAsking({ request, decide: (d) => (setAsking(null), resolve(d)) })),
+      onConfirm: (request) => new Promise<CardAnswer>((resolve) => setAsking({ request, decide: (d) => (setAsking(null), resolve(d)) })),
     }, own.signal);
     if (own.signal.aborted && run.current !== own) return; // another run took its place
     const got = r ?? { error: 'No answer from the extension.' };
@@ -83,7 +83,7 @@ export function TryAction({ action, upTo, onTried, legend = 'Try' }: { action: W
           {asking.request.details?.map((d, i) => <div key={i}><span className="muted small">{d.label}</span>{d.code ? <pre className="widget-text">{d.value}</pre> : <div>{d.value}</div>}</div>)}
           <div className="row">
             <button className="primary" onClick={() => asking.decide('allow')}>Allow</button>
-            {asking.request.host && <button onClick={() => asking.decide('always')}>Always on {asking.request.host}</button>}
+            {asking.request.host && !asking.request.once && <button onClick={() => asking.decide('always')}>Always on {asking.request.host}</button>}
             <button onClick={() => asking.decide('deny')}>Deny</button>
           </div>
         </div>

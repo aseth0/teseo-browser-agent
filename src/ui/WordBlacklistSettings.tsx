@@ -11,7 +11,7 @@ import { FilterBox, Switch, useFilter } from './Collection';
 import { SectionHead, SectionTabs, StatStrip, ToneChip } from './SectionParts';
 import { downloadText } from './download';
 import { keyOf, patchAt } from './keys';
-import { escapeRegExp, plural } from '../core/util';
+import { escapeRegExp, linesOf, plural } from '../core/util';
 
 const ISSUE_TEXTS: Record<EntryIssue, string> = {
   'same-replacement': 'Two terms use the same replacement.',
@@ -157,7 +157,7 @@ function WhereTab({ providers, config, set }: { providers: Settings['providers']
       ) : <p className="hint">No providers yet: add one in <a href="#providers">Providers</a>.</p>}
       <div className="section-subhead"><h4>Pages</h4><span className="hint">One URL pattern per line, e.g. *.example.com</span></div>
       <textarea rows={3} className="mono wbl-pages" aria-label="Apply on these pages" placeholder={'*.example.com\nexample.com/docs/*'} defaultValue={pages.join('\n')}
-        onChange={(e) => set({ pages: e.target.value.split('\n').map((l) => l.trim()).filter(Boolean) })} />
+        onChange={(e) => set({ pages: linesOf(e.target.value) })} />
       <div className="section-subhead"><h4>While it is on</h4></div>
       <ul className="switch-rows" aria-label="While it is on">
         <li>

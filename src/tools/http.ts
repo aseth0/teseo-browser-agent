@@ -161,7 +161,7 @@ export async function sendRequest(
   custom: CustomTool,
   args: unknown,
   signal: AbortSignal,
-  conversationId?: string,
+  at: { conversationId?: string; resultMax?: number } = {},
 ): Promise<{ status: number; url: string; answer?: string; raw?: string; result: Extract<ToolResult, { type: 'text' }> }> {
   const http = custom.http!;
   const asked = requestOf(custom, neutralizeSecrets(args));
@@ -180,7 +180,7 @@ export async function sendRequest(
     return { status: 401, url, result: { type: 'text', text: `Not signed in to ${new URL(url).host}: the user must open it in the browser and sign in, then try again.`, isError: true } };
   const raw = maskSecrets(await res.text(), http.secrets);
   const read = readAnswer(raw, http.extract);
-  const answer = cutAndKeep(read.text, 'toolResult', { conversationId, source: custom.name, max: wrappedResultMax() });
+  const answer = cutAndKeep(read.text, 'toolResult', { conversationId: at.conversationId, source: custom.name, max: wrappedResultMax(at) });
   const data = res.ok ? read.data : undefined;
   const shown = maskSecrets(url, http.secrets); // a saved value in its URL is not told either
   // `raw`: the whole answer (its saved values masked), for the editor to pick keys from.
@@ -204,6 +204,6 @@ export function httpTool(custom: CustomTool, inputSchema: Tool['inputSchema']): 
       ];
       return { summary: `${http.method} ${url}`, url, details: details.length ? details : undefined };
     },
-    run: async (args, ctx) => (await sendRequest(custom, args, ctx.signal, ctx.conversationId)).result,
+    run: async (args, ctx) => (await sendRequest(custom, args, ctx.signal, ctx)).result,
   };
 }

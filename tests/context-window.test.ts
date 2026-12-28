@@ -55,6 +55,20 @@ describe('asking the server for it', () => {
       return url.endsWith('/api/show') ? Response.json({ parameters: 'num_ctx 4096' }) : new Response('', { status: 404 });
     });
     expect(await provider().contextWindow('m', [{ id: 'm' }])).toEqual({ tokens: 4096, source: 'server' });
-    expect(urls).toEqual(['http://gateway.test/v1/model/info', 'http://gateway.test/v1/model/info', 'http://gateway.test/api/show']);
+    expect(urls).toEqual(['http://gateway.test/v1/model/info', 'http://gateway.test/v1/model/info', 'http://gateway.test/model_group/info?model_group=m', 'http://gateway.test/api/show']);
+  });
+
+  it('a LiteLLM gateway whose key may not read /model/info: its /model_group/info, beside /v1', async () => {
+    const urls: string[] = [];
+    const groups = (window: number | null) => mockFetch(async (url: string) => {
+      urls.push(url);
+      if (url.includes('/model_group/info')) return Response.json({ data: [{ model_group: 'other', max_input_tokens: 1 }, { model_group: 'team/m 1', max_input_tokens: window }] });
+      return new Response('', { status: url.endsWith('/model/info') ? 403 : 404 });
+    });
+    groups(131072.0);
+    expect(await provider().contextWindow('team/m 1', [{ id: 'team/m 1' }])).toEqual({ tokens: 131072, source: 'server' });
+    expect(urls).toEqual(['http://gateway.test/v1/model/info', 'http://gateway.test/model_group/info?model_group=team%2Fm%201']);
+    groups(null); // the gateway does not know the model's window either
+    expect(await provider().contextWindow('team/m 1', [{ id: 'team/m 1' }])).toBeUndefined();
   });
 });

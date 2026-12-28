@@ -9,6 +9,7 @@ const sendMessage = vi.fn(async (_m: unknown) => undefined);
 const runtime: { id?: string; sendMessage: typeof sendMessage } = { id: 'ext', sendMessage };
 vi.mock('wxt/browser', () => ({ browser: fakeBrowser(storage, { runtime }) }));
 const { listenKeysSetHere } = await import('../src/shortcuts/listen');
+const { storedKeys } = await import('../src/shortcuts/store');
 const { PAGE_KEY } = await import('../src/core/protocol');
 const { PAGE_KEYS_KEY } = await import('../src/storage/keys');
 
@@ -32,7 +33,7 @@ beforeEach(async () => {
   storage.reset();
   sendMessage.mockClear();
   await storage.local.set({ [PAGE_KEYS_KEY]: { 'capture-section': { code: 'KeyS', ctrl: true, alt: true } } });
-  stop = listenKeysSetHere();
+  stop = listenKeysSetHere(storedKeys); // as the extension's own pages hear them (a web page's: page-values.test)
   await settled();
 });
 

@@ -1,9 +1,11 @@
-// browser.screenshot on the engine: the page's sensitive fields painted over while it is captured. Passwords,
-// card and one-time-code fields, fields named like secrets, the user's selectors for the site
+// A screenshot the model takes (browser.screenshot, devtools.screenshot): the page's sensitive fields
+// painted over while it is captured. Passwords, card and one-time-code fields, fields named like
+// secrets (content/secret-field, the rule every read of the page goes by), the user's selectors for the site
 // (Settings → Chromium DevTools), and frames from other sites (where payment forms live, out of this
 // script's reach). Also inside open shadow roots; closed ones cannot be reached. The filter paints a
 // frame's own content black too, which its background alone would not cover.
-import { namedLike, SECRET_FIELDS, SECRET_KEY } from '../recording/recording';
+import { SECRET_FIELDS } from './secret-shapes';
+import { secretField } from './secret-field';
 import { contentDocumentOf } from './dom-tree';
 import { all } from './page-values';
 
@@ -64,7 +66,7 @@ function sensitive(doc: Document, extra: string[]): Set<Element> {
   const found = new Set<Element>();
   for (const root of roots(doc)) {
     for (const el of all(root, SECRET_FIELDS)) found.add(el);
-    for (const el of root.querySelectorAll('input, textarea')) if (namedLike(el, SECRET_KEY)) found.add(el);
+    for (const el of root.querySelectorAll('input, textarea')) if (secretField(el)) found.add(el);
     for (const selector of extra) for (const el of all(root, selector)) found.add(el); // one not valid: left out
     for (const frame of root.querySelectorAll('iframe')) if (otherSite(frame, origin)) found.add(frame);
   }

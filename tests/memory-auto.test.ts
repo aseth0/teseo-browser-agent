@@ -33,13 +33,13 @@ describe('memory auto-attach', () => {
 
   it('a message mostly of words no item has: no full match for the one in common', () => {
     const on = { enabled: true, threshold: 60 };
-    const many = [item('m-test', 'Prueba siempre los cambios en el navegador antes del commit', { title: 'Pruebas' }), item('m-cat', 'The cat is called Tofu'), item('m-tz', 'My timezone is Europe/Madrid'), item('m-pkg', 'Prefer pnpm over npm')];
-    expect(memoryAutoItems(many, 'Crea una Meeting de prueba con Ana para el martes y mándale la invitación', [], on)).toEqual([]);
-    expect(memoryAttachMatches(many, 'Crea una Meeting de prueba con Ana para el martes y mándale la invitación')[0]!.match).toBeLessThan(0.6);
+    const many = [item('m-test', 'Always test the changes in the browser before the commit', { title: 'Testing' }), item('m-cat', 'The cat is called Tofu'), item('m-tz', 'My timezone is Europe/Madrid'), item('m-pkg', 'Prefer pnpm over npm')];
+    expect(memoryAutoItems(many, 'Create a test Meeting with Ana for Tuesday and send her the invitation', [], on)).toEqual([]);
+    expect(memoryAttachMatches(many, 'Create a test Meeting with Ana for Tuesday and send her the invitation')[0]!.match).toBeLessThan(0.6);
     // memory__search still finds it by that word, as it did.
-    expect(memoryMatches(many, 'Crea una Meeting de prueba con Ana para el martes y mándale la invitación')[0]!.match).toBe(1);
+    expect(memoryMatches(many, 'Create a test Meeting with Ana for Tuesday and send her the invitation')[0]!.match).toBe(1);
     // A message about it still attaches it.
-    expect(stripMarks(memoryAutoItems(many, 'prueba los cambios antes del commit', [], on)[0]!.text)).toContain('[m-test]');
+    expect(stripMarks(memoryAutoItems(many, 'test the changes before the commit', [], on)[0]!.text)).toContain('[m-test]');
   });
 
   it('between steps: what the model wrote, its own block, not again after a step', () => {

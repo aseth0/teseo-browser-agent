@@ -18,7 +18,7 @@ vi.mock('wxt/browser', () => ({
 const available = vi.hoisted(() => ({ floating: true }));
 vi.mock('../src/core/build', () => ({ floatingChatAvailable: () => available.floating }));
 
-const { FRAME_REDEEM, FRAME_TICKET, FRAME_TICKETS } = await import('../src/widget/protocol');
+const { FRAME_REDEEM, FRAME_STARTED, FRAME_TICKET, FRAME_TICKETS } = await import('../src/widget/protocol');
 const { issueTicket, listenFrameTickets, redeemTicket, TICKET_MS } = await import('../src/background/frame-tickets');
 listenFrameTickets();
 
@@ -35,10 +35,11 @@ const message = async (msg: object, sender: object) => {
   const replies: unknown[] = [];
   const kept = onMessage.emit(msg, sender, (r) => replies.push(r));
   if (kept.includes(true)) await vi.waitFor(() => expect(replies.length).toBe(1));
-  return replies[0] as { ticket?: string; shown?: boolean } | undefined;
+  return replies[0] as { ticket?: string; shown?: boolean; started?: boolean } | undefined;
 };
 const ask = (sender: object) => message({ type: FRAME_TICKET }, sender);
 const redeem = (ticket: unknown, sender: object) => message({ type: FRAME_REDEEM, ticket }, sender);
+const started = (ticket: unknown, sender: object) => message({ type: FRAME_STARTED, ticket }, sender);
 
 beforeEach(() => {
   storage.reset();
@@ -70,6 +71,32 @@ describe('issuing a ticket', () => {
     const kept = Object.keys(storage.session.data[FRAME_TICKETS] as object);
     expect(kept).toHaveLength(32);
     expect(kept).not.toContain(old);
+  });
+});
+
+// A page its server sandboxed sandboxes its frames too: the chat's page runs nothing there, so its ticket
+// stays. The widget asks, a moment after the frame loaded.
+describe('whether the frame of a ticket started', () => {
+  it('not while its ticket is still good; yes once redeemed', async () => {
+    const { ticket } = (await ask(WIDGET))!;
+    expect(await started(ticket, WIDGET)).toEqual({ started: false });
+    expect(storage.session.data[FRAME_TICKETS]).toHaveProperty(ticket!); // asking spends nothing
+    await redeem(ticket, FRAME());
+    expect(await started(ticket, WIDGET)).toEqual({ started: true });
+  });
+
+  it('says nothing against a frame for a ticket expired, unknown, or of another tab', async () => {
+    const old = await issueTicket(7, Date.now() - TICKET_MS);
+    expect(await started(old, WIDGET)).toEqual({ started: true });
+    expect(await started('f'.repeat(64), WIDGET)).toEqual({ started: true });
+    expect(await started('nonsense', WIDGET)).toEqual({ started: true });
+    const { ticket } = (await ask(WIDGET))!;
+    expect(await started(ticket, { ...WIDGET, tab: { id: 8 } })).toEqual({ started: true });
+  });
+
+  it('answers the widget only', async () => {
+    const { ticket } = (await ask(WIDGET))!;
+    for (const sender of [PAGE_FRAME, EXTENSION_PAGE, FRAME()]) expect(await started(ticket, sender)).toBeUndefined();
   });
 });
 

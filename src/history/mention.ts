@@ -17,7 +17,7 @@ export async function historyMentionItems(typed: string, currentId?: string): Pr
     const conv = meta && (await loadConversation(meta.id));
     if (!conv) continue;
     const note = text('history.mention_note', { title: conv.title, date: isoDate(conv.createdAt) });
-    items.push({ kind: 'page', source: historyMentionSource(slug, conv.title), text: `${note}\n${readBlock(conv, false, true)}` });
+    items.push({ kind: 'page', source: historyMentionSource(slug, conv.title), text: `${note}\n${readBlock(conv, { attached: true })}` });
   }
   return items;
 }

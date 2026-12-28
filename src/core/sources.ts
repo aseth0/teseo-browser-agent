@@ -1,12 +1,16 @@
 // The sources of the context parts a user message is sent with (Part.source): what each attached
-// block is, as context/pieces names it for the views. A leaf (it imports only core/util, a leaf too), so
-// that the modules that attach the blocks (context, bookmarks, history, memory, skills, templates) and
-// those that show them can all use it without importing each other.
+// block is, as context/pieces names it for the views. A leaf (it imports only core/util and
+// core/origin-marks, leaves too), so that the modules that attach the blocks (context, bookmarks,
+// history, memory, skills, templates) and those that show them can all use it without importing each
+// other.
+import { stripMarks } from './origin-marks';
 import { escapeRegExp } from './util';
 
 export const TEMPLATE_SOURCE = 'template:'; // "template:youtube/videos"
 export const SKILL_VALUES_SOURCE = 'skill-values:'; // "skill-values:shop-buy"
 export const PAGE_SOURCE = 'page-block';
+// The address a page block names (its url="…"); none when it names none.
+export const urlOf = (block: string) => /url="([^"]*)"/.exec(stripMarks(block))?.[1];
 export const NO_PAGE_SOURCE = 'no-page'; // the note that the message goes without the page
 export const USER_ELSEWHERE_SOURCE = 'user-elsewhere'; // the note that the user looks at another tab (context/turn)
 export const MENTION_FAILED_SOURCE = 'mention-failed:'; // "mention-failed:todoist/nope"
@@ -16,8 +20,10 @@ const MEMORY_INDEX_SOURCE = 'memory-index:'; // that site's items that went by t
 const MEMORY_AUTO_SOURCE = 'memory-auto:'; // the items a message matched, on their own (memory/prompt; memoryMatchSource)
 export const MEMORY_CHANGES_SOURCE = 'memory-changes'; // what changed since the conversation's system prompt (memory/prompt memoryChanges)
 const MEMORY_STEP_SOURCE = 'memory-step:'; // those a reply of the model's matched, between its steps (context/step-attach)
+export const COMPACTION_CONTINUE_SOURCE = 'compaction-continue'; // after a summary made during a turn: to go on with the task (context/compaction)
 export const COMPACTION_PLAN_SOURCE = 'compaction-plan'; // the plan a compaction took from what the model gets (context/compaction)
 export const PLAN_REMINDER_SOURCE = 'plan-reminder'; // the plan, for the model to update it (context/plan-reminder)
+export const SUMMARY_INDEX_SOURCE = 'session-index'; // the references behind a summary, after it (session-store/turns)
 // What a match on its own came from: your message, or a reply of the model's between its steps
 // (context/step-attach), which the model is told.
 export type AttachOrigin = 'message' | 'step';
@@ -50,6 +56,8 @@ export function memoryIndexOf(source: string | undefined): { host: string; title
 }
 // When your message was written, as the model reads it at its end (context/date-time).
 export const MESSAGE_TIME_SOURCE = 'message-time';
+// The names the files attached to your message are kept under for the session (session-files/store).
+export const SESSION_FILES_SOURCE = 'session-files';
 // Skills and tools mentioned inline: "skill-mention:summarize-page", "tool-mention:browser.find,…".
 export const SKILL_MENTION_SOURCE = 'skill-mention:';
 export const TOOL_MENTION_SOURCE = 'tool-mention:';
@@ -164,3 +172,28 @@ export const fileOf = (source: string | undefined) => (source?.startsWith(FILE_S
 // What you attached yourself (a recording, a file), kept when a message is sent again; the rest the
 // extension attaches again as things are then.
 export const attachedByYou = (source: string | undefined) => !!recordingOf(source) || fileOf(source) !== undefined;
+
+// Parts of the session store's references attached on their own (session-store/attach), with your
+// message or after a step's last result: which (the reference, the part, of how many) and their match in %.
+const SESSION_PARTS_SOURCE = 'session-parts:';
+export interface SessionPartPick {
+  id: string; // "s3"
+  part: number;
+  parts: number;
+  match: number; // %, by words
+  meaning?: number; // %, how close in meaning, when matched by meaning too
+  byMeaning?: boolean; // its words alone would not have attached it
+}
+export const sessionPartsSource = (origin: AttachOrigin, parts: SessionPartPick[]) => SESSION_PARTS_SOURCE + JSON.stringify({ origin, parts });
+export function sessionPartsOf(source: string | undefined): { origin: AttachOrigin; parts: SessionPartPick[] } | undefined {
+  if (!source?.startsWith(SESSION_PARTS_SOURCE)) return undefined;
+  try {
+    const v = JSON.parse(source.slice(SESSION_PARTS_SOURCE.length)) as { origin?: unknown; parts?: unknown };
+    if (!Array.isArray(v.parts)) return undefined;
+    const parts = v.parts.flatMap((p: Partial<SessionPartPick>) =>
+      typeof p?.id === 'string' && Number.isFinite(p.part) ? [{ id: p.id, part: Number(p.part), parts: Number(p.parts) || 0, match: Number(p.match) || 0, ...(Number.isFinite(p.meaning) && { meaning: Number(p.meaning) }), ...(p.byMeaning === true && { byMeaning: true }) }] : []);
+    return { origin: v.origin === 'step' ? 'step' : 'message', parts };
+  } catch {
+    return undefined;
+  }
+}

@@ -104,7 +104,7 @@ describe('useSiteAgent', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('switches once the agents are read, not before', async () => {
+  it('switches on the first page shown, once the agents are read', async () => {
     await agentStore.save(shopper);
     await render({ url: 'https://shop.test/', busy: false });
     expect(onChange).toHaveBeenCalledWith({ activeAgentId: 's' });

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import type { CustomTool } from '../../tools/custom/types';
 import { KINDS, kindsOf, LABEL_COLORS, labelColor, labelName, loadLabelColors, onLabelColorsChanged, setLabelColor, type LabelColor, type LabelColors } from '../../tools/labels';
-import { isEnter } from '../enter';
+import { isEnter } from '../../look/enter';
 import { useLive } from '../useLive';
 
 // The labels' colors, kept up to date.

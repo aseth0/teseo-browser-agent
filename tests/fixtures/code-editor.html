@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Page source</title>
+  </head>
+  <body>
+    <h1>Edit the page source</h1>
+    <!-- As CodeMirror 5: the text in an instance on the wrapper (.CodeMirror), only the first lines drawn, typing
+         through a hidden textarea that stays empty (it holds only what is being typed). -->
+    <div class="CodeMirror" id="source">
+      <div style="overflow: hidden; position: relative; width: 3px; height: 0px"><textarea tabindex="0" style="position: absolute; bottom: -1em; padding: 0; width: 1000px; height: 1em; outline: none"></textarea></div>
+      <div class="CodeMirror-lines" role="presentation"></div>
+    </div>
+    <p id="status"></p>
+    <script>
+      const lines = ['<page-body>'];
+      for (let i = 1; i <= 38; i++) lines.push(i === 33 ? '  <param name="colour">Yellow</param>' : `  <p>Paragraph ${i}</p>`);
+      lines.push('</page-body>');
+      let value = lines.join('\n');
+      const root = document.getElementById('source');
+      const draw = () => {
+        root.querySelector('.CodeMirror-lines').innerHTML = '';
+        for (const line of value.split('\n').slice(0, 10)) {
+          const pre = document.createElement('pre');
+          pre.setAttribute('role', 'presentation');
+          pre.textContent = line;
+          root.querySelector('.CodeMirror-lines').append(pre);
+        }
+        document.getElementById('status').textContent = `Colour: ${/name="colour">(\w+)</.exec(value)?.[1] ?? 'none'} · ${value.split('\n').length} lines`;
+      };
+      root.CodeMirror = { getValue: () => value, setValue: (v) => ((value = v), draw()) };
+      draw();
+    </script>
+  </body>
+</html>

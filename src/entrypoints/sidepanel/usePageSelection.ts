@@ -20,3 +20,12 @@ export function usePageSelection(settings: Settings, page: PageTarget, profile: 
   const noSelection = !!selection && skippedSelection === selection.text;
   return { includePage, pageWithheld, selection, noSelection, setSkippedSelection };
 }
+
+// The page button beside the page bar: the user's setting, except with no page (a chat of the Agents Panel
+// before its agent opens a tab, a started agent's session with none), where nothing of a page goes, so it
+// shows off and cannot be switched on.
+export function pageToggleOf(includePage: boolean, page: Pick<PageTarget, 'access' | 'unassigned'>): { pressed: boolean; disabled: boolean; label: string } {
+  if (page.access === 'none' && page.unassigned) return { pressed: false, disabled: true, label: 'Attach the active page to each message: off, the chat has no page (None in its tab picker)' };
+  if (page.access === 'none') return { pressed: false, disabled: true, label: 'Attach the active page to each message: no page yet (it goes once this chat has one)' };
+  return { pressed: includePage, disabled: false, label: `Attach the active page to each message: ${includePage ? 'on' : 'off'}` };
+}

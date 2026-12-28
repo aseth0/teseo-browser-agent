@@ -6,7 +6,7 @@ import { browser } from 'wxt/browser';
 import { bestEffort } from '../core/errors';
 import { stableJson } from '../core/util';
 import { createCollection } from '../storage/collection';
-import { fieldsPart, movedFirst, withSecretPart } from '../storage/secret-part';
+import { movedFirst, withSecretPart } from '../storage/secret-part';
 import { serialized } from '../storage/serial';
 import { loadSettings, type Settings } from '../storage/settings';
 import { grantedOneByOne, readableSites } from '../page/granted';
@@ -15,16 +15,34 @@ import { ACTIONS_KEY } from './protocol';
 import { widgetSite } from './places';
 import { agentStore } from '../agents/profiles';
 
-// What gives an action its reach (the tool it runs and with what, where and when, its prompt, its agent,
-// whether it opens the chat) and whether it is on are kept in storage/secrets (storage/secret-part),
-// for the action as saved: one a page writes to storage.local, or whose reach it changes there, is
-// off. storage.local keeps the action whole, a copy that earlier versions read.
+// What an action does, reads, sends and shows, and whether it is on, are kept in storage/secrets
+// (storage/secret-part), for the action as saved; read from there only, not from the copy in
+// storage.local, which content scripts may write. An action a page writes there is off; one whose
+// reach it changes there (REACH, as earlier versions bound it) is off too; any other field it
+// changes there is not read: the action does what the user saved. Only how its button looks (its
+// icon, its box's placeholder) is read from storage.local. storage.local keeps the action whole, a
+// copy that earlier versions read.
 const REACH = ['tool', 'args', 'where', 'when', 'prompt', 'openChat', 'agent'] as const;
-const store = withSecretPart(createCollection<WidgetAction>(ACTIONS_KEY, []), {
+type Part = Omit<WidgetAction, 'id' | 'icon' | 'placeholder'>;
+// Every field but those, so that one added later is kept too; the name always, by which a part this
+// build kept is told from an earlier build's (which kept REACH and `enabled` only).
+const partOf = ({ id: _id, icon: _icon, placeholder: _placeholder, ...rest }: WidgetAction): Part =>
+  ({ ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)), name: rest.name ?? '' }) as Part;
+const isWhole = (part: Partial<Part>) => typeof part.name === 'string';
+const store = withSecretPart<WidgetAction, Partial<Part>>(createCollection<WidgetAction>(ACTIONS_KEY, []), {
   secret: 'widgetActions',
-  // Without its part kept: as storage.local has it, off.
-  ...fieldsPart<WidgetAction, (typeof REACH)[number] | 'enabled'>([...REACH, 'enabled'], (a) => ({ ...a, enabled: false })),
+  pick: partOf,
+  put: (a, part) => {
+    // Without its part kept: as storage.local has it, off.
+    if (!part) return { ...a, enabled: false };
+    // An earlier build's: its reach as kept, the rest as storage.local has it, once (`earlier`).
+    if (!isWhole(part)) return { ...a, ...part };
+    return { id: a.id, ...(a.icon !== undefined && { icon: a.icon }), ...(a.placeholder !== undefined && { placeholder: a.placeholder }), ...(part as Part) };
+  },
+  // As earlier versions bound it, so that they read the part this build keeps (spread over their copy:
+  // the same fields, as saved) and find it theirs.
   boundTo: (a) => stableJson(REACH.map((f) => a[f] ?? null)),
+  earlier: (part) => !isWhole(part),
 });
 
 // Earlier versions kept them only in storage.local: moved once.
