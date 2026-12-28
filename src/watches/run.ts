@@ -5,24 +5,19 @@ import { browser } from 'wxt/browser';
 import { limit } from '../core/limits';
 import { callPage } from '../page/bridge';
 import { tabHolds } from './tab-holds';
-import { addEnded, endText, saveNewWatch, takeWatch, watchCondition, type Watch, type WatchEnd, type WatchSettings } from './store';
+import { addEnded, endText, saveNewWatch, saveStart, takeWatch, watchCondition, type Watch, type WatchEnd, type WatchSettings } from './store';
+import { originOf } from '../core/util';
 
 export const WATCH_ALARM = 'watch:';
-export const originOf = (url: string | undefined) => {
-  try {
-    return url ? new URL(url).origin : '';
-  } catch {
-    return '';
-  }
-};
 
-export const startInPage = (w: Watch) => callPage(w.tabId, { op: 'watch-start', id: w.id, ...w.spec });
+// Started again on a page that loaded, it goes on from the last text it logged.
+export const startInPage = (w: Watch) => callPage(w.tabId, { op: 'watch-start', id: w.id, ...w.spec, ...(w.log?.length && { last: w.log.at(-1)!.text }) });
 
 // Starts a watch on its tab, with the limits set in Settings (applied by the caller: background/settings
 // settingsNow). Throws, saying why, when one more is not allowed or the page cannot be watched (no
 // access to the site: AccessRequiredError, as any page call).
 export async function addWatch(s: WatchSettings): Promise<Watch> {
-  if (!s.spec.gone && !s.spec.appears && s.spec.stableMs === undefined) throw new Error('A watch needs something to wait for: gone, appears or stableMs.');
+  if (!s.spec.gone && !s.spec.appears && !s.spec.changes && s.spec.stableMs === undefined) throw new Error('A watch needs something to watch: gone, appears, changes or stableMs.');
   const tab = await browser.tabs.get(s.tabId);
   const minutes = Math.min(s.minutes ?? limit('watchMinutes'), limit('watchMinutes'));
   const now = Date.now();
@@ -30,15 +25,17 @@ export async function addWatch(s: WatchSettings): Promise<Watch> {
   // Saved before the page starts watching: a condition met at once fires a watch that is there.
   await saveNewWatch(w, limit('watches'), (running) => new Error(`${running} tab watches are running already, the most allowed (Settings → Limits).`));
   await browser.alarms.create(WATCH_ALARM + w.id, { when: w.expiresAt });
+  let first: { text: string; path: string } | null;
   try {
-    await startInPage(w);
+    first = await startInPage(w);
+    if (first) await saveStart(w.id, first);
   } catch (e) {
     await takeWatch(w.id);
     await browser.alarms.clear(WATCH_ALARM + w.id);
     throw e;
   }
   await tabHolds.watchStarted(w.tabId);
-  return w;
+  return first ? { ...w, log: [{ at: now, text: first.text }], lines: 1, told: 1 } : w;
 }
 
 // Ends a watch (once: a second end of the same one does nothing).

@@ -2,7 +2,7 @@
 import { HELLO, HOST, LIVE, PORT, QUIET_MS, setSecret, stored, storedSecret, T, waitFor } from '../lib.mjs';
 import { mock, OAUTH } from '../mock/state.mjs';
 import { countAnswers, pageHooked, recordedCalls, recordingStatus, startRecording, stopRecording, unfoldPreview } from './helpers.mjs';
-import { ACTIONS, AFTER, BEFORE, DISABLED_TOOLS, EXPECT, LIMITS, MESSAGES, MODEL_OF, RUN } from './tables.mjs';
+import { ACTIONS, AFTER, BEFORE, CARD, DISABLED_TOOLS, EXPECT, LIMITS, MESSAGES, MODEL_OF, RUN } from './tables.mjs';
 
 EXPECT['web-live'] = /WEB LIVE (OK|BLOCKED)/;
 // A search and a page read, each in a background tab, take longer than a turn's usual wait.
@@ -49,13 +49,18 @@ BEFORE['user-ask'] = async (page) => {
   }).catch((e) => console.log(`     questions: ${e.message.split('\n')[0]}`));
 };
 EXPECT['user-plan'] = 'PLAN OK';
-// The plan pinned above the message box; its close button takes it away.
+// The plan behind the page bar's button, lit with how far it is; its close button takes it away, the button off.
 AFTER['user-plan'] = async (page) => {
-  const plan = page.locator('details.plan');
-  const shown = await plan.innerText();
-  if (!shown.includes('Plan · 1/3 done') || !shown.includes('Pick the size')) throw new Error(`plan: ${shown}`);
+  const button = page.locator('.pagebar .plan-button > button');
+  const label = await button.getAttribute('aria-label');
+  if (label !== 'Plan · 1/3 done' || !(await button.getAttribute('class'))?.includes('lit')) throw new Error(`plan button: ${label} ${await button.getAttribute('class')}`);
+  await button.click();
+  const plan = page.locator('.pagebar .popover-panel.plan');
+  const shown = (await plan.innerText({ timeout: T.short })).replace(/\s+/g, ' ');
+  for (const want of ['Plan · 1/3 done', 'Buy the shirt in M.', 'Pick the size M, from the size list.']) if (!shown.includes(want)) throw new Error(`plan lacks ${want}: ${shown}`);
   await plan.getByRole('button', { name: 'Remove the plan' }).click();
   await plan.waitFor({ state: 'detached', timeout: T.short });
+  if (!(await button.isDisabled())) throw new Error('plan button: still on once the plan is taken away');
 };
 EXPECT['user-pick'] = ['PICK OK', 'picked button "Buy now"'];
 // The click that picked never reached the page.
@@ -70,6 +75,36 @@ BEFORE['user-pick'] = async (page) => {
     await shop.waitForFunction(() => [...document.documentElement.children].some((e) => e.localName === 'div'), null, { timeout: T.short });
     await shop.getByRole('button', { name: 'Buy now' }).click();
   }).catch((e) => console.log(`     pick: ${e.message.split('\n')[0]}`));
+};
+
+// A tab watch that logs a text: when it wakes the chat is changed on its card; the chat then goes on by itself
+// with a change, and with its end. The watches menu shows the log.
+ACTIONS['watch-log'] = { model: 'watch-log', answer: 'Allow with 1 edit', expect: ['WATCH SET OK', 'WATCH NEWS OK', 'WATCH END OK'] };
+const shopOf = (page) => page.context().pages().find((p) => p.url().includes('/shop.html'));
+BEFORE['watch-log'] = (page) => shopOf(page).evaluate(() => document.body.insertAdjacentHTML('beforeend', '<p id="state">Queued</p><p id="busy">Working</p>'));
+CARD['watch-log'] = async ({ page }) => {
+  const card = page.getByRole('alertdialog');
+  await card.getByRole('button', { name: 'Edit wake', exact: true }).click({ timeout: T.medium });
+  await card.getByLabel('wake', { exact: true }).selectOption('change');
+};
+AFTER['watch-log'] = async (page) => {
+  const shop = shopOf(page);
+  await page.getByText('WATCH SET OK').waitFor({ timeout: T.medium });
+  await shop.evaluate(() => (document.getElementById('state').textContent = 'Preparing'));
+  await page.getByText(/^WATCH NEWS/).waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: /^Tab watches: 1 running/ }).click();
+  const log = page.locator('.watches-menu .watch-log');
+  const lines = (await log.innerText({ timeout: T.medium })).replace(/\s+/g, ' ');
+  if (!/Queued .*Queued → Preparing/.test(lines)) throw new Error(`log: ${lines}`);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/watch-log-menu.png` });
+  await page.keyboard.press('Escape');
+  await shop.evaluate(() => {
+    document.getElementById('state').textContent = 'Shipped';
+    document.getElementById('busy').remove();
+  });
+  await page.getByText(/^WATCH END/).waitFor({ timeout: 15000 });
+  const notice = page.locator('.msg-event', { hasText: 'Queued → Preparing' });
+  if ((await notice.count()) !== 1 || (await page.locator('.msg.user').count()) !== 1) throw new Error('what the watch says is not a line of its own');
 };
 
 // Temporary: the hourglass's conversation is not saved; turning it off starts a new one, saved again.
@@ -190,10 +225,26 @@ BEFORE.mcp = async (page) => {
   await log.getByText('2 tools (streamable-http)').first().waitFor({ timeout: T.short });
   if (!(await log.innerText()).includes('test')) throw new Error(`logs: ${await log.innerText()}`);
   await options.close();
-  // The empty chat lists the server apart, once it has connected.
-  await page.getByLabel('What you can mention').getByRole('row', { name: /notes/ }).waitFor({ timeout: T.long });
+  // The empty chat's diagram has the server apart, once it has connected, beside the tools and the skills.
+  const tree = page.getByRole('group', { name: /can be told to use$/ });
+  await tree.getByRole('button', { name: /^notes, 2 mentions: write \$mcp\.notes\.$/ }).waitFor({ timeout: T.long });
+  for (const kind of [/^MCP, 2 mentions: write \$mcp\.notes\.$/, /^Tools, \d+ mentions: write \$$/, /^Skills, \d+ mentions?: write \/$/]) {
+    if (!(await tree.getByRole('button', { name: kind }).count())) throw new Error(`the diagram has no ${kind}: ${(await tree.innerText()).replace(/\s+/g, ' ')}`);
+  }
 };
 // The same server, its tools on demand: the model loads them first (tools/load).
+BEFORE['mcp-edit'] = (page) => BEFORE.mcp(page);
+// The note's pencil opens it: a value changed is marked, emptied it goes back with Undo, and Allow counts it.
+CARD['mcp-edit'] = async ({ page, errors }) => {
+  const card = page.getByRole('alertdialog');
+  try {
+    await card.getByRole('button', { name: 'Edit note', exact: true }).click({ timeout: T.medium });
+    await card.getByLabel('note', { exact: true }).fill('final note');
+    await card.getByText('edited', { exact: true }).waitFor({ timeout: T.short });
+  } catch (e) {
+    errors.push(`card: ${e.message.split('\n')[0]}`);
+  }
+};
 BEFORE['mcp-on-demand'] = async (page) => {
   await BEFORE.mcp(page);
   await page.evaluate(async () => {
@@ -202,6 +253,20 @@ BEFORE['mcp-on-demand'] = async (page) => {
     await chrome.storage.local.set({ settings });
   });
 };
+// Settings → Tools → On demand by name (tools/load-names), with the same server: its tools listed by name, loaded
+// one at a time; and through tools.call.
+const withOnDemand = (mode) => async (page) => {
+  await BEFORE.mcp(page);
+  await page.evaluate(async (mode) => {
+    const { settings } = await chrome.storage.local.get('settings');
+    settings.tools = { ...settings.tools, onDemand: mode, createOnDemand: true };
+    await chrome.storage.local.set({ settings });
+  }, mode);
+};
+BEFORE['tools-by-name'] = withOnDemand('names');
+MESSAGES['tools-by-name'] = 'echo hi, then add a note';
+BEFORE['tools-through-call'] = withOnDemand('proxy');
+MESSAGES['tools-through-call'] = 'echo hi';
 // Settings → Tools → Matching (tools/match), with the same server: Only matching leaves it and the web's
 // tools out of a message that matches neither, listed in tools.load, which loads it; Recommended offers
 // every tool and names the server's group with a message about notes.
@@ -354,7 +419,7 @@ BEFORE['mcp-oauth'] = async (page) => {
   if (kept?.tokens?.access_token !== OAUTH.token || kept.client?.client_id !== 'browser-agent-test' || kept.verifier) throw new Error(`kept: ${JSON.stringify(kept)}`);
   if (OAUTH.registered !== 1 || OAUTH.exchanged !== 1) throw new Error(`registered ${OAUTH.registered}, exchanged ${OAUTH.exchanged}`);
   await options.close();
-  await page.getByLabel('What you can mention').getByRole('row', { name: /notes/ }).waitFor({ timeout: T.long });
+  await page.getByRole('group', { name: /can be told to use$/ }).getByRole('button', { name: /^notes, / }).waitFor({ timeout: T.long });
 };
 // Signed out: the tokens go, and testing it asks to sign in again.
 AFTER['mcp-oauth'] = async (page) => {
@@ -369,20 +434,32 @@ AFTER['mcp-oauth'] = async (page) => {
   if (Object.values(mcpAuth ?? {})[0]?.tokens) throw new Error('the tokens were kept after signing out');
 };
 
-// The empty chat lists what can be mentioned; a click writes it in the box. Gone once chatting.
+// The empty chat shows what can be mentioned. As a list (this browser remembers it): only the groups show, a group
+// opens to its mentions, a click writes one in the box. As a diagram: a click on a group writes the start of its
+// mentions, and the box's list of suggestions opens on them. Gone once chatting.
 BEFORE['mentions-help'] = async (page) => {
-  // Only the groups show; a group opens to its mentions.
-  const help = page.getByLabel('What you can mention');
+  const help = page.getByRole('region', { name: 'What you can mention' });
+  const box = page.getByPlaceholder(/Ask something/);
+  await help.getByRole('button', { name: 'List', exact: true }).click({ timeout: T.medium });
   await waitFor(async () => (await help.innerText()).includes('Browser'), T.medium); // the tools come once the catalog is read
   const listed = await help.innerText();
   if (!listed.includes('Skills') || !listed.includes('Browser') || listed.includes('$browser.find')) throw new Error(`listed: ${listed.replace(/\s+/g, ' ').slice(0, 300)}`);
   await help.getByRole('row', { name: /Browser/ }).click();
   await help.getByRole('button', { name: '$browser.find', exact: true }).click();
-  const box = page.getByPlaceholder(/Ask something/);
   if ((await box.inputValue()) !== '$browser.find') throw new Error(`box: ${await box.inputValue()}`);
+  if ((await page.evaluate(() => localStorage.getItem('mentionsView'))) !== 'list') throw new Error('the list is not remembered');
+  // The diagram: the agent, its kinds, the groups of its tools.
+  await box.fill('');
+  await help.getByRole('button', { name: 'Diagram', exact: true }).click();
+  const tree = help.getByRole('group', { name: /can be told to use$/ });
+  await tree.getByRole('button', { name: /^Skills, / }).waitFor({ timeout: T.short });
+  await tree.getByRole('button', { name: /^Browser, \d+ mentions: write \$browser\.$/ }).click();
+  if ((await box.inputValue()) !== '$browser.') throw new Error(`box after the diagram: ${await box.inputValue()}`);
+  await page.getByRole('listbox', { name: 'Tool mentions' }).getByRole('option', { name: /^browser\.find / }).click({ timeout: T.short });
+  if ((await box.inputValue()).trim() !== '$browser.find') throw new Error(`box after the suggestion: ${await box.inputValue()}`);
 };
 AFTER['mentions-help'] = async (page) => {
-  if (await page.getByLabel('What you can mention').count()) throw new Error('the list stays once chatting');
+  if (await page.getByRole('region', { name: 'What you can mention' }).count()) throw new Error('the list stays once chatting');
   // Every text of the mentions and the user tools is in Settings → Prompt preview, the JSON too.
   const options = await page.context().newPage();
   await options.goto(page.url().replace('sidepanel.html', 'options.html#prompt'));

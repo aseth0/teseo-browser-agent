@@ -8,6 +8,26 @@ many are made from a tool, requests and scripts, and from sources, with what nee
 **Tools**, the list, with its filters by kind and label and **Needs a look** (changed by its source, or its tool
 missing); **Sources**; and **Limits and texts**.
 
+While your tools are in more than one group (those in none count as one, **No group**, first), **Tools** shows a box
+per group over the list: its name, how many tools it has and how many are on, and the kinds among them (*from a
+tool*, *request*, *script*). The list under the boxes holds the tools of the one you pick, marked in the accent
+color; another box swaps the list in place, and the arrow keys move between boxes. The group you picked stays open
+while the section does. The filters apply to the boxes too: each counts the tools it shows (*2 of 5 tools*), a group
+with none is dimmed, and when the open one has none the first that has some opens. While you **Select** tools to
+export, the selection is kept across groups and each box says how many of its tools are ticked. With a single
+group, the list alone, as before.
+
+Under the boxes, **Group** *name* opens what the open group has of its own (also with a single group, when it has a
+name):
+- **Name**: renaming it moves its tools; a name another group has joins them.
+- **Its tools on demand** (off by default): the model gets one line for the group instead of each tool's definition
+  in every request, and loads the group when a task needs it ([Tools on demand](tools.md#tools-on-demand)), as with
+  an MCP server set *On demand*.
+- **What it is for** (optional): in your words and language. [Tool matching](tools.md#matching-which-tools-reach-the-model)
+  compares it with your message along with the group's tools, and the model reads it only where the group's tools
+  are listed for it to load (on demand, held by *Only matching*, or with [tools by name](tools.md#tools-by-name)).
+- **Ungroup**: takes its tools out of the group; they stay as they are, under **No group**.
+
 A tool's editor leads you through its steps, one at a time, in the order a tool is made: **What it is**, then its
 parts (for a request: **The request**, then **What the model fills**), **Try it**, and last **Its name and
 description, for the model**, then **Organize** (optional). **Next** opens the following step; a step done folds to
@@ -103,9 +123,22 @@ A script has these, and nothing else:
 - `tool(name, args)` calls one of the tools the script lists in `uses`; each step is confirmed as a model's call
   would be. The browser's tools go through it too: `await tool('browser.navigate', { url })`.
 - `note(text)`: a line for the model, and for you as it runs.
+- `wake(text)` ([in the background](#a-script-in-the-background)): makes this conversation go on now with that text,
+  while the script goes on. At most once a minute: more calls are told together. Run in the turn, it is a `note()`.
+- `receive(seconds)` ([in the background](#a-script-in-the-background)): waits for a message the model sends with
+  `background.send` and gives its text, the oldest first; `null` when none came within that many seconds (without
+  seconds, it waits as long as the script may run). Give seconds unless the task only waits for messages. Run in the turn, it gives `null` at once.
+- `plan(['Read the orders', 'Check each one'])` and `step(n, detail)`: its steps, and the one it is at, shown as it runs
+  ([in the background](#a-script-in-the-background), as a plan with its progress).
 - `sleep(seconds)`: waits that long (`sleep(2.5)` too), for an API that answers a job's id at once and its result
   later. Sleeping counts toward the script's time, not as running on; a `sleep` that would end past its time
   fails at once (the script can catch it), and a number below 0, or no number, fails too.
+
+**Stop** while a script that calls tools runs, and its result says how far it got: how many steps it took, each with its
+arguments and what it answered (cut when long), which one was running (it may or may not have taken effect), and its
+notes. The model reads that with your next message, and the steps stay under the call in the chat, also once the
+conversation is opened again. A script that had called no tool yet says only that it was stopped. Closing the panel or
+the browser meanwhile does not keep the steps of the call that was running.
 
 A call may take as long as its **Time limit**, under **The script**: empty, the one in [Limits](limits.md) (**Time of
 a script tool**, 30 seconds; **Time of a script tool that calls tools**, 300 seconds, for one with `uses`); set, that
@@ -139,6 +172,76 @@ its time limit and at a memory limit; code that runs on for 1.5 seconds without 
 loop) is stopped at once, so that it never holds the extension. Its `document` is not the page's: it reads and acts on pages only through `tool()`
 (`browser.find_in_dom`, `browser.type`…). When it uses a name it does not have, its error lists what it has.
 
+### A script in the background
+
+For a job of many steps that takes minutes, tick **Runs in the background**, under **The script**. The tool's call then
+answers at once, the turn ends, and the script goes on by itself while you go on with the chat, or with the panel
+closed. The model can also run any script tool so, ticked or not, or a script it writes then, with `background.start`:
+[background tasks](background-tasks.md) explains the whole cycle.
+
+```js
+plan(['Read the orders', 'Check each one', 'Write the summary']);
+step(1);
+const { data } = await tool('orders.list', { week: input.week });
+step(2);
+const problems = [];
+for (const [i, order] of data.entries()) {
+  const r = await tool('orders.check', { id: order.id });
+  if (!r.ok) {
+    problems.push(order.id);
+    note(`Order ${order.id}: ${r.text}`);
+  }
+  step(2, `${i + 1} of ${data.length}`);
+}
+step(3);
+return { checked: data.length, problems };
+```
+
+- **It asks you each time it is called.** The card also lets you choose when the chat goes on by itself (**wake**):
+
+  | Wake | The chat goes on |
+  |---|---|
+  | **end** | Once, when the script ends (the default) |
+  | **step** | Also as each step of `plan()` ends; a change of its detail alone does not count |
+  | **interval** | Also every few minutes (**wakeMinutes**), if there is something new in its log |
+  | **call** | Only when the script calls `wake(text)`, and once it ends |
+  | **never** | Not by itself |
+
+  Under **end**, **step** and **interval**, `wake(text)` wakes the chat too; under **never** it only leaves its line in
+  the log (`wake() · text`). A call of `wake()` makes the chat go on with *The script … asks for you, and goes on
+  running* and the text, while the script goes on: for a script that watches something in a loop and wakes the model
+  only when one thing shows up. At most once a minute for each script: the calls in between come together in the next
+  one. While the chat works or waits for you, it waits too, and goes after.
+
+  Each time is a turn of the model, and spends tokens. The limit of times in a row is the one of
+  [tab watches](tab-watches.md#when-the-chat-goes-on).
+- **Its log shows live in the chat**, under the call that started it: a line as the script writes it, with **Stop**. No
+  turn of the model runs for it, so it spends no tokens. **Hide log** folds it to a line, as it does once the script
+  ends. To see something there, the script has to say it: one `note()` for each thing that happens.
+- **The eye button in the chat's top bar** shows how far it is (`1/3`); in the Agents Panel, in the session that runs it. Its menu lists each script with its steps, its log and
+  **Stop**. The log has a line per step and per `note()`; the latest 200 are kept. A script without `plan()` has its
+  log alone; one that says nothing with `note()` has an empty log, but the menu still counts its calls and shows the
+  latest one and how it went. The model lists them with `background.list` (also once it lost an id, in a later turn or
+  after a compaction), reads a log with `background.read`, sends one a message with `background.send` (its script reads
+  it with `receive()`) and stops one with `background.stop`: see [background tasks](background-tasks.md). The Agents Panel and the menu
+  say when each wakes the chat. **Details**, under its log, says what it is, to check what it does: its id, when it
+  started, how long it has run (and its time limit), when it wakes the chat, how many log lines it wrote, the tools
+  it calls, the site it reaches, its arguments and its code.
+- **A call that has to be allowed waits for you**: its card shows in the chat that started the script, also if you open
+  the panel later. Meanwhile the script waits, and its time does not run.
+- **When it ends**, the chat goes on with what it returned. It stays in the menu, with its log, until you dismiss it. One
+  that failed says at which step; one stopped says by whom (you, with **Stop**, or the model, with `background.stop`). It cannot go on from the middle: **Run again** writes the call in the message box, to
+  start it over.
+- **Its limits are its own** ([Limits](limits.md)): 500 calls, 60 minutes and 3 scripts at once. Its **Time limit** may be
+  1 to 720 minutes, written in seconds.
+- While a script runs, the extension keeps itself awake, also with the panel closed. If it is stopped all the same, the
+  script is cut short: the menu and the chat say so, with the steps and the log it had, and why when the extension can
+  tell: its background stopped, or it was updated; reloading the extension or closing the browser shows as an
+  **unknown stop**. The tasks and their logs are kept in the extension's own storage, so they are still there after
+  reloading or updating the extension and after closing the browser, until you dismiss them.
+
+**Try it**, and `custom_tools.try`, run it in the turn, with the limits of any script. So does an agent that another one asked.
+
 ## Keys, sessions and saved values
 
 | You need | Use |
@@ -161,7 +264,8 @@ exported and imported as JSON, all of them or those you choose with **Select** (
 you tick *Include header values*), and organized in groups with labels ([Backups](settings.md#backups)). A group is also what
 [Settings → Tools → Matching](tools.md#matching-which-tools-reach-the-model) matches: the tools without one are
 matched together. Imported tools arrive
-switched off: their descriptions reach the model, so check them first. An import that would replace a tool from a
+switched off: their descriptions reach the model, so check them first. Under each script the import's list shows the
+tools it calls and the site it sends requests to; one that calls a tool there is not is left out, saying which. An import that would replace a tool from a
 source says so and leaves it unticked: ticked, the tool becomes yours and that source no longer updates it.
 
 A tool imported over one of the same name keeps your header values (where the file leaves them empty), saved

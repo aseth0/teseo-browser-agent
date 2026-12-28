@@ -3,9 +3,9 @@
 // conversations it hands to the chat. A
 // page's request is checked against the page it really comes from.
 import { browser } from 'wxt/browser';
-import { openSidePanel } from '../core/side-panel';
 import { floatingChatAvailable } from '../core/build';
 import { openFullChat } from '../browser/open-manager';
+import { windowHasNoPanel } from '../browser/window-panel';
 import { serialized } from '../storage/serial';
 import { agentStore } from '../agents/profiles';
 import { bestEffort } from '../core/errors';
@@ -17,20 +17,19 @@ import { SETTINGS_KEY } from '../storage/settings-types';
 import { actionOwner, actionsFor, answersInJson, askedPrompt, filledPrompt, onLoad, pageValues, readsOnItsOwn, showsBesideSelection, widgetReads } from '../widget/actions';
 import { withPageText } from './widget-page-text';
 import { hasSteps } from '../widget/steps';
-import { ACTIONS_KEY, CHAT_HANDOFF, FLOAT_COMMAND, FLOATING_PREFIX, WIDGET_ACTIONS, WIDGET_CHATS, WIDGET_COMMAND, WIDGET_FLOAT, WIDGET_FLOATING, WIDGET_OPEN_CHAT, WIDGET_PLACE, WIDGET_PLACES, WIDGET_STICKY, WIDGET_TO_PANEL, WIDGET_TOGGLE, STICKY_UNPIN, type ConversationPayload, type WidgetPlace, type FloatingChat, type OpenChatAction, type WidgetActionsReply } from '../widget/protocol';
+import { ACTIONS_KEY, CHAT_HANDOFF, FLOAT_COMMAND, FLOATING_PREFIX, WIDGET_ACTIONS, WIDGET_CHATS, WIDGET_COMMAND, WIDGET_FLOAT, WIDGET_FLOATING, WIDGET_OPEN_CHAT, WIDGET_PLACES, WIDGET_STICKY, WIDGET_TO_PANEL, WIDGET_TOGGLE, STICKY_UNPIN, type ConversationPayload, type WidgetPlace, type FloatingChat, type OpenChatAction, type WidgetActionsReply } from '../widget/protocol';
 import { handoff, handoffTo, type HandoffTo } from '../core/handoff';
 import { actionStore, bubbleEverywhere, syncWidgetScript, wakeWidget } from '../widget/store';
 import { floatOnTab } from '../widget/float';
 import { grantedOneByOne } from '../page/granted';
-import { chatTarget } from '../capture/plan';
 import { floatToPanel } from './float-to-panel';
 import { changePlace, loadPlaces, widgetSite } from '../widget/places';
-import { isObject } from '../core/util';
-import { onConversationsDeleted } from '../history/store';
+import { keptHistory, onConversationsDeleted } from '../history/store';
+import type { Message } from '../core/types';
 import { pinFloating, unpinIf } from './sticky-chat';
-import { markFloating } from './floating-tabs';
+import { noteTab } from './floating-tabs';
+import { openChat } from './open-chat';
 import { panelFollowsNow } from './panel-mode';
-import { panelShownIn } from './panel-windows';
 import { settingsNow } from './settings';
 import { onShortcut } from './shortcuts';
 
@@ -94,7 +93,12 @@ const handOff = async (id: string, to: HandoffTo) => {
 const floatingOn = async (tabId: number | undefined) => tabId !== undefined && FLOATING_PREFIX + tabId in (await browser.storage.session.get(FLOATING_PREFIX + tabId));
 
 // `stopFloating`: the run of the chat floating on a tab stops when it closes (or its tab does).
-export function hostWidget(stopFloating: (tabId: number) => void) {
+// `awayToPanel`: that run, away from a page where the chat cannot float again, for the side panel to take over.
+export interface FloatingRuns {
+  stopFloating: (tabId: number) => void;
+  awayToPanel: (tabId: number) => { conversationId: string; history: Message[]; agentId?: string } | undefined;
+}
+export function hostWidget({ stopFloating, awayToPanel }: FloatingRuns) {
   const syncWidget = () => syncWidgetScript().catch((e) => console.error('[widget]', e));
   void syncWidget();
   // Reloaded or updated: the open tabs get the new widget (theirs is cut off from the extension).
@@ -125,9 +129,14 @@ export function hostWidget(stopFloating: (tabId: number) => void) {
   });
   onRuntime(WIDGET_ACTIONS, (_msg, sender) => {
     if (!senderOf(sender).fromPage) return;
-    return Promise.all([pageActions(pageUrl(sender)), settingsNow(), floatingOn(sender.tab?.id)]).then(
-      ([actions, settings, floating]): WidgetActionsReply => {
-        if (floating && sender.tab?.id !== undefined) markFloating(sender.tab.id, true); // for a capture's shortcut (capture/run)
+    // A window without a side panel (an installed app's): the widget floats the chat there, whatever the settings say.
+    const askedNoPanel = sender.tab && floatingChatAvailable() ? windowHasNoPanel(sender.tab.windowId) : Promise.resolve(false);
+    return Promise.all([pageActions(pageUrl(sender)), settingsNow(), floatingOn(sender.tab?.id), askedNoPanel]).then(
+      ([actions, settings, floating, noPanel]): WidgetActionsReply => {
+        if (floating && sender.tab?.id !== undefined) noteTab(sender.tab.id, 'floating', true); // for a capture's shortcut (capture/run)
+        // A window without a side panel, the widget shown: what opens the chat for this tab (a capture, a
+        // recording, a tab's audio) floats it there.
+        if (noPanel && sender.tab?.id !== undefined && (actions.length > 0 || bubbleEverywhere(settings))) noteTab(sender.tab.id, 'noPanel', true);
         return {
           actions: actions.map((a) => {
             const reads = widgetReads(a); // {{page}}: the background reads it (widget-page-text)
@@ -139,6 +148,7 @@ export function hostWidget(stopFloating: (tabId: number) => void) {
           }),
           ...(bubbleEverywhere(settings) && { always: true }),
           ...(floating && floatingChatAvailable() && { floating: true }), // never where it cannot float (Firefox)
+          ...(noPanel && { noPanel: true }),
         };
       },
       (e): WidgetActionsReply => {
@@ -153,8 +163,12 @@ export function hostWidget(stopFloating: (tabId: number) => void) {
     const key = FLOATING_PREFIX + tabId;
     // Opened: the conversation it showed in this tab, if any, goes on.
     const keep = async () => browser.storage.session.set({ [key]: (await storageGet<FloatingChat>('session', key)) ?? {} });
-    markFloating(tabId, msg.open); // for a capture's shortcut (capture/run)
-    if (!msg.open) stopFloating(tabId); // closed: its run stops
+    noteTab(tabId, 'floating', msg.open); // for a capture's shortcut (capture/run)
+    // Its page lets no frame run: no chat floats there, so a window without a side panel gets the chat full screen in a tab.
+    // Its run goes on, away (the agent may have brought the tab here: an image its server sandboxed), for
+    // the side panel to take over once asked from that page (WIDGET_OPEN_CHAT).
+    if (msg.blocked) noteTab(tabId, 'framesBlocked', true);
+    else if (!msg.open) stopFloating(tabId); // closed: its run stops
     return (msg.open ? keep() : browser.storage.session.remove(key))
       .catch((e) => console.error('[widget]', e))
       .then(() => ({}));
@@ -175,12 +189,17 @@ export function hostWidget(stopFloating: (tabId: number) => void) {
       if (action) void sendFromAction(pageUrl(sender), tab.id, action, to).catch((e) => console.error('[widget]', e));
       return openFullChat().then(() => ({ opened: true }), (e: unknown) => (console.error('[widget]', e), { opened: false }));
     }
-    const follows = panelFollowsNow();
-    const { panel, to } = chatTarget(tab.id, !!floating, follows);
-    const opened = panel ? openSidePanel(tab, follows, panelShownIn(tab.windowId), 'widget-open-chat').then(() => ({ opened: true }), () => ({ opened: false })) : Promise.resolve({ opened: true });
-    if (chat) void handOff(chat, to);
-    if (action) void sendFromAction(pageUrl(sender), sender.tab?.id, action, to).catch((e) => console.error('[widget]', e));
-    return opened;
+    // The chat on the page when the page says it floats; else the side panel, and in a window without one
+    // (an installed app's: the widget floats the chat there, so asked only where the page lets no frame
+    // run) full screen in a tab, with what it carries (open-chat).
+    const { to, opened } = openChat({ id: tab.id, windowId: tab.windowId }, { by: 'widget-open-chat', onPage: !!floating, unfold: false });
+    // The chat no longer floating here (its page lets no frame run) with its run away: that conversation,
+    // its turn still going on or done, goes to the side panel, which takes the run over.
+    const away = !floating && !chat && !action ? awayToPanel(tab.id) : undefined;
+    if (away) void to.then((t) => browser.storage.session.set({ [CHAT_HANDOFF]: handoff<ConversationPayload>({ kind: 'conversation', messages: keptHistory(away.history), conversationId: away.conversationId, ...(away.agentId && { agentId: away.agentId }) }, t) })).catch((e: unknown) => console.error('[widget]', e));
+    if (chat) void to.then((t) => handOff(chat, t)).catch((e: unknown) => console.error('[widget]', e));
+    if (action) void to.then((t) => sendFromAction(pageUrl(sender), tab.id, action, t)).catch((e: unknown) => console.error('[widget]', e));
+    return opened.then((yes) => ({ opened: yes }));
   });
   onRuntime(WIDGET_STICKY, (msg, sender) => {
     const tab = sender.tab;
@@ -200,14 +219,6 @@ export function hostWidget(stopFloating: (tabId: number) => void) {
     const tab = sender.tab;
     if (!senderOf(sender).fromPage || tab?.id === undefined) return;
     return floatToPanel({ id: tab.id, windowId: tab.windowId }, panelFollowsNow());
-  });
-  // A widget's place on its site, one change at a time with the others' (widget/places). Only its own
-  // page's site, as the browser says: one page neither moves nor hides the widget of another site.
-  onRuntime(WIDGET_PLACE, (msg, sender) => {
-    if (!senderOf(sender).fromPage || typeof msg.site !== 'string' || !isObject(msg.patch)) return;
-    const site = widgetSite(sender.url ?? sender.tab?.url);
-    if (!site || msg.site !== site) return;
-    return changePlace(site, msg.patch);
   });
   browser.tabs.onRemoved.addListener((tabId) => {
     void browser.storage.session.remove(FLOATING_PREFIX + tabId);

@@ -1,18 +1,23 @@
 // Under the conversation: the page the agent works on, what goes with it, and what the agent may do there.
-import { Icon } from '../../ui/chat-icons';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// With projects made, the chat says its project beside the page and chooses another there (not floating on a page).
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { browser } from 'wxt/browser';
 import { agentStore, withSite, type AgentProfile } from '../../agents/profiles';
 import { isHost } from '../../core/hosts';
-import { hostOf } from '../../core/util';
+import { hostOf, isNewTab } from '../../core/util';
 import { POLICY_LABELS, type SitePolicy } from '../../core/site-policy';
-import { siteSkillsFor } from '../../skills/prompt';
 import { PolicySelect } from '../../ui/PolicySelect';
-import { useSkills } from '../../ui/Skills';
 import { useConversationPolicies, useSitePolicies } from '../../ui/useSitePolicies';
 import type { PageTarget } from './usePageTarget';
 import { Chip } from '../../ui/Chip';
-import { FLOATING, FULL } from '../../ui/floating-frame';
+import { FLOATING, FULL, MANAGER, MANAGER_CHILD, PREVIEW } from '../../ui/floating-frame';
+
+// A chat of the Agents Panel works on no page until its agent opens one (an agent started with none).
+const NO_TAB_LABEL = MANAGER ? 'no page' : 'no tab';
+import { projectOf, type Project } from '../../projects/store';
+import { chooseChatProject, useChatProject, useConversationProject } from './chat-project';
+import { useProjects } from '../../ui/useProjects';
+import { ProjectMark } from '../manager/ProjectParts';
 import { Popover } from '../../ui/Popover';
 import { faviconOf, openWindows, pickerWindows, showTab, type PickerWindow } from './tab-picker';
 import { ownWindowIds } from '../../page/background-tab';
@@ -22,33 +27,26 @@ const NOT_GIVEN = 'not-given'; // the page bar's choice for a site that is not o
 // made transparent) and the keyboard on to "Act without asking" for its own site. The side panel has.
 const CHOOSES_POLICY = !FLOATING;
 
-// `skillsOff`: why the site skills do not go now (the auto-inject menu, Settings → Auto-inject).
+// `matches`: what matched the page's site, behind one button (SiteMatches), given the page's host.
 // `blacklist`: the word blacklist's chip (BlacklistChip).
-export function PageBar({ page, pageTools, conversationId, templates, selection, blacklist, profile, skillsOff, children }: { page: PageTarget; pageTools: string[]; conversationId: string; templates: ReactNode; selection: ReactNode; blacklist?: ReactNode; profile?: AgentProfile; skillsOff?: string; children: ReactNode }) {
-  const host = page.url ? hostOf(page.url) || page.url : '';
+export function PageBar({ page, conversationId, matches, selection, blacklist, profile, noProject, children }: { noProject?: boolean; page: PageTarget; conversationId: string; matches?: (host: string) => ReactNode; selection: ReactNode; blacklist?: ReactNode; profile?: AgentProfile; children: ReactNode }) {
+  const blank = isNewTab(page.url);
+  const host = blank ? 'new tab' : page.url ? hostOf(page.url) || page.url : '';
   const [policies, setPolicy] = useSitePolicies();
   // Allowed to act without asking in this conversation (the card's "In this conversation"): a chip
   // over the site's policy, with × to ask again.
   const [inConversation, setInConversation] = useConversationPolicies(conversationId);
-  const skills = useSkills();
-  const activeSkills = useMemo(() => siteSkillsFor(skills, page.url), [skills, page.url]);
+  const projects = useProjects();
+  useConversationProject(noProject ? undefined : conversationId);
+  const project = projectOf({ projectId: useChatProject() }, projects);
   return (
     <div className="pagebar">
       {children}
-      {page.bindTo ? <TabPicker page={page} host={host} bindTo={page.bindTo} /> : <span className="host" title={page.title}>{host || 'no tab'}</span>}
+      {page.bindTo ? <TabPicker page={page} host={host} bindTo={page.bindTo} /> : <span className="host" title={page.title}>{host || NO_TAB_LABEL}</span>}
+      {!FLOATING && !PREVIEW && projects.length > 0 && <ProjectPicker project={project} projects={projects} conversationId={conversationId} fixed={noProject} />}
       {selection}
-      {activeSkills.map((s) => (
-        <span key={s.id} className={`skill-chip${skillsOff ? ' muted' : ''}`} title={skillsOff ? `Not sent: ${skillsOff}. ${s.description}` : `Site skill active: ${s.description}`}>
-          <Icon name={skillsOff ? 'withheld' : 'skill'} size={12} /> {s.name}
-        </span>
-      ))}
-      {templates}
+      {matches?.(host)}
       {blacklist}
-      {pageTools.length > 0 && (
-        <span className="skill-chip" title={`Tools this page offers (WebMCP), each call run as the site's policy says:\n${pageTools.join('\n')}`}>
-          <Icon name="pageTools" size={12} /> {pageTools.length} page {pageTools.length === 1 ? 'tool' : 'tools'}
-        </span>
-      )}
       {CHOOSES_POLICY && page.access === 'ok' && !profile && (
         <PolicySelect label={`Policy on ${host}`} title="What the agent may do on this site" value={policies[host]} onChange={(p) => setPolicy(host, p)} />
       )}
@@ -69,30 +67,30 @@ export function PageBar({ page, pageTools, conversationId, templates, selection,
           this conversation
         </Chip>
       )}
-      {page.access === 'restricted' && <span className="muted">not accessible</span>}
+      {page.access === 'restricted' && !blank && <span className="muted">not accessible</span>}
       {page.access === 'needs-permission' && <button onClick={page.grant}>Allow</button>}
     </div>
   );
 }
 
-// The tab the chat works on, and the choice of another: any open tab, the one you are on ("Use this
-// tab"), or its own brought to the front ("Go to it"). The window's side panel and the full-screen chat
-// only: the floating chat and a tab's own panel (the agent manager's chats among them) keep their tab.
-function TabPicker({ page, host, bindTo }: { page: PageTarget; host: string; bindTo: (tabId: number) => void }) {
-  const label = page.elsewhere ? `Working on: ${page.title || host}` : host || 'no tab';
-  const title = page.elsewhere ? label : `Working on: ${page.title || host || 'no tab'}. Choose another tab`;
+// The project the chat's conversation is of, and the choice of another (or none) among the Agents Panel's. One
+// started by another agent of the panel says its parent's, with no choice.
+const aboutProject = (p: Project) => `This conversation is of the project "${p.name}"${p.description ? `: ${p.description}` : ''}`;
+function ProjectPicker({ project, projects, conversationId, fixed }: { project?: Project; projects: readonly Project[]; conversationId: string; fixed?: boolean }) {
+  const choose = (id: string | undefined) => void chooseChatProject(id, conversationId).catch((e: unknown) => console.error('[project]', e));
+  const label = project ? <><ProjectMark project={project} small /> {project.name}</> : 'No project';
+  if (MANAGER_CHILD || fixed) return project ? <span className="skill-chip project-chip" title={aboutProject(project)}>{label}</span> : null;
   return (
-    <span className="host tab-picker">
-      <Popover className={`chip-button${page.elsewhere ? '' : ' plain'}`} title={title} label={label}>
+    <span className="project-chip project-picker">
+      <Popover className={`chip-button${project ? '' : ' muted'}`} title={`${project ? aboutProject(project) : 'This conversation is of no project'}. Choose another project`} label={label}>
         {(close) => (
-          <div className="menu tab-picker-menu" role="menu" aria-label="Tab the chat works on">
-            {page.elsewhere && (
-              <button role="menuitem" className="menu-option" title={page.elsewhere.title} onClick={() => { bindTo(page.elsewhere!.tabId); close(); }}>Use this tab</button>
-            )}
-            {page.tabId !== undefined && (page.elsewhere || FULL) && (
-              <button role="menuitem" className="menu-option" title={`Bring ${page.title || host} to the front of its window`} onClick={() => { void showTab(page.tabId!).catch(() => undefined); close(); }}>Go to it</button>
-            )}
-            <OpenTabs chat={page.tabId} user={page.elsewhere?.tabId ?? page.tabId} onPick={(id) => { bindTo(id); close(); }} />
+          <div className="menu" role="menu" aria-label="Project of this conversation">
+            {projects.map((p) => (
+              <button key={p.id} role="menuitemradio" aria-checked={project?.id === p.id} className="menu-option" title={p.description} onClick={() => { choose(p.id); close(); }}>
+                <ProjectMark project={p} small /> {p.name}
+              </button>
+            ))}
+            <button role="menuitemradio" aria-checked={!project} className="menu-option" onClick={() => { choose(undefined); close(); }}>No project</button>
           </div>
         )}
       </Popover>
@@ -100,19 +98,51 @@ function TabPicker({ page, host, bindTo }: { page: PageTarget; host: string; bin
   );
 }
 
-// Full screen, you are on the chat's own tab.
-const userTab = async (user?: number) => (FULL ? (await browser.tabs.getCurrent())?.id : user);
+// The tab the chat works on, and the choice of another: any open tab, the one you are on ("Use this
+// tab"), or its own brought to the front ("Go to it"). The window's side panel, the full-screen chat and
+// the agent manager's chats (not the tabs its other rows work on): the floating chat and a tab's own
+// panel keep their tab.
+function TabPicker({ page, host, bindTo }: { page: PageTarget; host: string; bindTo: (tabId: number) => void }) {
+  const label = page.unassigned && page.tabId === undefined ? 'no page' : page.elsewhere ? `Working on: ${page.title || host}` : host || NO_TAB_LABEL;
+  const title = page.unassigned && page.tabId === undefined ? 'No page: nothing of a page goes with your messages; its agent opens a tab of its own if a tool needs one. Choose a tab' : page.elsewhere ? label : `Working on: ${page.title || host || NO_TAB_LABEL}. Choose another tab`;
+  return (
+    <span className="host tab-picker">
+      <Popover className={`chip-button${page.elsewhere ? '' : ' plain'}`} title={title} label={label}>
+        {(close) => (
+          <div className="menu tab-picker-menu" role="menu" aria-label="Tab the chat works on">
+            {page.unassign && (
+              <button role="menuitemradio" aria-checked={!!page.unassigned && page.tabId === undefined} className="menu-option" title="No page: nothing of a page goes with your messages, and the page button is off. Its agent opens a tab of its own if a tool needs one"
+                onClick={() => { page.unassign!(); close(); }}>None</button>
+            )}
+            {page.elsewhere && (
+              <button role="menuitem" className="menu-option" title={page.elsewhere.title} onClick={() => { bindTo(page.elsewhere!.tabId); close(); }}>Use this tab</button>
+            )}
+            {page.tabId !== undefined && (page.elsewhere || FULL || MANAGER) && (
+              <button role="menuitem" className="menu-option" title={`Bring ${page.title || host} to the front of its window`} onClick={() => { void showTab(page.tabId!).catch(() => undefined); close(); }}>Go to it</button>
+            )}
+            <OpenTabs chat={page.tabId} user={page.elsewhere?.tabId ?? page.tabId} taken={page.taken} onPick={(id) => { bindTo(id); close(); }} />
+          </div>
+        )}
+      </Popover>
+    </span>
+  );
+}
+
+// Full screen, and in the agent manager, you are on the chat's own page's tab.
+const userTab = async (user?: number) => (FULL || MANAGER ? (await browser.tabs.getCurrent())?.id : user);
 
 // The open tabs, by window, read as the menu opens. Once there, the focus goes to the chat's tab when
 // nothing in the menu has it yet.
-function OpenTabs({ chat, user, onPick }: { chat?: number; user?: number; onPick: (tabId: number) => void }) {
+// `taken`: tabs another agent works on (the agent manager's other rows), shown but not chosen.
+function OpenTabs({ chat, user, taken, onPick }: { chat?: number; user?: number; taken?: readonly number[]; onPick: (tabId: number) => void }) {
   const [windows, setWindows] = useState<PickerWindow[]>();
   const first = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let on = true;
     const read = async () => {
       const [open, own, you] = await Promise.all([openWindows(), ownWindowIds(), userTab(user)]);
-      return pickerWindows(open, { chat, user: you, skip: (id) => own.includes(id) });
+      // In the agent manager, its own tab is not one to work on.
+      return pickerWindows(open, { chat, user: you, skip: (id) => own.includes(id), ...(MANAGER && { hide: you }) });
     };
     read().then((w) => on && setWindows(w), () => on && setWindows([]));
     return () => { on = false; };
@@ -128,9 +158,10 @@ function OpenTabs({ chat, user, onPick }: { chat?: number; user?: number; onPick
     <div key={w.windowId} ref={i === 0 ? first : undefined} role="group" aria-label={w.label} className="tab-picker-window">
       <div className="menu-heading" role="presentation">{w.label}</div>
       {w.tabs.map((t) => {
-        const marks = [t.workingOn && 'working on', t.userOn && 'you are here', t.restricted && 'not accessible'].filter(Boolean).join(', ');
+        const another = !t.workingOn && !!taken?.includes(t.tabId);
+        const marks = [t.workingOn && 'working on', another && "another session's", t.userOn && 'you are here', t.restricted && 'not accessible'].filter(Boolean).join(', ');
         return (
-          <button key={t.tabId} role="menuitemradio" aria-checked={t.workingOn} className="menu-option tab-picker-tab"
+          <button key={t.tabId} role="menuitemradio" aria-checked={t.workingOn} className="menu-option tab-picker-tab" disabled={another}
             aria-label={marks ? `${t.title} (${marks})` : t.title} title={t.url} onClick={() => onPick(t.tabId)}>
             {t.url ? <img className="tab-favicon" src={faviconOf(t.url)} alt="" width={16} height={16} /> : <span className="tab-favicon" />}
             <span className="tab-picker-title">{t.title}</span>

@@ -77,6 +77,12 @@ describe('plan reminder', () => {
     const result = { type: 'tool_result' as const, toolCallId: 'f4', content: 'ok', attached: [{ kind: item.kind, text: item.text, source: item.source }] };
     expect(stepAttached(result).plan).toEqual([item.text]);
   });
+
+  it('shows without the marks around its values, as the model gets it', () => {
+    const result = { type: 'tool_result' as const, toolCallId: 'f4', content: 'ok', attached: [{ kind: 'text' as const, text: 'You have made \uE0028\uE003 tool calls', source: 'plan-reminder' }] };
+    const item = planReminder([user, ...plan('p1'), ...rounds(EVERY)])!;
+    expect(stepAttached({ ...result, attached: [{ ...result.attached[0]!, kind: item.kind, source: item.source }] }).plan).toEqual(['You have made 8 tool calls']);
+  });
 });
 
 describe('plan start reminder', () => {
@@ -119,7 +125,7 @@ describe('the reminder of a step', () => {
 
 describe('what asks for a plan', () => {
   it('says when to start one in the system prompt', () => {
-    expect(stripMarks(text('system.plan'))).toContain('call user__plan before any other tool');
+    expect(stripMarks(text('system.plan'))).toContain('call user__plan first');
   });
 
   it('says when to use it in the tool description', () => {

@@ -11,9 +11,9 @@ import { SectionHead, SectionTabs, StatStrip } from './SectionParts';
 import { InlineConfirm } from './InlineConfirm';
 import { NumberField } from './NumberField';
 import { Segmented } from './Segmented';
+import { linesOf, numberText } from '../core/util';
 
 const TYPE_LABELS: Record<CallType, string> = { fetch: 'fetch and XHR', document: 'Documents and form posts', script: 'Scripts', socket: 'WebSockets and beacons' };
-const lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean);
 
 export function RecordingSection({ settings, onChange }: Props) {
   const all = presetsOf(settings);
@@ -94,7 +94,7 @@ export function RecordingSection({ settings, onChange }: Props) {
           </li>
           <li className="stack">
             <div><strong>Only these addresses</strong><span className="hint">One per line; none: every address</span></div>
-            <Draft key={`${preset.id}-include`} saved={preset.include.join('\n')} onSave={(text) => save({ include: lines(text) })}>
+            <Draft key={`${preset.id}-include`} saved={preset.include.join('\n')} onSave={(text) => save({ include: linesOf(text) })}>
               {(field) => <textarea className="mono" rows={2} aria-label="Only these addresses" placeholder="*://*.example.com/api/*" {...field} />}
             </Draft>
           </li>
@@ -106,7 +106,7 @@ export function RecordingSection({ settings, onChange }: Props) {
                 anything in the host, path and query (<code>*analytics*</code>, <code>*/collect</code>)
               </span>
             </div>
-            <Draft key={`${preset.id}-exclude`} saved={preset.exclude.join('\n')} onSave={(text) => save({ exclude: lines(text) })}>
+            <Draft key={`${preset.id}-exclude`} saved={preset.exclude.join('\n')} onSave={(text) => save({ exclude: linesOf(text) })}>
               {(field) => <textarea className="mono" rows={4} aria-label="Leave out these addresses" placeholder="*analytics*" {...field} />}
             </Draft>
           </li>
@@ -131,7 +131,7 @@ export function RecordingSection({ settings, onChange }: Props) {
             <Switch checked={preset.dedupe} label="Same call repeated: keep the first" onChange={(dedupe) => save({ dedupe })} />
           </li>
           <li>
-            <div><strong>Body kept up to</strong><span className="hint">Characters, {MIN_BODY.toLocaleString('en-US')} to {MAX_BODY.toLocaleString('en-US')}</span></div>
+            <div><strong>Body kept up to</strong><span className="hint">Characters, {numberText(MIN_BODY)} to {numberText(MAX_BODY)}</span></div>
             <label className="recording-number"><NumberField key={`${preset.id}-body`} label="Body kept up to, in characters" value={preset.maxBody} min={MIN_BODY} max={MAX_BODY} step={1000} onSave={(maxBody) => maxBody !== undefined && save({ maxBody })} /></label>
           </li>
           <li>

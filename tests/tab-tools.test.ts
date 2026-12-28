@@ -8,10 +8,10 @@ vi.mock('wxt/browser', async () => (await import('./fakes/browser')).inertBrowse
 // The element a ref names, as the page describes it for the confirmation card.
 // Window 20: one the agent opened for a background tab.
 vi.mock('../src/page/background-tab', async (original) => ({ ...(await original<object>()), ownWindowIds: async () => [20] }));
-vi.mock('../src/page/bridge', async (original) => ({ ...(await original<object>()), callPage: vi.fn(async () => 'textbox "Message"') }));
+vi.mock('../src/page/bridge', async (original) => ({ ...(await original<object>()), callPage: vi.fn(async (_tabId: number, req?: { op?: string }) => (req?.op === 'field-read' ? { problem: 'not-text' } : 'textbox "Message"')) }));
 
 const { readTools } = await import('../src/tools/browser/read-tools');
-const { writeTools } = await import('../src/tools/browser/write-tools');
+const { navigateTool, writeTools } = await import('../src/tools/browser/write-tools');
 const { templateTools } = await import('../src/templates/tools');
 const { webTools } = await import('../src/web/tools');
 const { historyTools } = await import('../src/history/tools');
@@ -31,24 +31,74 @@ describe('tools that take a tabId say which tab they target', () => {
     expect(t.tabOf?.({})).toBeUndefined();
   });
 
-  it.each(['browser.click', 'browser.type', 'browser.select', 'browser.press_key', 'browser.scroll', 'browser.navigate', 'browser.switch_tab'])('%s', (name) => {
+  it.each(['browser.click', 'browser.type', 'browser.select', 'browser.press_key', 'browser.scroll', 'browser.switch_to_tab'])('%s', (name) => {
     const t = named(writeTools(), name);
     expect(t.tabOf?.({ tabId: 7, ref: 'ref_1' })).toBe(7);
     expect(t.tabOf?.({ ref: 'ref_1' })).toBeUndefined();
   });
 
-  it('browser.switch_tab brings the tab to the front of its window only, and its card names it', async () => {
-    const t = named(writeTools(), 'browser.switch_tab');
+  it('browser.switch_to_tab brings the tab to the front of its window only, moves the agent there, and its card names it', async () => {
+    const t = named(writeTools(), 'browser.switch_to_tab');
     const tabs = browser.tabs as unknown as Record<string, unknown>;
     tabs.get = vi.fn(async (id: number) => ({ id, title: 'Board', url: 'https://app.example.test/', status: 'complete' }));
     tabs.update = vi.fn(async () => undefined);
     expect(t.effect).toBe('write');
+    expect(t.inputSchema.required).toEqual(['tabId']);
     expect((await t.describe!({ tabId: 7 }, ctx)).summary).toBe('Switch to Board');
-    const result = await t.run({ tabId: 7 }, ctx);
+    const workOn = vi.fn();
+    const result = await t.run({ tabId: 7 }, { ...ctx, tabId: 3, workOn });
     expect(tabs.update).toHaveBeenCalledWith(7, { active: true });
+    expect(workOn).toHaveBeenCalledWith(7);
     // The page cannot be read here (the bridge is a stand-in): the note alone.
-    expect(result).toEqual({ type: 'text', text: 'brought the tab to the front of its window.' });
+    expect(result).toEqual({ type: 'text', text: 'moved to this tab: you work on it now, and it is in front of its window for the user.' });
     delete tabs.get;
+    delete tabs.update;
+  });
+
+  it("browser.navigate is judged by the URL it opens, and never loads a page in the user's tab nor the one the chat's agent works on", async () => {
+    const t = named(writeTools(), 'browser.navigate');
+    expect(t.tabOf?.({ tabId: 7 })).toBeUndefined();
+    expect(Object.keys(t.inputSchema.properties as object)).toEqual(['url', 'tabId']);
+    const tabs = browser.tabs as unknown as Record<string, unknown>;
+    tabs.update = vi.fn(async () => undefined);
+    const url = 'https://shop.example.com/';
+    // A new tab, opened at that URL: not loaded again.
+    const opened = vi.fn(async () => ({ tabId: 30, opened: true }));
+    await t.run({ url }, { ...ctx, tabId: 7, agentTab: opened }).catch(() => undefined); // the page cannot be read here
+    expect(opened).toHaveBeenCalledWith(url, undefined);
+    expect(tabs.update).not.toHaveBeenCalled();
+    // A tab it opened, named: loaded there, as the agent's tabs decide.
+    const again = vi.fn(async () => ({ tabId: 30, opened: false }));
+    await t.run({ url, tabId: 30 }, { ...ctx, tabId: 7, agentTab: again }).catch(() => undefined);
+    expect(again).toHaveBeenCalledWith(url, 30);
+    expect(tabs.update).toHaveBeenCalledWith(30, { url });
+    expect(tabs.update).not.toHaveBeenCalledWith(7, expect.anything());
+    // An agent on a tab of its own (no agentTab): in that tab, whatever it names.
+    await navigateTool(true).run({ url, tabId: 9 }, { ...ctx, tabId: 41 }).catch(() => undefined);
+    expect(tabs.update).toHaveBeenLastCalledWith(41, { url });
+    delete tabs.update;
+  });
+
+  it('browser.navigate says on its card when it keeps its tab, and tells its run so; without a tab of its own it is not asked', async () => {
+    const tabs = browser.tabs as unknown as Record<string, unknown>;
+    tabs.update = vi.fn(async () => undefined);
+    const url = 'https://app.example.test/';
+    const own = navigateTool(true);
+    const kept = [{ label: 'When it ends', value: 'Keeps its tab open' }];
+    expect(await own.describe!({ url, keep_tab: true }, ctx)).toEqual({ summary: `Open ${url}`, url, details: kept });
+    expect(await own.describe!({ url, keep_tab: false }, ctx)).toEqual({ summary: `Open ${url}`, url });
+    expect(await own.describe!({ url }, ctx)).toEqual({ summary: `Open ${url}`, url });
+    const keepTab = vi.fn();
+    const on = { ...ctx, tabId: 7, keepTab };
+    const go = (t: Tool, args: object) => t.run({ url, ...args }, on).catch(() => undefined); // the page cannot be read here
+    await go(own, {});
+    await go(named(writeTools(), 'browser.navigate'), { keep_tab: true });
+    await own.run({ url: 'file:///x', keep_tab: true }, on).catch(() => undefined); // not opened: nothing to keep
+    expect(keepTab).not.toHaveBeenCalled();
+    await go(own, { keep_tab: true });
+    await go(own, { keep_tab: false });
+    expect(keepTab.mock.calls).toEqual([[true], [false]]);
+    expect(JSON.stringify(named(writeTools(), 'browser.navigate'))).not.toContain('keep_tab');
     delete tabs.update;
   });
 
@@ -78,13 +128,15 @@ describe('tools that take a tabId say which tab they target', () => {
 });
 
 describe('history.read', () => {
-  it('asks only when it reads a conversation in full (tool results and page content of any site)', async () => {
+  it('asks only when it reads a reference (a result or file of the conversation, page content of any site), not its turns', async () => {
     const t = named(historyTools(), 'history.read');
     const asks = t.alwaysAsk as (args: unknown) => boolean;
-    expect(asks({ id: 'abc', full: true })).toBe(true);
+    expect(asks({ id: 'abc', ref: 's7' })).toBe(true);
+    expect(asks({ id: 'abc', ref: 7 })).toBe(true);
     expect(asks({ id: 'abc' })).toBe(false);
-    expect(asks({ id: 'abc', full: 'true' })).toBe(false); // and not read in full either: the same reading
-    expect((await t.describe!({ id: 'abc12345', full: true }, ctx)).summary).toMatch(/abc12345.*full/);
+    expect(asks({ id: 'abc', turn: 't4', to: 't6' })).toBe(false);
+    expect(asks({ id: 'abc', ref: ' ' })).toBe(false); // and no reference read either: the same reading
+    expect((await t.describe!({ id: 'abc12345', ref: 's7' }, ctx)).summary).toMatch(/s7.*abc12345/);
   });
 });
 
@@ -263,6 +315,32 @@ describe('browser.list_tabs', () => {
     expect((chat as { tabs: Record<string, unknown>[] }).tabs[1]).not.toHaveProperty('userOn'); // active in its window, not looked at
     expect(app).not.toHaveProperty('hasWorkingTab');
     expect(app.tabs[0]).not.toHaveProperty('workingOn');
+  });
+
+  // An agent held to its sites (ToolContext.onlySites, from the policy): the tabs on them, wherever it is.
+  describe('for an agent held to its sites', () => {
+    const held = (args: unknown, sites: string[], tabId?: number) => {
+      Object.assign(browser.tabs, { query, get: vi.fn(async (id: number) => all.find((t) => t.id === id) ?? Promise.reject(new Error('No tab'))) });
+      (browser as { windows?: unknown }).windows = { getAll };
+      return named(readTools(), 'browser.list_tabs').run(args, { ...ctx, tabId, onlySites: (host) => sites.includes(host) });
+    };
+
+    it('lists only the tabs on its sites', async () => {
+      expect(await held({}, ['t2.example.com'], 1)).toMatchObject({ value: [{ tabId: 2 }] });
+      expect(((await held({}, ['t2.example.com'], 1)) as { value: unknown[] }).value).toHaveLength(1);
+      expect(await held({}, [])).toEqual({ type: 'json', value: [] });
+    });
+
+    it('with "all", leaves out the windows with no tab on its sites', async () => {
+      const res = (await held({ window: 'all' }, ['t1.example.com'], 1)) as { value: Record<string, unknown>[] };
+      expect(res.value).toMatchObject([{ windowId: 7, hasWorkingTab: true, tabs: [{ tabId: 1, workingOn: true }] }]);
+      expect(res.value).toHaveLength(1);
+      expect(res.value[0]!.activeTab).toBeUndefined(); // the tab in front is on another site
+    });
+  });
+
+  it('touches no site: an agent lists with no page', () => {
+    expect(named(readTools(), 'browser.list_tabs').siteless).toBe(true);
   });
 
   it('marks titles as page data', async () => {

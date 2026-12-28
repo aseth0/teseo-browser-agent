@@ -103,3 +103,13 @@ export async function editedSkillSaved(page) {
   const saved = skills.user.find((s) => s.name === 'shop-notes');
   if (saved?.description !== 'Edited by the user.' || saved.body !== '1. Read the price.' || skills.user.some((s) => s.name === 'shop-note')) throw new Error(`saved skill: ${JSON.stringify(skills.user)}`);
 }
+
+// A sidebar row of the Agents Panel: pointed at, its ⋯ opens the menu of its actions (Move to a project, Go to its
+// tab, Close, Delete), returned.
+export async function rowMenu(row, timeout = 5000) {
+  await row.hover({ timeout });
+  await row.getByRole('button', { name: /^Actions for / }).click({ timeout });
+  const menu = row.getByRole('menu');
+  await menu.waitFor({ timeout });
+  return menu;
+}

@@ -3,7 +3,7 @@
 // key picked there stands for that key of each one.
 import { useMemo, useRef } from 'react';
 import { pickOf, picksOf, pickState, togglePick, type Pick } from '../../tools/custom/extract-picks';
-import { isObject } from '../../core/util';
+import { ellipsis, isObject } from '../../core/util';
 import { extractPath } from '../../tools/http';
 
 const MAX_DEPTH = 8;
@@ -116,5 +116,5 @@ function JsonNode({ value, path, picks, onPick, depth }: NodeProps) {
 
 function Scalar({ value }: { value: unknown }) {
   const text = JSON.stringify(value) ?? String(value);
-  return <span className="json-value mono">{text.length > 80 ? `${text.slice(0, 80)}…` : text}</span>;
+  return <span className="json-value mono">{ellipsis(text, 80)}</span>;
 }

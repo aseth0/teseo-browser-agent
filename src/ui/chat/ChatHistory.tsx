@@ -1,7 +1,8 @@
 // The conversation as the chat shows it, a turn at a time, with the actions under your message and
 // the answer, and the model's steps grouped in collapsible blocks.
 import { Fragment, useContext, useMemo, useState, type ReactNode } from 'react';
-import { ASK_WIRE } from '../../agents/ask';
+import { ASK_WIRE, lastAnswer } from '../../agents/ask';
+import { loadConversation } from '../../history/store';
 import { agentLabel, agentStore, type AgentProfile } from '../../agents/profiles';
 import { isPanelNotice, noticeLine } from '../../core/messages';
 import { stripMarks } from '../../core/model-texts';
@@ -11,16 +12,20 @@ import { CopyIconButton, IconButton, REGENERATE_ICON } from '../icons';
 import { markdownToJira } from '../jira-markup';
 import { keyOf } from '../keys';
 import { useCollection } from '../useCollection';
-import { ChatActionsContext, ChatViewContext, DisplayContext, stepsOf } from './contexts';
+import { ChatActionsContext, ChatViewContext, DisplayContext, stepsOf, UnderCallsContext } from './contexts';
 import { AttachedChips, AutoList, messageAttached } from './AttachedChips';
 import { compactionLabel, compactionLeftOut, compactionMarkTitle, compactionShort, leftOutSentence } from './compaction-text';
 import { ReplacedContext } from './replaced';
 import { DotLine, stepCounts } from './step-counts';
+import { ChapterDivider, ChapterEditProvider, ChapterPin } from './ChapterViews';
+import { FoldMark } from './FoldMark';
+import { FoldContext } from './useFold';
 import { MessageView } from './MessageView';
 import { TurnDiagram } from './TurnDiagram';
 import { SpeakButton } from './SpeakButton';
 import { speakable } from '../../speech/markdown';
 import { segmentsOf, turnsOf, turnStats, typedText, whole, type ToolResultPart, type Turn } from './turns';
+import { plural } from '../../core/util';
 
 // What goes with a message of the history (Layers): `trailing` at the end of its last line (that of
 // its block of steps, when its last piece is in one; the row of its actions, for your message and
@@ -41,9 +46,12 @@ export function ChatHistory(props: { history: Message[]; results: Map<string, To
   const apart = grouped || diagrams; // the answer shown apart from the steps
   const agents = useCollection(agentStore);
   const turns = turnsOf(history);
-  const segments = turns.map((turn) => (grouped ? segmentsOf(turn.steps) : []));
+  // A long conversation's older turns are not drawn (fold.ts): the mark above the first one drawn opens them.
+  const fold = useContext(FoldContext);
+  const from = fold?.from ?? 0;
+  const segments = turns.map((turn, t) => (grouped && t >= from ? segmentsOf(turn.steps) : []));
   // The last piece of each message, as the pieces are shown: its layers go there.
-  const shown = turns.flatMap((turn, t) => [
+  const shown = turns.flatMap((turn, t) => t < from ? [] : [
     ...(turn.user ? [turn.user] : []),
     ...(apart
       ? [...(grouped ? segments[t]!.flatMap((seg) => (seg.kind === 'text' ? [seg.message] : seg.messages)) : turn.steps), ...(turn.answer ? [turn.answer] : [])]
@@ -58,12 +66,21 @@ export function ChatHistory(props: { history: Message[]; results: Map<string, To
   }
   // Only the last turn runs: the earlier ones keep equal props, and their memoized views are not
   // rendered again while it does.
+  // What their calls left going on, out of the block that folds them; with the diagrams, under the drawing.
+  const Under = useContext(UnderCallsContext);
+  const underCalls = (ms: Message[]) => {
+    const callIds = Under ? ms.flatMap((m) => m.parts.flatMap((p) => (p.type === 'tool_call' ? [p.id] : []))) : [];
+    return Under && callIds.length > 0 ? <Under callIds={callIds} /> : null;
+  };
   const runningAt = (t: number) => running && t === turns.length - 1;
   // Turns and messages are keyed by their message, not their place: regenerated from a turn, the new
   // one does not get the old one's state (a pill or a block opened).
-  const view = (m: Message, isRunning: boolean) => (
+  // `chapter`: with the divider of the chapter it starts above it (the answer, in a view that shows it with its steps).
+  const view = (m: Message, isRunning: boolean, chapter = false) => (
     <Fragment key={keyOf(m)}>
+      {chapter && <ChapterDivider message={m} />}
       <MessageView message={m} results={results} running={isRunning} format={format} trailing={last.has(m) ? layers?.trailing([whole(m)]) : undefined} />
+      {!diagrams && underCalls([m])}
       {last.has(m) && layers?.below([whole(m)])}
     </Fragment>
   );
@@ -72,6 +89,7 @@ export function ChatHistory(props: { history: Message[]; results: Map<string, To
     return (
       <Fragment key={keyOf(seg[0]!)}>
         <Steps steps={seg} results={results} running={isRunning} format={format} trailing={ends.length ? layers?.trailing(ends) : undefined} />
+        {!diagrams && underCalls(seg)}
         {ends.length > 0 && layers?.below(ends)}
       </Fragment>
     );
@@ -82,24 +100,32 @@ export function ChatHistory(props: { history: Message[]; results: Map<string, To
     const runningHere = runningAt(t);
     const shownSteps = grouped
       ? segments[t]!.map((seg, i, all) => (seg.kind === 'text' ? view(seg.message, runningHere) : steps(seg.messages, runningHere && i === all.length - 1)))
-      : (apart ? turn.steps : turn.messages).map((m) => view(m, runningHere));
+      : apart ? turn.steps.map((m) => view(m, runningHere))
+      : turn.messages.map((m) => view(m, runningHere, !!turn.answer && m === whole(turn.answer)));
     if (!diagrams || (!turn.steps.length && !runningHere)) return shownSteps;
     return (
+      <>
       <TurnDiagram id={`turn${t}-`} user={turn.user} messages={turn.messages} steps={turn.steps} results={results} answered={!!turn.answer}
         stopped={!!(turn.user?.stopped || turn.messages.some((m) => m.stopped))} running={runningHere} latest={t === turns.length - 1}>
         {shownSteps}
       </TurnDiagram>
+      {underCalls(turn.messages)}
+      </>
     );
   };
-  // Each compaction's mark goes where it ran: after the turn that ended the chat then.
-  const compactions = history.flatMap((m) => (m.compaction?.ranAfter ? [m.compaction] : []));
+  // Each compaction's mark goes where it ran: after the turn that ended the chat then. One of everything
+  // so far (`through`) has its divider there instead: after the turn it is in.
+  const compactions = history.flatMap((m) => (m.compaction?.ranAfter && !m.compaction.through ? [{ ...m.compaction, on: m }] : []));
+  const through = (turn: (typeof turns)[number]) => [turn.user, ...turn.messages].flatMap((m) => (m?.compaction?.through ? [m.compaction] : []));
   let ends = 0;
   const turnEnds = turns.map((turn) => (ends += (turn.user ? 1 : 0) + turn.messages.length));
   return (
-    <>
-      {turns.map((turn, t) => (
+    <ChapterEditProvider>
+      <FoldMark />
+      {turns.map((turn, t) => t >= from && (
         <Fragment key={keyOf(turn.user ?? turn.messages[0]!)}>
           {turn.user?.compaction && <CompactionDivider compaction={turn.user.compaction} />}
+          {turn.user && !isPanelNotice(turn.user) && <ChapterDivider message={turn.user} />}
           {turn.user && (
             <>
               {isPanelNotice(turn.user) ? (
@@ -114,16 +140,18 @@ export function ChatHistory(props: { history: Message[]; results: Map<string, To
             </>
           )}
           {stepsOfTurn(turn, t)}
+          {apart && turn.answer && <ChapterDivider message={whole(turn.answer)} />}
           {apart && turn.answer && <MessageView message={turn.answer} results={results} running={runningAt(t)} format={format} />}
           {(turn.user?.stopped || turn.messages.some((m) => m.stopped)) && (
             <div className="msg-stopped" title="The model is told on your next message">Stopped by you</div>
           )}
           {turn.answer && <AnswerActions turn={turn} answer={turn.answer} format={format} agents={agents} trailing={apart ? layers?.trailing([whole(turn.answer)]) : undefined} />}
           {apart && turn.answer && layers?.below([whole(turn.answer)])}
-          {compactions.filter((c) => c.ranAfter === turnEnds[t]).map((c) => <CompactionMark key={c.at} compaction={c} />)}
+          {through(turn).map((c) => <CompactionDivider key={c.at} compaction={c} />)}
+          {compactions.filter((c) => c.ranAfter === turnEnds[t]).map(({ on, ...c }) => <CompactionMark key={c.at} compaction={c} reveal={fold && ((then) => fold.reveal(on, then))} />)}
         </Fragment>
       ))}
-    </>
+    </ChapterEditProvider>
   );
 }
 
@@ -133,12 +161,14 @@ function CompactionDivider({ compaction: c }: { compaction: Compaction }) {
   const left = compactionLeftOut(c);
   return (
     <details className="compaction-divider" data-compaction={c.at}>
-      <summary title="The turns above (and the first messages below, if it says so) go to the model compacted from here on; the chat and the saved conversation keep them whole">
+      <summary title={c.through
+        ? `Everything above goes to the model ${c.summary ? 'as this summary' : 'trimmed'} from here on; the chat and the saved conversation keep it whole${c.instructions ? `\nInstructions: "${c.instructions}"` : ''}`
+        : 'The turns above (and the first messages below, if it says so) go to the model compacted from here on; the chat and the saved conversation keep them whole'}>
         Compacted · {compactionLabel(c)}
       </summary>
       <div className="compaction-body">
-        {c.turns > 0 && (c.summary ? <><div className="muted small">Summary sent in their place:</div><div className="pre-line">{c.summary}</div></> : <div className="muted small">{leftOutSentence(c)}</div>)}
-        {c.inner && <div className="muted small">Below, the first {c.inner} {c.inner === 1 ? 'message goes' : 'messages go'} without their {left || 'nothing'} too; the latest ones go whole.</div>}
+        {c.turns > 0 && (c.summary ? <><div className="muted small">{c.through ? 'Summary sent in place of everything above:' : 'Summary sent in their place:'}</div><div className="pre-line">{c.summary}</div></> : <div className="muted small">{leftOutSentence(c)}</div>)}
+        {c.inner && <div className="muted small">Below, the first {plural(c.inner, 'message goes', 'messages go')} without their {left || 'nothing'} too; the latest ones go whole.</div>}
         {c.short && <div className="muted small">{compactionShort(c)}</div>}
       </div>
     </details>
@@ -147,8 +177,10 @@ function CompactionDivider({ compaction: c }: { compaction: Compaction }) {
 
 // When a compaction ran, where the chat was then (its divider sits higher, where the turns it kept
 // start): what it did, and a link that brings its divider into view, opened.
-function CompactionMark({ compaction: c }: { compaction: Compaction }) {
-  const show = () => {
+// `reveal`: draws the turn its divider is in first, when that one is folded (fold.ts).
+function CompactionMark({ compaction: c, reveal }: { compaction: Compaction; reveal?: (then: () => void) => void }) {
+  const show = () => (reveal ? reveal(scroll) : scroll());
+  const scroll = () => {
     const divider = document.querySelector<HTMLDetailsElement>(`.compaction-divider[data-compaction="${c.at}"]`);
     if (!divider) return;
     divider.open = true;
@@ -163,11 +195,44 @@ function CompactionMark({ compaction: c }: { compaction: Compaction }) {
 }
 
 // A notice from an agent of the Agents Panel this chat started (Part from): a line, not your message.
+// One of an agent started in the background of the chat says what it tells with a dot, and opens that
+// agent's session (ChatActions openStarted). With its conversation saved, the line is a fold: opened, it
+// shows what that agent last answered, read from its conversation then (the model was told only the signal).
 function PanelNotice({ message }: { message: Message }) {
-  return <div className="msg-event" role="note" title="An agent this conversation started in the Agents Panel; the model got it as a message">{noticeLine(message)}</div>;
+  const { openStarted } = useContext(ChatActionsContext);
+  const part = message.parts.find((p) => p.type === 'text' && p.from === 'panel');
+  const { noticeState, noticeOf, noticeLog, noticeBy } = part?.type === 'text' ? part : {};
+  const [answer, setAnswer] = useState<string | null>(); // undefined: not read yet; null: none to show
+  const title = `${noticeLog === undefined ? 'An agent this conversation started' : noticeBy === 'script' ? 'A script this conversation runs in the background' : 'A tab watch this conversation set'}; the model got it as a message`;
+  const line = (
+    <>
+      {noticeState && <span className={`session-dot ${noticeState}`} aria-hidden="true" />}
+      <span className="msg-event-line">{noticeLine(message)}</span>
+      {noticeOf && openStarted && <><span aria-hidden="true">·</span><button className="link-button" onClick={(e) => { e.preventDefault(); openStarted(noticeOf); }} title="Open its session">Open</button></>}
+    </>
+  );
+  if (noticeLog) {
+    return (
+      <details className="msg-event" role="note">
+        <summary title={`${title}. Open it for what it logged`}>{line}</summary>
+        <div className="msg-event-answer">{noticeLog}</div>
+      </details>
+    );
+  }
+  if (!noticeOf) return <div className="msg-event" role="note" title={title}>{line}</div>;
+  const read = (open: boolean) => {
+    if (!open || answer !== undefined) return;
+    void loadConversation(noticeOf).then((c) => setAnswer((c && lastAnswer(c.history)) || null), () => setAnswer(null));
+  };
+  return (
+    <details className="msg-event" role="note" onToggle={(e) => read(e.currentTarget.open)}>
+      <summary title={`${title}. Open it for what that agent last answered`}>{line}</summary>
+      <div className="msg-event-answer">{answer ?? (answer === null ? 'It has no answer to show: open its session.' : 'Reading…')}</div>
+    </details>
+  );
 }
 
-// Under your message: copy it and send it again; its layers first (`trailing`).
+// Under your message: copy it, send it again and start a chapter there; its layers first (`trailing`).
 // Its row stays under the bubble; a pill opened lists what went under the row, not in it.
 function UserActions({ message, trailing }: { message: Message; trailing?: ReactNode }) {
   const { busy, regenerate, openMemory } = useContext(ChatActionsContext);
@@ -184,6 +249,7 @@ function UserActions({ message, trailing }: { message: Message; trailing?: React
           <IconButton label="Regenerate from here: sends this message again (the page is read again) and drops what came after it" icon={REGENERATE_ICON}
             disabled={busy} onClick={() => regenerate(message)} />
         )}
+        <ChapterPin message={message} />
       </div>
       {open && <AutoList group={open} />}
     </div>
@@ -191,7 +257,7 @@ function UserActions({ message, trailing }: { message: Message; trailing?: React
 }
 
 // Under the model's answer: the agent that gave it (none for Default), copy it, read it aloud (with that
-// agent's voice), regenerate the turn,
+// agent's voice), regenerate the turn, start a chapter there,
 // and its tokens and response time; with its layers (`trailing`), not those stats: the layers show
 // each call's as the server reported it. The agent and the stats as Settings → Display says.
 // `answer`: the turn's.
@@ -213,6 +279,7 @@ function AnswerActions({ turn, answer, format, agents, trailing }: { turn: Turn;
         <IconButton label="Regenerate: sends your message again (the page is read again) and replaces this answer" icon={REGENERATE_ICON}
           disabled={busy} onClick={() => regenerate(user)} />
       )}
+      <ChapterPin message={whole(answer)} />
       {stats && <span className="msg-stats" title={stats.detail}>{stats.label}</span>}
     </div>
   );

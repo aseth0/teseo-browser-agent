@@ -1,6 +1,6 @@
 // Skills, tools and agents mentioned in a message: "/summarize-page" loads a skill for that message,
 // "$browser.find" asks the model to use a tool (offered for that message even if it is off), and
-// "@research-bot" asks it to ask that agent (agents.ask, offered likewise). All at the start of a word,
+// "@research-bot" asks it to ask that agent (agent.ask, offered likewise). All at the start of a word,
 // and only names that exist: anything else is plain text ("$20", "a/b", "someone@example.com").
 // Pure: the background attaches them, the panel suggests them and shows them as chips.
 import type { ContextItem } from '../core/messages';

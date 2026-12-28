@@ -29,7 +29,7 @@ vi.mock('../src/core/side-panel', () => ({ openSidePanel: open }));
 let shownPanels = new Set<number>(); // the windows whose side panel shows (background/panel-windows)
 vi.mock('../src/background/panel-windows', () => ({ panelShownIn: (windowId: number) => shownPanels.has(windowId) }));
 let floating = new Set<number>();
-vi.mock('../src/background/floating-tabs', () => ({ floatingNow: (id: number) => floating.has(id) }));
+vi.mock('../src/background/floating-tabs', () => ({ chatOnPage: (id: number) => floating.has(id) }));
 vi.mock('../src/background/panel-mode', () => ({ panelFollowsNow: () => false }));
 let devtools = false;
 let presets: unknown[] | undefined;
@@ -239,10 +239,10 @@ describe('the notice', () => {
     onChange(undefined);
     expect(badge).toHaveBeenLastCalledWith('recording', undefined);
   });
-  it('a recording that stops by itself goes to the chat for its tab', () => {
-    expect(route(7)).toEqual({ panelTab: 7 });
+  it('a recording that stops by itself goes to the chat for its tab', async () => {
+    expect(await route(7)).toEqual({ panelTab: 7 });
     floating.add(7);
-    expect(route(7)).toEqual({ tab: 7 });
+    expect(await route(7)).toEqual({ tab: 7 });
   });
 });
 

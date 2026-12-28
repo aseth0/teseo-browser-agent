@@ -17,10 +17,31 @@ import type { SessionEnd } from './session';
 
 export const DICTATION_OFFSCREEN = 'browser-agent:dictation-offscreen';
 export const DICTATION_PORT = 'browser-agent:dictation';
+// From the extension's pages (the chat, the offscreen document, Settings → Voice → Test): a dictated
+// chunk's two differing transcriptions → the sentence the chat model composes of them (voice/compare),
+// with the chat's model, or the default one; or why not. The background asks it: the word blacklist and
+// the texts as edited are there, not in the offscreen document.
+export const VOICE_COMPOSE = 'browser-agent:voice-compose';
+export interface VoiceCompose {
+  type: typeof VOICE_COMPOSE;
+  main: string;
+  second: string;
+  providerId?: string; // the chat's model; none (or a removed provider): the default one
+  model?: string;
+  conversationId?: string;
+}
 
-export type VoiceMessage = { type: typeof DICTATION_OFFSCREEN };
+export type VoiceMessage = { type: typeof DICTATION_OFFSCREEN } | VoiceCompose;
 export interface VoiceReplies {
   [DICTATION_OFFSCREEN]: Record<string, never> | { error: string };
+  [VOICE_COMPOSE]: { text: string } | { error: string };
+}
+
+// Compare transcriptions (voice/compare), when on: the second model, and the chat's model to compose with.
+export interface DictationCompare {
+  model: string;
+  chatProviderId?: string;
+  chatModel?: string;
 }
 
 // What a dictation records and sends (voice/settings voiceTarget, its model chosen). JSON on the wire:
@@ -37,6 +58,7 @@ export interface DictationStart {
   silenceLevel: number;
   silenceStopMs?: number;
   conversationId?: string; // the conversation it is typed in ("{{conversationId}}" in the provider's headers)
+  compare?: DictationCompare;
 }
 
 export type DictationToOffscreen = DictationStart | { type: 'stop' };

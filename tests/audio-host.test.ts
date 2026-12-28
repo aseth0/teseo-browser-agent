@@ -39,9 +39,9 @@ vi.mock('../src/voice/settings', () => ({
 vi.mock('../src/providers/provider-access', () => ({ unreachable: async () => undefined }));
 vi.mock('../src/background/keep-awake', () => ({ keepAwake: () => vi.fn() }));
 vi.mock('../src/background/badge', () => ({ setBadgePart: vi.fn() }));
-vi.mock('../src/background/floating-tabs', () => ({ floatingNow: () => false }));
+vi.mock('../src/background/floating-tabs', () => ({ chatOnPage: () => false }));
 vi.mock('../src/background/panel-mode', () => ({ panelFollowsNow: () => false }));
-vi.mock('../src/background/open-chat', () => ({ openChat: () => ({ panelTab: 7 }) }));
+vi.mock('../src/background/open-chat', () => ({ openChat: () => ({ to: Promise.resolve({ panelTab: 7 }), opened: Promise.resolve(true) }), chatRoute: async () => ({ panelTab: 7 }) }));
 vi.mock('../src/browser/open-manager', () => ({ openAudioReview: vi.fn(async () => undefined) }));
 
 const { hostAudio } = await import('../src/background/audio-host');

@@ -8,7 +8,7 @@ import { actLabel, el, keepKeys, pin, trustedButton, widgetHost } from './dom';
 import type { FloatingChat } from './floating-chat';
 import type { createLoads } from './loads';
 import { clamp, RESIZE_EDGES } from './pointer';
-import { floats, type WidgetHost, type WidgetState } from './state';
+import { cannotFloat, floats, type WidgetHost, type WidgetState } from './state';
 import { BUBBLE, BUBBLE_TITLE, STYLE } from './style';
 import type { createTheme } from './theme';
 
@@ -138,16 +138,20 @@ export function createBubble(s: WidgetState, { render, savePlace }: WidgetHost, 
     void theme.load().then(followSettings);
   };
 
-  let filledFor: boolean | undefined; // s.noFloating, as the menu's chat button says it
+  let filledFor: string | undefined; // where the chat opens, as the menu's chat button says it
+  const opensIn = () => (s.noFloating ? 'tab' : s.framesBlocked ? (s.noPanel ? 'tab' : 'panel') : 'here');
   const fillMenu = () => {
-    filledFor = s.noFloating;
+    filledFor = opensIn();
     const hide = trustedButton({ className: 'act small', textContent: '✕', title: 'Hide on this site: nothing of the bubble runs here, not even its actions on page load, until the keyboard shortcut or Settings → Bubble brings it back', ariaLabel: 'Hide on this site' },
       () => void savePlace({ hidden: true }));
-    // Where the chat cannot float (s.noFloating), it opens full screen in a tab (floating-chat show).
+    // Where the chat cannot float, it opens full screen in a tab (s.noFloating) or in the side panel
+    // (s.framesBlocked: a page whose frames run nothing; in a window without one, s.noPanel, in a tab), floating-chat show.
     const here = s.noFloating
       ? trustedButton({ className: 'act', title: 'Open the chat full screen in a tab', ariaLabel: 'Open the chat' }, () => void chat.show())
-      : trustedButton({ className: 'act', title: 'Open the chat here, on this page', ariaLabel: 'Open the chat here' }, () => void chat.show());
-    here.append(...actLabel('💬', s.noFloating ? 'Chat' : 'Chat here'));
+      : s.framesBlocked
+        ? trustedButton({ className: 'act', title: s.noPanel ? 'Open the chat full screen in a tab (this page does not let it float)' : 'Open the chat in the side panel (this page does not let it float)', ariaLabel: 'Open the chat' }, () => void chat.show())
+        : trustedButton({ className: 'act', title: 'Open the chat here, on this page', ariaLabel: 'Open the chat here' }, () => void chat.show());
+    here.append(...actLabel('💬', cannotFloat(s) ? 'Chat' : 'Chat here'));
     s.menu.replaceChildren(...s.actions.map(card.actionButton), here, hide);
     loads.showFound();
   };
@@ -160,7 +164,7 @@ export function createBubble(s: WidgetState, { render, savePlace }: WidgetHost, 
 
   // The settings read (the menu is filled before): its chat button again, only if where it opens changed.
   const followSettings = () => {
-    if (s.host && s.noFloating !== filledFor) fillMenu();
+    if (s.host && opensIn() !== filledFor) fillMenu();
   };
 
   return { position, build, fillMenu, followSettings, dispose };

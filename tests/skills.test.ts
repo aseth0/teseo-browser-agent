@@ -14,11 +14,11 @@ const skill = (over: Partial<Skill>): Skill => ({
 
 describe('parseSkillMarkdown', () => {
   it('reads name, description, inline and block lists, and the body', () => {
-    expect(parseSkillMarkdown('---\nname: a\ndescription: "Does A"\nmatches: ["*://a.com/*"]\n---\n# A\nSteps')).toEqual({
-      name: 'a', description: 'Does A', matches: ['*://a.com/*'], body: '# A\nSteps',
+    expect(parseSkillMarkdown('---\nname: a\ndescription: "Does A"\nmatches: ["*://a.test/*"]\n---\n# A\nSteps')).toEqual({
+      name: 'a', description: 'Does A', matches: ['*://a.test/*'], body: '# A\nSteps',
     });
-    expect(parseSkillMarkdown("---\nname: b\ndescription: Does B\nmatches:\n  - '*://b.com/*'\n  - \"*://c.com/*\"  \n---\nbody").matches)
-      .toEqual(['*://b.com/*', '*://c.com/*']);
+    expect(parseSkillMarkdown("---\nname: b\ndescription: Does B\nmatches:\n  - '*://b.test/*'\n  - \"*://c.test/*\"  \n---\nbody").matches)
+      .toEqual(['*://b.test/*', '*://c.test/*']);
   });
 
   it("reads an inline list quoted either way, apostrophes and commas inside quotes kept", () => {
@@ -43,16 +43,16 @@ describe('parseSkillMarkdown', () => {
 
 describe('matchesPattern', () => {
   it.each([
-    ['*://github.com/*/pull/*', 'https://github.com/golang/go/pull/31877', true],
-    ['*://github.com/*/pull/*', 'https://github.com/golang/go/issues/1', false],
+    ['*://github.test/*/pull/*', 'https://github.test/golang/go/pull/31877', true],
+    ['*://github.test/*/pull/*', 'https://github.test/golang/go/issues/1', false],
     ['*://*.example.com/*', 'https://docs.example.com/a', true],
     ['*://*.example.com/*', 'https://example.com/', true],
     ['*://*.example.com/*', 'https://badexample.com/', false],
-    ['https://a.com/*', 'http://a.com/', false],
+    ['https://a.test/*', 'http://a.test/', false],
     ['*://localhost/*', 'http://localhost:8787/shop.html', true],
     ['<all_urls>', 'https://any.where/x', true],
     ['<all_urls>', 'vivaldi://extensions', false],
-    ['not a pattern', 'https://a.com/', false],
+    ['not a pattern', 'https://a.test/', false],
   ])('%s vs %s → %s', (pattern, url, expected) => {
     expect(matchesPattern(pattern, url)).toBe(expected);
   });
@@ -60,7 +60,7 @@ describe('matchesPattern', () => {
 
 describe('skills prompt', () => {
   const general = skill({ name: 'summarize-page', description: 'Summarize pages.' });
-  const site = skill({ name: 'pr', matches: ['*://github.com/*/pull/*'], body: 'Read the diff first.' });
+  const site = skill({ name: 'pr', matches: ['*://github.test/*/pull/*'], body: 'Read the diff first.' });
 
   it('lists only enabled general skills, and explains site skills when there are any', () => {
     const text = skillsInstructions([general, skill({ name: 'off', enabled: false }), site]);
@@ -72,8 +72,8 @@ describe('skills prompt', () => {
   });
 
   it('activates site skills by URL', () => {
-    expect(siteSkillsFor([general, site], 'https://github.com/a/b/pull/1')).toEqual([site]);
-    expect(siteSkillsFor([general, site], 'https://github.com/a/b')).toEqual([]);
+    expect(siteSkillsFor([general, site], 'https://github.test/a/b/pull/1')).toEqual([site]);
+    expect(siteSkillsFor([general, site], 'https://github.test/a/b')).toEqual([]);
   });
 
   it('sends the full instructions once, then a reminder', () => {
@@ -110,7 +110,7 @@ describe('site skill page values', () => {
   it('says when a value was cut at the limit, and when nothing matched', () => {
     expect(skillValueText({ text: 'abc', truncated: true })).toBe('abc\n…[truncated: 2000-character limit]');
     expect(skillValueText({ text: 'abc', truncated: false })).toBe('abc');
-    const pr = skill({ name: 'pr', matches: ['*://github.com/*'], body: 'Title {{selector:h1}} Size {{selector:.size}}' });
+    const pr = skill({ name: 'pr', matches: ['*://github.test/*'], body: 'Title {{selector:h1}} Size {{selector:.size}}' });
     expect(siteSkillValueItems([pr], (v) => (v === '{{selector:h1}}' ? 'Fix login' : ''))).toEqual([
       {
         kind: 'page',

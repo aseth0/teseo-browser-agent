@@ -1,4 +1,4 @@
-// Settings → Chromium DevTools: the browser.* tools on the DevTools engine or not (off by default), what the debugger
+// Settings → Chromium DevTools: the devtools.* tools offered or not (off by default), what the debugger
 // permission could reach and what these tools do with it, and more fields their screenshots mask.
 import { feature } from '../core/build';
 import { FeaturePage } from './FeatureNotice';
@@ -17,11 +17,12 @@ export function DevtoolsSection({ settings, onChange }: Props) {
   return (
     <section className="devtools-settings">
       <SectionHead title="Chromium DevTools" about={<>
-        The browser tools run on DevTools: real clicks, keys and typing for sites that ignore the usual ones, hover, drag, and screenshots of
-        any tab. The page&apos;s dialogs (alert, confirm) stay yours to answer. The tools are under Browser in {toolPage('browser')}.
-      </>} toggle={{ label: 'Run the browser tools on DevTools', title: 'Real input, any-tab screenshots', on, onChange: (to) => onChange({ devtoolsTools: to || undefined }) }} />
+        Tools of their own that act through DevTools: real clicks, keys and typing for sites that ignore the usual ones, hover, drag, and
+        screenshots of any tab. The browser tools stay as they are, on the page&apos;s own events, and the model picks. The page&apos;s dialogs
+        (alert, confirm) stay yours to answer. The tools are under DevTools in {toolPage('devtools')}.
+      </>} toggle={{ label: 'Offer the DevTools tools', title: 'Real input, any-tab screenshots', on, onChange: (to) => onChange({ devtoolsTools: to || undefined }) }} />
       <StatStrip stats={[
-        { label: 'Engine', value: <span className="stat-text">{on ? 'DevTools' : 'The page’s own events'}</span>, sub: on ? 'Attached for each call, then let go' : 'Switch it on above' },
+        { label: 'DevTools tools', value: <span className="stat-text">{on ? 'Offered' : 'Not offered'}</span>, sub: on ? 'Attached for each call, then let go' : 'Switch it on above' },
         { label: 'While attached', value: <span className="stat-text">A chip and DBG</span>, sub: 'In the chat, and on the extension’s icon' },
         { label: 'Masked in screenshots', value: <>{added} <span className="stat-of">fields of yours</span></>, sub: 'Besides passwords, cards, one-time codes and secrets' },
       ]} />
@@ -54,8 +55,8 @@ export function DevtoolsSection({ settings, onChange }: Props) {
 function NotHere() {
   return (
     <FeaturePage id="devtools" title="Chromium DevTools" about={<>
-      The browser tools can run on DevTools: real clicks, keys and typing, hover, drag, and screenshots of any tab. Without it they use
-      the page&apos;s own events, and full-page screenshots scroll through the page.
+      Tools of their own that act through DevTools: real clicks, keys and typing, hover, drag, and screenshots of any tab. Without them
+      the browser tools use the page&apos;s own events, and full-page screenshots scroll through the page.
     </>} />
   );
 }

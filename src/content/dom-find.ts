@@ -1,5 +1,6 @@
 import { errorText } from '../core/errors';
-import { HIDDEN } from '../recording/recording';
+import { HIDDEN } from './secret-shapes';
+import { secretField } from './secret-field';
 import { collapseSpaces, fold } from '../core/util';
 import type { RefStore } from './a11y';
 import { clipName, isHidden, nameOf, quote, roleOf } from './a11y-names';
@@ -24,8 +25,9 @@ export interface DomFound {
 
 const KEY_ATTRS = ['id', 'name', 'type', 'placeholder', 'aria-label', 'href', 'value'];
 const ATTR_CHARS = 80;
-// A password field's value attribute (one the server filled in) is never shown, nor matched by attr.
-export const isSecret = (el: Element, attr: string) => attr === 'value' && el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'password';
+// A secret field's value (content/secret-field), typed or filled in by the server, is never shown, nor
+// matched by attr.
+export const isSecret = (el: Element, attr: string) => attr === 'value' && secretField(el);
 
 // A selector the page cannot parse, as an error the model can act on.
 export function checkSelector(doc: Document, selector: string): void {

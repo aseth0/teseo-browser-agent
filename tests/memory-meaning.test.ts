@@ -25,10 +25,8 @@ const sentWith = (blocks: { kind: string; source?: string; text: string }[]): Me
 
 describe('autoPicks', () => {
   const ranked = [{ id: 'a', match: 0.2, close: true }, { id: 'b', match: 0.2, close: false }];
-  it('stays as it was without alsoPasses', () => {
+  it('lets through what alsoPasses says, under the match needed; nothing more without it', () => {
     expect(autoPicks(ranked, auto, { threshold: 60, max: 2, most: 3 })).toEqual([]);
-  });
-  it('lets through what alsoPasses says, under the match needed', () => {
     expect(autoPicks(ranked, auto, { threshold: 60, max: 2, most: 3 }, () => true, (r) => r.close).map((r) => r.id)).toEqual(['a']);
   });
 });
@@ -110,14 +108,14 @@ describe('the items of the open site', () => {
   const match = { typed: 'money back', threshold: 60 };
 
   it('sends whole one only its meaning reaches, the rest by title', () => {
-    const blocks = memorySiteItems(onSite, host, [], { ...match, meaning: meaningOf({ 'm-a': 0.7, 'm-b': 0.1 }) });
+    const blocks = memorySiteItems(onSite, `https://${host}/`, [], { ...match, meaning: meaningOf({ 'm-a': 0.7, 'm-b': 0.1 }) });
     expect(blocks[0]!.text).toContain('Refund form lives under help');
     expect(blocks[0]!.text).not.toContain('Opening hours');
     expect(blocks[1]!.text).toContain('Opening hours');
   });
 
   it('goes as before without meaning', () => {
-    const blocks = memorySiteItems(onSite, host, [], match);
+    const blocks = memorySiteItems(onSite, `https://${host}/`, [], match);
     expect(blocks).toHaveLength(1);
     expect(blocks[0]!.text).toContain('memory_index');
   });

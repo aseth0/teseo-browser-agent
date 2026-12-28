@@ -1,13 +1,13 @@
 // tools.read_more: the next part of a tool result or an attached file cut for length, by the id its
-// note gives (core/kept-results). Offered to every agent, as agents.ask (background/run-setup).
+// note gives (core/kept-results). Offered to every agent, as agent.ask (background/run-setup).
 import { findKept, readKept, restoreKept } from '../core/kept-results';
 import { wrappedResultMax } from '../core/limits';
 import { stripMarks, text } from '../core/model-texts';
 import { markValue } from '../core/origin-marks';
 import type { Tool } from '../core/types';
 import { defineTool, fields, optFinite } from './define';
+import { READ_MORE_TOOL } from '../session-store/names';
 
-const READ_MORE_TOOL = 'tools.read_more';
 
 // The `from` parameter of the tools that read on after a cut (also browser.get_page_text, web.read):
 // its description read when sent, so an edited text (param.from) applies to tools built before.
@@ -39,6 +39,7 @@ export function readMoreTool(): Tool {
     // A read that may be made again (context/in-run shortens its older results like any other's).
     source: 'browser',
     effect: 'read',
+    siteless: true, // it reads what this conversation kept, on no page: an agent held to its sites reads it anywhere
     args: (raw) => ({ id: String(fields(raw).id), from: optFinite(fields(raw).from), find: typeof fields(raw).find === 'string' ? (fields(raw).find as string).trim() : '' }),
     run: async ({ id, from, find }, ctx) => {
       await restoreKept(ctx.conversationId); // a service worker that started again reads them from its store
@@ -50,7 +51,7 @@ export function readMoreTool(): Tool {
         const more = found.more ? [text('result.read_more_found_more', { count: String(found.more) })] : [];
         return { type: 'text', text: text('result.read_more', { tool: found.source, part: [...places, ...more].join('\n') }) };
       }
-      const kept = readKept(ctx.conversationId, id, wrappedResultMax(), from);
+      const kept = readKept(ctx.conversationId, id, wrappedResultMax(ctx), from);
       if (!kept) return { type: 'text', text: text('result.read_more_gone'), isError: true };
       return { type: 'text', text: text('result.read_more', { tool: kept.source, part: kept.part }) };
     },

@@ -6,7 +6,7 @@ import { limit, limitText } from '../core/limits';
 import type { ContextItem } from '../core/messages';
 import { cutNote, stripMarks, text } from '../core/model-texts';
 import { matchesAny, matchesPath } from '../skills/match';
-import type { FilterCall, TemplateRun } from './liquid';
+import type { FilterCall, TemplateRun } from '../content/liquid';
 import type { PageTemplate, TemplateView } from './types';
 
 export function templatesFor(templates: PageTemplate[], url: string | undefined): PageTemplate[] {

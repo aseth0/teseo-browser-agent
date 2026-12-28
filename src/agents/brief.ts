@@ -1,6 +1,6 @@
-// A brief: how an agent hands work to another (agents.ask, panel.start). The task, the only field
+// A brief: how an agent hands work to another (agent.ask, agent.start). The task, the only field
 // required, then what is already known, what not to do, when it is done and what to send back, each
-// optional. The asked agent gets it laid out in sections ({task} of agent.task and panel.task, so a
+// optional. The asked agent gets it laid out in sections ({task} of agent.task and agent.start_task, so a
 // text the user edited keeps working), ending with how to shape its answer: the result, what it did,
 // and what it could not do or verify.
 import type { JSONSchema } from '../core/types';
@@ -48,7 +48,7 @@ export const briefText = (b: Brief) => briefShown(b) + text('brief.answer');
 export const briefDetails = (b: Brief) => BRIEF_FIELDS.flatMap((k) => (b[k] ? [{ label: BRIEF_LABELS[k], value: b[k] }] : []));
 
 // A call's arguments in the schema's order, whatever order the model wrote them in (the chat's view).
-const ORDER = ['agent', 'task', 'url', ...BRIEF_FIELDS];
+const ORDER = ['agent', 'task', 'url', 'after', ...BRIEF_FIELDS];
 export function inBriefOrder(args: unknown): unknown {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
   const rank = (k: string) => (ORDER.includes(k) ? ORDER.indexOf(k) : ORDER.length);

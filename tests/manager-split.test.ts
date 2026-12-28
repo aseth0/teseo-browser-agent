@@ -38,4 +38,37 @@ describe('the manager divider', () => {
     expect(split.width).toBe(600);
     act(() => root.unmount());
   });
+
+  it('folds the list when dragged well under its least width, its width as before the drag', () => {
+    localStorage.clear();
+    localStorage.setItem('manager:split', '400');
+    let split!: ReturnType<typeof useSplit>;
+    let folded = 0;
+    const fold = () => void folded++;
+    const Probe = () => {
+      split = useSplit(fold);
+      return createElement('div', null, createElement('span', { id: 'handle', onPointerDown: split.onPointerDown }));
+    };
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(Probe)));
+    const handle = host.querySelector('#handle') as HTMLElement;
+    Object.defineProperty(handle.parentElement, 'clientWidth', { value: 2000 });
+    handle.setPointerCapture = () => undefined;
+    const pointer = (type: string, clientX = 0) => {
+      const e = new MouseEvent(type, { bubbles: true, clientX });
+      Object.defineProperty(e, 'pointerId', { value: 1 });
+      act(() => void handle.dispatchEvent(e));
+    };
+    pointer('pointerdown', 400);
+    pointer('pointermove', 200); // narrower than its least: held there
+    expect([split.width, folded]).toEqual([260, 0]);
+    pointer('pointermove', 100);
+    expect([split.width, folded]).toEqual([400, 1]);
+    expect(localStorage.getItem('manager:split')).toBe('400');
+    pointer('pointermove', 50); // the drag is over
+    expect(folded).toBe(1);
+    act(() => root.unmount());
+  });
 });

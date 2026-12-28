@@ -1,19 +1,13 @@
 // Images made smaller before they go to the model: those you attach (side panel) and the screenshots
 // the model takes (background). OffscreenCanvas and createImageBitmap work in both, a service worker too.
 import type { ImagePayload } from './types';
+import { fromBase64, toBase64 } from './util';
 
 // The size within `side` pixels on its longest side; a smaller one as it is.
 export function fitWithin(width: number, height: number, side: number): { width: number; height: number; scale: number } {
   const scale = Math.min(1, side / Math.max(width, height));
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), scale };
 }
-
-const base64Of = async (blob: Blob) => {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-};
 
 // The image within `side` pixels on its longest side, as JPEG (on white: JPEG has no transparency).
 // `keep`: what to return when it already fits, instead of encoding it again.
@@ -31,15 +25,12 @@ export async function shrinkImage(blob: Blob, side: number, { quality = 0.85, ke
   g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   const jpeg = await canvas.convertToBlob({ type: 'image/jpeg', quality });
-  return { mediaType: 'image/jpeg', data: await base64Of(jpeg) };
+  return { mediaType: 'image/jpeg', data: toBase64(new Uint8Array(await jpeg.arrayBuffer())) };
 }
 
 // A base64 image as a Blob.
 export function blobOf(image: ImagePayload): Blob {
-  const binary = atob(image.data);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type: image.mediaType });
+  return new Blob([fromBase64(image.data)], { type: image.mediaType });
 }
 
 // Width and height of a base64 PNG or JPEG, read from its header (no decoding); none when unreadable.

@@ -30,7 +30,7 @@ export function useCustomToolDraft(custom: CustomTool, customs: CustomTool[], ca
   const [picked, setPicked] = useState<Kind | undefined>();
   const kind: Kind | undefined = draft.base === HTTP_BASE ? 'http' : draft.base === SCRIPT_BASE ? 'script' : draft.base ? 'tool' : picked;
   const chooseBase = (value: string) => {
-    if (value === HTTP_BASE) return patch({ base: HTTP_BASE, params: {}, inputs: draft.inputs ?? [], http: draft.http ?? { method: 'GET', url: '' }, script: undefined });
+    if (value === HTTP_BASE) return patch({ base: HTTP_BASE, params: {}, inputs: draft.inputs ?? [], http: draft.http ?? { method: 'GET', url: '' }, script: undefined, background: undefined });
     // A script's site and access are kept as a request's (only its site, the origin).
     if (value === SCRIPT_BASE) {
       const site = hasFixedHost(draft.http?.url ?? '') ? new URL(draft.http!.url).origin : '';
@@ -38,7 +38,7 @@ export function useCustomToolDraft(custom: CustomTool, customs: CustomTool[], ca
     }
     const chosen = bases.find((t) => t.name === value);
     // A new one starts with the description of the tool it runs.
-    patch({ base: value, params: {}, http: undefined, script: undefined, uses: undefined, description: draft.description || chosen?.description || '' });
+    patch({ base: value, params: {}, http: undefined, script: undefined, background: undefined, uses: undefined, description: draft.description || chosen?.description || '' });
   };
   const chooseKind = (k: Kind) => {
     setPicked(k);
@@ -47,7 +47,7 @@ export function useCustomToolDraft(custom: CustomTool, customs: CustomTool[], ca
   // A request pasted or taken from an example: it replaces the one there was.
   const startRequest = (http: HttpRequest, inputs: CustomInput[] = []) => {
     setPicked('http');
-    patch({ base: HTTP_BASE, params: {}, inputs, http, script: undefined, uses: undefined });
+    patch({ base: HTTP_BASE, params: {}, inputs, http, script: undefined, background: undefined, uses: undefined });
   };
   const base = bases.find((t) => t.name === draft.base);
   const params = base ? baseParams(base) : {};

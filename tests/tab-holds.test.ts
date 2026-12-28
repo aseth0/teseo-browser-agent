@@ -18,7 +18,7 @@ vi.mock('wxt/browser', () => ({ browser: fakeBrowser(storage, { tabs }) }));
 const { RUN_TABS, createTabHolds } = await import('../src/watches/tab-holds');
 const { saveNewWatch, takeWatch } = await import('../src/watches/store');
 
-const watch = (id: string, tabId: number): Watch => ({ id, tabId, spec: { gone: 'x' }, notify: false, continueChat: false, setBy: 'agent', origin: 'https://shop.example.com', title: 't', createdAt: 0, expiresAt: 1 });
+const watch = (id: string, tabId: number): Watch => ({ id, tabId, spec: { gone: 'x' }, notify: false, wake: 'never', setBy: 'agent', origin: 'https://shop.example.com', title: 't', createdAt: 0, expiresAt: 1 });
 const startWatch = async (holds: ReturnType<typeof createTabHolds>, w: Watch) => {
   await saveNewWatch(w, 10, () => new Error('too many'));
   await holds.watchStarted(w.tabId);

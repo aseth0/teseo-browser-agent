@@ -3,6 +3,7 @@
 import { stripMarks } from '../../core/model-texts';
 import type { Message } from '../../core/types';
 import { toolResultsById, type ToolResultPart } from './turns';
+import { collapseSpaces } from '../../core/util';
 
 const LABEL_MAX = 32;
 
@@ -11,7 +12,7 @@ const LABEL_MAX = 32;
 // written as entity codes, so a tool's arguments or the model's text never break the diagram or
 // add to it.
 export function labelOf(text: string, max = LABEL_MAX, { tail = false, colon = false }: { tail?: boolean; colon?: boolean } = {}): string {
-  const line = stripMarks(text).replace(/\s+/g, ' ').trim();
+  const line = collapseSpaces(stripMarks(text));
   const chars = [...line];
   const cut = chars.length <= max ? line : tail ? `…${chars.slice(-(max - 1)).join('')}` : `${chars.slice(0, max - 1).join('')}…`;
   return cut.replace(colon ? /[#;%<>{}":]/g : /[#;%<>{}"]/g, (c) => `#${c.charCodeAt(0)};`);

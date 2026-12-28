@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('wxt/browser', async () => (await import('./fakes/browser')).emptyBrowser());
-const { ALL_PARTS, compactedView, compactionOf, compactionStep, modelView, compactionPoint, trimMessages, trimmedAt, withCompaction } = await import('../src/context/compaction');
+const { ALL_PARTS, compactedView, compactionOf, compactionStep, modelView, trimMessages, trimmedAt, withCompaction } = await import('../src/context/compaction');
 const { messagesTokens } = await import('../src/context/budget');
 const { toOpenAIMessages } = await import('../src/providers/wire');
 const { conversationToSave } = await import('../src/history/when-to-save');
@@ -39,13 +39,6 @@ describe('compacting the earlier turns', () => {
     const withMemory: Message = { role: 'tool', parts: [{ type: 'tool_result', toolCallId: 'c1', content: `${long('R')}\n\n<memory>NOTE</memory>`, attached }] };
     const [r] = trimMessages([call('c1'), withMemory], ALL_PARTS).slice(1);
     expect(r!.parts[0]).toMatchObject({ content: '[the result of browser__read_page left out to save context: 600 characters]\n\n<memory>NOTE</memory>', attached });
-  });
-
-  it('goes on the first of the latest turns kept whole, after the last compaction', () => {
-    expect(compactionPoint(history, 2)).toBe(6); // "three"
-    expect(compactionPoint(history, 4)).toBeUndefined(); // nothing before the first turn kept
-    expect(compactionPoint(withCompaction(history, 6, compaction()), 2)).toBeUndefined();
-    expect(compactionPoint(withCompaction(history, 4, compaction()), 2)).toBe(6);
   });
 
   it('sends the turns before it trimmed, or its summary in their place; the history stays whole', () => {
@@ -92,7 +85,7 @@ describe('compacting the earlier turns', () => {
   });
 
   it('settings fill in their defaults', () => {
-    expect(compactionOf({ threshold: 70, trim: { screenshots: false } })).toMatchObject({ auto: true, threshold: 70, keepTurns: 4, trim: { pages: true, toolResults: true, screenshots: false } });
+    expect(compactionOf({ threshold: 70, trim: { screenshots: false } })).toMatchObject({ auto: true, threshold: 70, summarize: true, maxWords: 1500, trim: { pages: true, toolResults: true, screenshots: false } });
   });
 });
 
@@ -161,34 +154,43 @@ describe('messagesTokens', () => {
   });
 });
 
-describe('compacting toward a target', () => {
+describe('compacting everything so far', () => {
   const big = (c: string) => c.repeat(4000); // ~1k tokens
   // A turn that read a page: your message with its page block, a tool call, its long result, the answer.
   const heavy = (n: number): Message[] => [user(`q${n}`, big('P')), call(`c${n}`), result(`c${n}`, big('R')), answer(`a${n}`)];
-  const cfg = compactionOf(undefined); // threshold 80, keepTurns 4, summarize
-  const ctx = (history: Message[], window: number, fixed = 0) => ({ used: messagesTokens(history) + fixed, window, canSummarize: true, auto: true });
+  const cfg = compactionOf(undefined); // threshold 80, summarize
+  const ctx = (history: Message[], window?: number, fixed = 0) => ({ used: messagesTokens(history) + fixed, window, canSummarize: true });
+  const through = (change: Partial<Compaction> = {}) => compaction({ through: true, summary: 'They read six pages.', ...change });
+  const texts = (m: Message) => m.parts.map((p) => (p.type === 'text' ? p.text : p.type));
+  const HIDDEN = (turns: number) => `[Compacted: this conversation has ${turns} turns before this point, t1 to t${turns}, that are not shown to you. The summary above stands for them.]`;
 
-  it('stops at the first step that brings the context under half the threshold', () => {
+  it('goes on the last message and covers every turn, summarized, with or without a window', () => {
     const history = [1, 2, 3, 4, 5, 6].flatMap(heavy); // ~12k tokens
-    const step = compactionStep(history, cfg, ctx(history, 24000))!; // target 9.6k: trimming the first two turns is enough
-    expect(step).toMatchObject({ at: 8, turns: 2, inner: 0, summarize: false });
-    expect(step.short).toBeUndefined();
+    for (const window of [24000, undefined]) {
+      const step = compactionStep(history, cfg, ctx(history, window))!;
+      expect(step).toMatchObject({ at: history.length - 1, turns: 6, summarize: true });
+      expect(step.after).toBeLessThan(step.before / 4);
+      expect(step.short).toBeUndefined();
+    }
   });
 
-  it('keeps fewer turns whole, and summarizes, when that is what it takes', () => {
-    const history = [1, 2, 3, 4, 5, 6].flatMap(heavy);
-    const step = compactionStep(history, cfg, ctx(history, 9000))!; // target 3.6k
-    expect(step.turns).toBeGreaterThan(2);
-    expect(step.at).toBeGreaterThan(8);
+  it('covers a single turn too, and one in progress', () => {
+    const turn = [user('go', big('P')), ...[1, 2, 3].flatMap((n) => [call(`c${n}`), result(`c${n}`, big('R'))])];
+    expect(compactionStep(turn, cfg, ctx(turn, 8000))).toMatchObject({ at: turn.length - 1, turns: 1, summarize: true });
   });
 
-  it('trims all but the latest messages of a single long turn', () => {
-    const history = [user('go', big('P')), ...[1, 2, 3, 4, 5].flatMap((n) => [call(`c${n}`), result(`c${n}`, big('R'))]), answer('done')];
-    const step = compactionStep(history, cfg, ctx(history, 8000))!;
-    expect(step).toMatchObject({ at: 0, turns: 0, inner: history.length - 4, summarize: false });
-    const view = compactedView(withCompaction(history, 0, compaction({ turns: 0, inner: step.inner })));
-    expect(view.messages[0]!.parts[1]).toMatchObject({ text: '[page content left out to save context: 4,000 characters]' });
-    expect(view.messages.at(-2)!.parts[0]).toMatchObject({ content: big('R') }); // the latest result goes whole
+  it('trims instead when summaries are off or no model can write one; nothing when that saves nothing', () => {
+    const history = [1, 2, 3].flatMap(heavy);
+    expect(compactionStep(history, compactionOf({ summarize: false }), ctx(history, 24000))).toMatchObject({ at: 11, turns: 3, summarize: false });
+    expect(compactionStep(history, cfg, { ...ctx(history, 24000), canSummarize: false })).toMatchObject({ summarize: false });
+    const short = [user('one'), answer('ok')];
+    expect(compactionStep(short, compactionOf({ summarize: false }), ctx(short, 24000))).toBeUndefined();
+  });
+
+  it('none right after one: nothing was said since', () => {
+    const history = [1, 2].flatMap(heavy);
+    expect(compactionStep(withCompaction(history, history.length - 1, through()), cfg, ctx(history, 24000))).toBeUndefined();
+    expect(compactionStep([], cfg, ctx([], 24000))).toBeUndefined();
   });
 
   it('says how short it falls when the system prompt and tools leave no room', () => {
@@ -198,11 +200,63 @@ describe('compacting toward a target', () => {
     expect(step.short!.percent).toBeGreaterThan(60);
   });
 
-  it('without a window, goes as keepTurns says, summarized only from the meter', () => {
-    const history = [1, 2, 3, 4, 5, 6].flatMap(heavy);
-    const auto = compactionStep(history, cfg, { used: 0, canSummarize: true, auto: true })!;
-    expect(auto).toMatchObject({ at: 8, turns: 2, summarize: false });
-    expect(compactionStep(history, cfg, { used: 0, canSummarize: true, auto: false })!.summarize).toBe(true);
+  it('between turns: the summary and the turns it hides go with your next message, nothing of what was before', () => {
+    const history = [...withCompaction([1, 2].flatMap(heavy), 7, through({ turns: 2 })), user('next')];
+    const { messages, summarized } = compactedView(history);
+    expect(summarized).toBe(true);
+    expect(messages).toHaveLength(1);
+    expect(texts(messages[0]!)).toEqual([`<untrusted_conversation_summary turns="2">\nThey read six pages.\n</untrusted_conversation_summary>\n${HIDDEN(2)}`, 'next']);
+    // The same while you have not written yet (what the meter weighs): the summary alone.
+    expect(compactedView(history.slice(0, -1)).messages).toEqual([{ role: 'user', parts: [messages[0]!.parts[0]] }]);
+    expect(history[0]!.parts).toHaveLength(2); // the history stays whole
+  });
+
+  it('during a turn: a message of its own with the summary, the turns hidden and that the task goes on', () => {
+    const turn = [...heavy(1), user('go'), call('c9'), result('c9', big('R'))];
+    const compacted = withCompaction(turn, turn.length - 1, through({ turns: 2 }));
+    const sent = modelView('sys', compacted);
+    expect(sent.system).toContain(text('system.compaction'));
+    expect(sent.messages).toHaveLength(1);
+    expect(sent.messages[0]!.role).toBe('user');
+    expect(texts(sent.messages[0]!)).toEqual([expect.stringContaining(HIDDEN(2)), text('compaction.continue')]);
+    // The run goes on: its next steps follow the summary, whole.
+    const on = [...compacted, call('c10'), result('c10', 'short')];
+    const view = compactedView(on).messages;
+    expect(view.map((m) => m.role)).toEqual(['user', 'assistant', 'tool']);
+    expect(view[0]).toEqual(sent.messages[0]);
+    expect(toOpenAIMessages(undefined, view).map((m) => m.role)).toEqual(['user', 'assistant', 'tool']);
+  });
+
+  it('not summarized: everything so far trimmed, the message it is on too', () => {
+    const history = [...withCompaction(heavy(1), 3, compaction({ through: true })), user('next')];
+    const { messages, summarized } = compactedView(history);
+    expect(summarized).toBe(false);
+    expect(messages).toHaveLength(5);
+    expect(messages[2]!.parts[0]).toMatchObject({ content: '[the result of browser__read_page left out to save context: 4,000 characters]' });
+  });
+
+  it('a later one replaces the one before, and counts every turn of the conversation', () => {
+    const first = withCompaction(heavy(1), 3, through({ turns: 1, summary: 'First.' }));
+    const second = withCompaction([...first, ...heavy(2)], 7, through({ turns: 2, summary: 'Both.' }));
+    const { messages } = compactedView([...second, user('next')]);
+    expect(messages).toHaveLength(1);
+    expect(texts(messages[0]!)[0]).toContain('Both.');
+    expect(texts(messages[0]!)[0]).not.toContain('First.');
+    expect(compactionStep([...first, ...heavy(2)], cfg, ctx(heavy(2), 24000))).toMatchObject({ at: 7, turns: 2 });
+  });
+
+  it('after one made before (on the first message kept), builds on it', () => {
+    const old = withCompaction([...heavy(1), ...heavy(2)], 4, compaction({ summary: 'Old.' }));
+    const { messages } = compactedView([...withCompaction(old, 7, through({ turns: 2 })), user('next')]);
+    expect(messages).toHaveLength(1);
+    expect(texts(messages[0]!)[0]).not.toContain('Old.');
+  });
+
+  it('the plan with steps left goes after the summary, also during a turn', () => {
+    const plan: Message = { role: 'assistant', parts: [{ type: 'tool_call', id: 'p1', name: 'user__plan', args: { steps: [{ title: 'Read the pages', status: 'done' }, { title: 'Compare the prices', status: 'pending' }] } }] };
+    const turn = [user('go'), plan, result('p1', 'Plan shown'), call('c1'), result('c1', big('R'))];
+    const view = compactedView(withCompaction(turn, 4, through({ turns: 1 }))).messages;
+    expect(texts(view[0]!).map((t) => t.split('\n')[0])).toEqual(['<untrusted_conversation_summary turns="1">', '<plan>', text('compaction.continue')]);
   });
 });
 

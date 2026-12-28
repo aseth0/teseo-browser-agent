@@ -48,7 +48,7 @@ describe('runAgentLoop', () => {
     tools.register({ name: 'browser.find', description: 'find', inputSchema: {}, source: 'browser', effect: 'read', run: async () => ({ type: 'text', text: 'found' }) });
     const provider = scripted([
       [{ type: 'text-delta', text: 'Opening grafana' }, { type: 'tool-call', id: 'c1', name: 'browser__find', args: {} }, { type: 'done', stopReason: 'tool_calls' }],
-      [{ type: 'tool-call', id: 'c2', name: 'browser__find', args: {} }, { type: 'done', stopReason: 'tool_calls' }],
+      [{ type: 'tool-call', id: 'c2', name: 'browser__find', args: { query: 'more' } }, { type: 'done', stopReason: 'tool_calls' }],
       [{ type: 'text-delta', text: 'Done' }, { type: 'done', stopReason: 'stop' }],
     ]);
     const replies: string[] = [];
@@ -506,7 +506,7 @@ describe('runAgentLoop argument validation', () => {
     const events = await collect(runAgentLoop(user, loop(provider, tools, { tools: { authorize } }), new AbortController().signal));
     const toolMsg = events.find((e) => e.type === 'message' && e.message.role === 'tool');
     expect(toolMsg?.type === 'message' && toolMsg.message.parts[0]).toEqual({
-      type: 'tool_result', toolCallId: 'c', content: 'Missing required argument(s): ref', isError: true,
+      type: 'tool_result', toolCallId: 'c', content: 'Missing required argument(s): ref\nThe call came with these arguments only: tabId.', isError: true,
     });
     expect(run).not.toHaveBeenCalled();
     expect(authorize).not.toHaveBeenCalled();
@@ -552,7 +552,7 @@ describe('runAgentLoop argument validation', () => {
     const events = await collect(runAgentLoop(user, loop(provider, tools, { tools: { authorize: async () => ({}) } }), new AbortController().signal));
     const toolMsg = events.find((e) => e.type === 'message' && e.message.role === 'tool');
     expect(toolMsg?.type === 'message' && toolMsg.message.parts[0]).toMatchObject({
-      content: 'Missing required argument(s): ref\n- ref: the element\'s ref ("ref_k3x_12") comes from the page as it is now: read it (browser__read_page) or find the field (browser__find) first; after a navigation, the refs from before are gone.',
+      content: 'Missing required argument(s): ref\nThe call came with these arguments only: text.\n- ref: the element\'s ref ("ref_k3x_12") comes from the page as it is now: read it (browser__read_page) or find the field (browser__find) first; after a navigation, the refs from before are gone.',
       isError: true,
     });
   });

@@ -39,6 +39,7 @@ Short guides built around one example each: [all of them](howto/README.md).
 - [Acting on pages](guide/acting-on-pages.md): the browser tools, site access, site policies, confirmations.
 - [When the model asks you](guide/user-tools.md): questions, picking an element, plans.
 - [Tab watches](guide/tab-watches.md): wait for something on a tab, then go on.
+- [Scheduled tasks](guide/scheduled-tasks.md): work that starts by itself, and wakes an agent only when there is news.
 - [The DevTools engine](guide/devtools-engine.md): real input, hover, drag, screenshots of any tab.
 - [Recording a page's requests](guide/recordings.md): learn a site's API by using it.
 - [The action log](guide/action-log.md).
@@ -49,6 +50,7 @@ Short guides built around one example each: [all of them](howto/README.md).
 - [Skills](guide/skills.md): reusable instructions in the Agent Skills format.
 - [Site templates](guide/site-templates.md): data extracted from websites with Liquid.
 - [Custom tools](guide/custom-tools.md): shortcuts, HTTP requests, scripts, shared sources.
+- [Background tasks](guide/background-tasks.md): scripts that go on after the turn, start to stop.
 - [Tools and tools on demand](guide/tools.md).
 - [MCP servers](guide/mcp.md) and [WebMCP](guide/webmcp.md).
 - [The page widget](guide/page-widget.md): buttons on the page, with or without the model.

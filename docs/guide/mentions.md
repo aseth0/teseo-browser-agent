@@ -1,7 +1,11 @@
 # Mentions
 
-Type these in the message box to attach something to one message. An empty chat shows a "What you can mention"
-table.
+Type these in the message box to attach something to one message. An empty chat shows, faded behind it, what you can
+mention to its agent as a diagram: the agent on the left, a branch per kind with how many it has, and the groups of
+its tools and of each MCP server (the biggest three, then **+N more**). Only the tools that agent is offered show.
+A click on a kind or a group writes the start of its mentions in the box (`$browser.`, `/`) and opens the box's list
+of suggestions on them. **List** above it shows them as a table instead, a group opening to its mentions, a click
+writing one in the box; this browser remembers which.
 
 | Mention | Attaches |
 |---|---|

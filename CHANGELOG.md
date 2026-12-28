@@ -3,6 +3,978 @@
 What changed in each version of Teseo. Versions before 0.61.0 are not listed here; see
 the git tags and their commits.
 
+## 0.95.1
+
+Housekeeping before the public release; what changed since 0.81.4 is in the changelog, under 0.95.0.
+
+### Changed
+
+- **The guide's screenshots are of this version**: the Agents Panel's shows the sidebar as it is now (Current, the
+  rows on two lines with their ⋯ menu), and the chat's, the popup's and the settings' were made again with it.
+- **Tests use `.test` and `example.com` hosts** where they had made-up `.com` ones, and English sentences throughout.
+
+## 0.95.0
+
+### Since 0.81.4, in short
+
+This is the first public release since 0.81.4. What changed in between, by area; each version's full list is below.
+
+- **The Agents Panel** is the chat full screen with every session beside it: a sidebar with **New session**,
+  **Search**, **Scheduled**, **Projects**, **MCP** and **More → History**, then **Current** (the sessions open now),
+  your projects and your rooms. A calendar of your sessions is on the History page.
+- **Projects**: sessions grouped under a project, with a memory of its own; the history and the memory are searched
+  by project.
+- **Rooms**: a channel you share with several agents. Name one to ask it; each says how it goes on a chip under
+  your message, and they can check what the others did.
+- **Agents that start agents**, in the background of a chat: behind a button in the chat's top bar, each with its
+  own tab, which it closes when done. What one asks you shows in the chat that started it.
+- **Scheduled tasks**: work that starts by itself, once, on a schedule, when the browser starts or when a page
+  opens, with an optional check of a page or an HTTP answer first.
+- **Background tasks**: a script that runs for minutes while you go on, started, read, messaged and stopped by the
+  model with `background.*`, and able to wake the chat. A tab watch can keep a log.
+- **Conversations the model can read back**: the session store keeps long results, files and saved conversations
+  out of the request and lets the model search and read them by turn. Compaction replaces the conversation by a
+  summary, when the window is nearly full or when you ask, with your own instructions.
+- **The chat**: chapters, the plan behind a button with its steps as a flow, the conversation's JSON as a view,
+  phases of a turn as a flow, older turns folded in a long conversation, a counter of tool rounds for the model.
+- **Permissions**: allowing a read no longer lets the agent act on the site; a new site level, **Read freely**; the
+  arguments of a call can be edited on its card; what waits for you is listed in the toolbar popup.
+- **Pages**: the model reads and changes code editors, gives a page your files, and no longer takes your tab to
+  another address: `browser.navigate` opens a tab of its own.
+- **Security**: a page can no longer reach the extension's storage or add to an action you switched on, and a
+  provider's key does not follow it to another server.
+- **What's new** opens inside the extension after an update (Settings → About turns it off).
+
+**Moved or renamed**, if you come from 0.81.4:
+
+- The Agents Panel has no Home entry (its title goes there) and no rail of boxes; the History is under **More**.
+- The plan, the started agents and the conversation's JSON left the space over the message box: each is a button.
+- Renamed tools: `agents.ask` is `agent.ask`, with `agent.start`, `agent.wait` and `agent.send` beside it;
+  `browser.switch_tab` is `browser.switch_to_tab`; `scripts.log` and `scripts.stop` are `background.read` and
+  `background.stop`. Settings and conversations that name the old ones are read under the new names.
+- With Chromium DevTools on, real input is a set of tools of its own, `devtools.*`: the `browser.*` ones are no
+  longer swapped for it, and an agent given `browser.*` tools by name needs the `devtools.*` ones added.
+- The session tools (`session.*`) have a group of their own in Settings → Tools.
+- `agent.start` no longer takes a page: an agent opens its tab only when it needs one.
+
+### Added
+- **Scheduled tasks in the Agents Panel** (**Scheduled** in its sidebar, with how many wait for you): work that starts
+  by itself while the browser is open: once at a date and time (then it turns itself off), at the times of a cron line
+  (said in words, with its next runs), when the browser starts (on the days picked), or when a page opens on chosen
+  sites. A task may first check a text of a page or an HTTP answer, with no model, and go on only when it changes or
+  stops matching. Then it tells you (a notification and a line in its log) or asks an agent, with `{before}` and
+  `{after}` filled in from the check: it goes on in the task's own session, with no chat open, the model getting its
+  last two runs; what it wants to do waits under **Needs you** (or it acts without asking, or only reads, as chosen),
+  with the tools and MCP servers you pick (any of them, a whole server with its new tools too). Each task has a page
+  with its runs. A run missed while the browser was closed happens once at the next start.
+- **Agents schedule tasks** with `scheduled.list` and `scheduled.create` (group *Scheduled tasks* in Settings → Tools):
+  a task the model creates is confirmed on a card where you may change it, has no check, and its agent always asks
+  before acting; the model lists and creates only, and a scheduled run does not get `scheduled.create` unless you chose it.
+- **Background tasks, start to stop, from five tools** of a new built-in group, **Background tasks**, listed in
+  Settings → Tools as any other and offered as any other, with no script tool needed first:
+  `background.start` starts a task, a script the model writes then or one of your script tools by its name, ticked
+  **Runs in the background** or not, and asks you every time with the whole script on its card; `background.list`
+  lists the conversation's tasks; `background.read` reads one's log without stopping it; `background.send` gives a
+  running task a message, which its script gets with `await receive()`; `background.stop` stops one. A script the
+  model writes reaches no site and calls only the tools it lists among those the chat has, each asked as the model's
+  call. Where nothing hosts a task (a scheduled run, an agent another asked), it runs in the turn. See the new guide
+  page **Background tasks**.
+- **A task wakes its chat when it decides to**: `wake(text)` makes the conversation go on now with that text while
+  the script goes on, with a line in its log. The new wake **call** has the chat go on only then, and once it ends:
+  for a script that watches something in a loop and wakes the model only when one thing shows up. It works under
+  every wake but **never** (there it is a line in the log), at most once a minute for each task (calls in between
+  come together), and waits while the chat works or waits for you. Run in the turn, it is a note. The card, the eye
+  button's menu and the Agents Panel say the new wake.
+- **A site policy that reads freely**: **Read freely**, between **Ask before acting** and **Act without asking**,
+  reads the site's tabs without asking and still asks before acting there. The card of a read on another tab offers
+  **Always allow reading**, which sets it: a background task that watches another tab is asked once, not on every
+  round. It is in the page bar's selector and in Settings → Site policies with the others; an older build asks there
+  as under **Ask before acting**.
+- **A task's details** in the eye button's menu, under its log: its id, when it started, how long it has run against its
+  time limit, when it wakes the chat, its log's size, the tools it calls, the site it reaches, its arguments and its
+  code, to check what it does.
+- **Tasks outlive a restart**: kept in the extension's own storage too, a task and its log are still listed after
+  reloading or updating the extension and after closing the browser, cut short with why: the extension's background
+  stopped, it was updated, or an unknown stop. One stopped says by whom: you, with **Stop**, or the model, with
+  `background.stop`.
+
+### Changed
+- **`scripts.log` and `scripts.stop` are now `background.read` and `background.stop`**, in the group **Background
+  tasks** instead of **Custom tools (yours)**, and offered whether or not a script tool runs in the background. Saved
+  settings, agents' tool lists, edited descriptions and conversations that name the old ones are read under the new
+  names.
+- **Current is one list**: no heading for each state (the row's dot and second line say it); the done sessions are
+  dimmed, after a thin line.
+- **Sidebar rows: one ⋯ menu, and every row on two lines**: pointed at, a session's row shows a **⋯** over its right
+  end, the title keeping its width, with what applies to it as named items (Move to a project, Go to its tab, Close,
+  Delete; Delete still asks with a second click). Every row says its agent and what it does under its title, not only
+  the one shown and those that need you. The History's page keeps its rows as they were.
+- **Current, in the Agents Panel's sidebar**: the sessions open in the page are in a section of their own over the
+  projects, which folds as they do and says how many it has. It was **Sessions**, under the rooms.
+- **The History is a page of the Agents Panel**, under **More** in the sidebar's menu (beside Projects and MCP), no
+  longer a list folded at the foot of the sidebar. It shows as a **List** or as the **Calendar** (month, week or day),
+  whichever was last chosen; the calendar is no longer on Home, which keeps what needs you and what is at work. The
+  sessions' filter is on the History's head, for both views, and is the History's alone.
+- **A done session leaves Current by itself**: once it was not shown or written to for two hours, or when ten later
+  ones are done, it is closed as its ✕ closes it and is in the History, where a click goes on with it. Never one that
+  needs you or works, the one shown, or a room's. The sessions left open the last time the page was used follow the
+  same rule when it opens.
+- **The agent no longer takes a tab of yours to another page.** `browser.navigate` opens the address in a new tab, in
+  the background (in the **Agent** group), and leaves it open; the tab you are looking at stays in front with its page,
+  and the agent stays on its tab, the one the chat was opened on. It works on the new page by naming that tab, or moves
+  to it. Given a tab it opened, it loads the page there instead of opening one more.
+- **`browser.switch_tab` is now `browser.switch_to_tab`**: the one tool that moves the agent to another tab, and it
+  brings that tab to the front for you as it does. The window's side panel, the Agents Panel and the full-screen chat
+  move with it. Saved settings and conversations that name `browser.switch_tab` are read under the new name.
+
+## 0.94.1
+
+### Fixed
+- **A tool stopped halfway says how far it got.** Stop the chat while a script that calls tools, or an agent asked with
+  `agent.ask`, is running, and the call keeps its steps: the model is told how many it took, each with its arguments and
+  result, which one was running and its notes, and you still see them under the call when you open the conversation
+  again. Before, both only knew that it was stopped.
+- **The model is told to load all the tools it needs in one call**, with tools by name (Settings → Tools → On demand):
+  `tools.load` already took a list of names, but its texts spoke of one, so a model could load them one at a time, each
+  load making the next request slower.
+
+## 0.94.0
+
+### Added
+- **What waits for you, in the toolbar popup.** While something waits (an action to confirm, a question, site access,
+  a sign-in, the step limit…), the popup starts with it, a line each with its message and the agent that asks;
+  **Open** shows the chat that waits. An action to confirm also has **Allow** (this once) and **Deny**, and its card in
+  the chat goes. The list follows what waits while the popup is open, whatever Settings → Alerts says.
+- **Search in the Agents Panel's sidebar**, under New session: a box over the page that finds sessions, projects,
+  rooms and agents as you type, with a tab per kind; an agent picked starts a session with it. With nothing typed it lists the sessions that need you, then the latest.
+- **A script tool can run in the background.** For a job of many steps that takes minutes: tick **Runs in the
+  background**, and its call answers at once while the script goes on by itself, also with the panel closed. It shows
+  its steps with `plan([…])` and `step(n, detail)`, as the model's plan is shown, and logs what matters with `note()`.
+  Its log shows live in the chat, under its call, without a turn of the model. The eye button has its progress, its
+  log, its latest call and **Stop**. On the card, choose when the chat goes on by itself (`wake`):
+  at the end, at each step, every few minutes, or never. A call that has to be allowed waits for you in the chat, its
+  time stopped. Its limits are its own (Settings → Limits): 500 calls, 60 minutes, 3 at once.
+  The model is told that it can make one, and the `create-script-tool` skill says how.
+- **The Agents Panel shows each session's tab watches and scripts**, with the same button as the side panel's chat;
+  its list has a session with a script running under **Working**, the script and its step under it, and under **Needs
+  you** when the script waits for you.
+- **A tab watch can keep a log.** `browser.watch` told once and was over; with `changes` it now goes on, and logs the
+  text of an element each time it changes. The watches menu shows the log, and the model reads what is new with
+  `browser.watch_log`. On the card that asks you, choose when the chat goes on by itself (`wake`): at the end, with
+  each change, every few minutes, or never. Changes close together come in one message, and after 5 in a row without
+  a message of yours (Settings → Limits) the watch only logs. `wake` replaces `continueChat`.
+
+### Changed
+- **The Agents Panel's sidebar has no Home entry**: the page's name, **Agents Panel**, leads Home, with how many need
+  you beside it. The sessions and their history moved under the projects and the rooms, past a rule, with a filter:
+  which sessions (All, Projects, Rooms, Unassigned), of which agent, and the newest or the oldest first. Its button
+  is on the History's head too. A project's sessions open in the page are listed there as well, with its mark.
+- **The calendar's week and day show 10 sessions a day**, or the 15 or 20 chosen in the menu beside the views (kept in
+  this browser); **Show N more** unfolds the rest of a day, **Show fewer** folds it again.
+- **New session in the Agents Panel opens a plain session**: of no project and no room, whichever is picked in the
+  sidebar, and with no page. Give it a tab in its page bar's tab picker; with none, it opens one of its own only when
+  a page tool needs one. A project's sessions start from its page, as before.
+- **A room is a channel you share with its agents**, not a moderator's session that starts others. Name an agent with
+  `@` and your message goes straight to it; name nobody and every agent is asked whether it wants to answer, and the
+  moderator picks among them. Each agent answers in the channel, keeps one session in the room, and may hand over to
+  another by naming it, up to the room's **hand-overs per message** (6). The moderator is only woken when an agent
+  declines.
+- **A chip per agent under your message** says how it goes: asked, wants to answer or not, at work (the tool it is on,
+  and **Stop**), done. Click one, or the **Moderator**'s, to see what it thought and did; the icons of an answer show
+  the same.
+- **An agent can check what others did**: it waits for them, starts with their answers, and names who has to correct
+  something. Ask for it, or the moderator does it when a mistake would matter.
+- **Threads**: reply to an agent's answer beside the channel. The board and the moderator's own chat are under the
+  room's **View**.
+- **The chat also goes on when a tab watch ends without being met** (its time is up, its tab was closed), not only
+  when it is met. What a watch says is a line in the chat, no longer a message as if it were yours.
+- **The eye button is always in the chat's top bar**, dimmed while no script or tab watch is running.
+- **The model's answer is as wide as what it says**, no longer the whole chat.
+- **Between the steps of a turn, the conversation is compacted only once the window is nearly full (95%).** The
+  threshold of Settings → Compaction still decides before a message.
+- **The Environment provider of a build with a key can be removed** (Settings → Providers), and added again from
+  **Add provider**. It used to come back by itself.
+
+### Fixed
+- **The calendar's week no longer lets a long title spill over the next day**: titles are cut to their column.
+- **An agent that opens its own tab no longer stays on a blank one.** On a busy computer the browser could drop the
+  navigation of a tab just made, and the agent was then told that `about:blank` cannot be read. The tab is now sent to
+  the page once it has loaded. Web searches with the browser's own engine too.
+- **The card of an agent started by another says who asks.** In the Agents Panel it could say *Browser asks you*
+  instead of the agent's name.
+- **The summary of a compaction no longer gives up after two minutes** ("signal timed out"): it waits as any request
+  to the model does (Settings → Limits).
+- **The context window of a model behind a LiteLLM gateway is read with a key that cannot see `/model/info`**: from
+  `/model_group/info`.
+- **Removing the provider the chat uses leaves the chat on one that is left**, not on one that is gone.
+
+## 0.93.1
+
+### Changed
+- **Long tool results no longer fill the model's window in one turn.** Since 0.93.0 a result may be as long as a
+  share of the model's window; several of them in a turn could fill it and force a compaction midway. Each result
+  is now also held to the room left in the window when it comes: the first ones of a turn come whole, the later
+  ones are cut sooner (the rest read on with `tools.read_more`), and calls that run at once share what is left.
+  Never less than **Tool result**, as before 0.93.0.
+
+## 0.93.0
+
+### Changed
+- **A tool result may be as long as the model's context window allows.** A result was cut at **Tool result** (8,000
+  characters) whatever the model, so one with a large window read a long answer in many parts. Where the window of
+  the model is known, a result may now be up to **10 % of it** when that is more: 80,000 characters with a 200k
+  window, 51,000 with 128k, 12,000 with 30k; never more than 200,000. Each agent gets the limit of its own model. A
+  window that is only a guess keeps the fixed limit. Settings → Limits → **Tool result, share of the model's context
+  window** sets the share; 0 cuts at **Tool result** as before. It applies to what MCP, custom and script tools
+  answer and to the parts `tools.read_more` and `session.read` give; the page widget and
+  `browser.get_page_text` keep their own limits.
+
+## 0.92.9
+
+### Changed
+- **pnpm 12.10.0.** The pinned package manager is updated past a critical advisory on pnpm 12.0.0–12.9.x
+  (GHSA-jg5c-8mvg-5wph), which the release's security check stopped on: versions 0.92.7 and 0.92.8 were tagged
+  but never published, and their changes ship with this one.
+
+## 0.92.8
+
+### Fixed
+- **An agent with no page opens no blank tab to read or act on a page it does not have.** Its own tab was opened by
+  its first call on a page, whatever the call: reading the page's text, a screenshot or a click opened an empty tab
+  and worked on it. Where that tab would start blank (a room's task, an agent started in the background, one asked
+  while the user is on no web page), only `browser.navigate` opens it now; any other page tool is answered that
+  there is no tab. An agent asked from a web page still starts on that page, with its first call.
+
+## 0.92.7
+
+### Fixed
+- **A long conversation opens and runs lighter: its older turns are folded behind a mark.** The chat drew the
+  whole conversation, and drew it again for every message that joined it during a turn (each step of the model,
+  each tool result): with 800 messages, opening it took about a second and a turn stuttered at its start and end.
+  It now draws the **last 30 turns**; above them a line says what is behind it (*130 earlier turns · 12–19 Dec · 3
+  chapters*) with **Show 20 more**, **To “a chapter”** and **All**. What you open stays open until **Fold again**
+  (a chip over the chat) or until the conversation is opened again. A chapter chosen from the chapters list (marked
+  *folded* there), a compaction's **Show where** and one of your messages brought back with ↑ open the fold to
+  that place. Nothing changes in what the model gets, in what is saved, or in what you copy or export; the
+  browser's find-in-page only sees what is drawn, and the mark offers **Show all to search**. Settings →
+  Appearance → Chat → **Long conversations**: 10, 30, 60 or All (no fold). With the fold, those 800 messages open
+  in about 0.3 s.
+
+## 0.92.6
+
+### Fixed
+- **An agent held to its sites can list the tabs, and sees only those on its sites.** `browser.list_tabs` was judged
+  by the site of the agent's own tab, so an agent with no page, or on a page outside its sites, was refused it
+  ("may not use this page"), while on one of its sites it was shown every open tab. It lists from anywhere now,
+  and what it is shown are the tabs open on the sites it was given.
+
+## 0.92.5
+
+### Fixed
+- **An agent with no page opens no blank tab to read what the conversation kept.** Reading on a cut result
+  (`tools.read_more`), the session's references (`session.search`, `session.read`, `session.count`), listing the
+  tabs or bringing one to the front counted as working on a page, so an agent started with none (a room's task, one
+  started in the background) opened a blank tab with the first of them, which in the Agents Panel stayed open. They
+  open none now. And an agent held to its sites is no longer refused those reads where it has no page.
+
+## 0.92.4
+
+### Added
+- **An agent can keep its tab open when it ends.** Since 0.92.3 the background tab of an agent closes once it is
+  done, also when what matters is what it leaves there (a form filled in, a page it found). Opening a page
+  (`browser.navigate`), an agent asked or started may now say `keep_tab: true`: its card says **Keeps its tab open**,
+  and the tab stays until the agent leaves the list of agents. The model decides: tell it in your message when you
+  want it. The chat's own agent works on your tab and is not offered it.
+
+### Changed
+- **The model is told what going to another page does to your tabs, and when to use each way.** `browser.navigate`
+  now says it replaces the page you are looking at (and what you lose there), and points to `web.read` to only look
+  something up and to `web.show_user` to show you a page; `web.read` says what it is for and that it only reads;
+  `web.show_user` that it takes you away from your page, for when you asked to see one; `web.search` that a result
+  is read with `web.read`, not by navigating to it. The system prompt's *Current web page* part adds that the open
+  page is yours and another one is read in the background. About 300 tokens more in a first request.
+- **A compaction now replaces the whole conversation by a summary, and the model can run it.** Before, compacting
+  trimmed the earlier turns step by step and kept the latest four whole, on its own only before a message; the tool
+  the model had for the middle of a turn (`chat.compact_turn`) only left out tool results that were mostly left out
+  already, so the context stayed as full and the automatic compaction ran right after. Now **Compact now**, the
+  automatic compaction and the model's **`chat.compact`** do the same thing: everything said so far goes to the model
+  as a detailed summary (what you asked, each of your messages, what was done, what is pending), followed by a line
+  saying how many turns it stands for (*t1 to tN, not shown to you*) and, with the session store on, how to read them
+  back. The automatic one also runs in the middle of a turn, between two steps, and so does `chat.compact`: the turn
+  goes on from the summary. The chat and the saved conversation keep every message; a divider shows where it
+  compacted, with the summary. `chat.compact_turn` and the setting **Latest turns kept whole** are gone; the summary
+  is 1,500 words at most by default (it was 400). Conversations compacted before go on being sent as they were.
+
+### Fixed
+- **The plan reminder shows in the chat without stray characters.** Its pill and its card showed the marks the
+  extension puts around each value (boxes around `8` in "8 tool calls" and around each step's state); the model never got them.
+- **A model's context window is read from a gateway that lists it as `max_input_tokens`.** Such a gateway's
+  `/models` was not understood (the field was read only from LiteLLM's `/model/info`, which a key may not be let
+  read), so the window stayed unknown and the one Settings → Compaction counts on for an unknown model was used:
+  with a small one, every request was shortened. The model's own window is now taken.
+- Written to again after you closed its tab by hand, an agent opens one anew instead of failing on the closed one.
+- **A shortcut with a letter or a digit reaches the pages that tell it by the key's code.** `devtools.press_key`
+  with modifiers (Control+Shift+A) sent the letter without its `code` and `keyCode`, in lower case even with Shift,
+  so many pages' own shortcuts did not fire: it now goes as a keyboard sends it (`A`, `KeyA`, 65), and with
+  Control, Alt or Meta it types nothing in the field. Shift with a letter types it in upper case.
+
+## 0.92.3
+
+### Added
+- **The plan shows its steps as a faint flow behind its list.** In the plan's panel over the page bar, a small
+  diagram in the corner draws a node for each step, joined in order: filled once done, outlined while in progress.
+  It is drawn again only when a step changes, and the text over it reads as before.
+
+### Fixed
+- **Agents close the tab they opened once they are done.** In the side panel's chat and in the chat on a page, an
+  agent asked for an answer kept its background tab until you removed it from the list of agents: it now closes as
+  soon as the agent answers, fails or is stopped. An agent started in the background closes its tab when it ends
+  *done*, and keeps it, for you to see where it was, when it failed, was stopped or waits for you. Written to again,
+  an agent opens a tab anew at the page it was at (loaded again, so what was typed there and not sent is gone).
+
+### Changed
+- Inside: the small helpers written many times over (cutting a text with "…", grouped numbers, a step raced against
+  a time limit, base64, and others) have one definition each. Nothing shown or sent to the model changes.
+
+## 0.92.2
+
+### Fixed
+- **An action a started agent asks you to allow shows under its agent, folded, in the panel and in the chat.** With
+  the panel of started agents closed, the only sign was the mark on its button, and opened, the question whole was
+  in a card you had to point at a row to see. Now each action shows under its agent's row as one line (the tool,
+  what it does, the site), and the same line at the end of the chat, led by *↳ (its agent)*; a click unfolds it into
+  its whole card, with the comment and the editing. A plain action is answered on the line; one with something to
+  read first only unfolds (**Review**). With several agents asking, that is a line each instead of a pile of cards.
+  Answered in one place, it goes from both.
+- **An agent with no page opens no blank tab to ask you something.** A started agent, or a chat with no page,
+  opens its tab with its first call that works on a page; a question (`user.ask`), a plan (`user.plan`) or speech
+  counted as one, so each agent that asked you something first left a blank tab open. They open none now, and
+  `browser.navigate` opens the tab only once you allow it (or the site's policy does): several agents waiting for
+  your answer no longer leave a blank tab each, and a navigation you deny opens none.
+
+## 0.92.1
+
+### Changed
+- **A long answer streams with less work for the panel.** Past about 4,000 characters, the answer being written
+  is shown again at a pace set by how long showing it takes (at least a frame, at most half a second apart),
+  instead of on every piece the server sends; the code blocks already finished in it are no longer colored again
+  each time; and what an agent asked through `agent.ask` writes no longer redraws the whole chat on each piece,
+  only its own run. Measured on a 12,000-character answer, the last part streamed with about a third of the
+  rendering work.
+
+- **What matched the page's site is behind one button in the page bar.** The chips of the site skills, the site
+  templates and the page tools are gone from the bar: in their place, one button shows an icon per kind with how
+  many (**⚡2 ▦1 🧩3**), ⚠ when a template finds nothing and grey when what it counts is not sent, and none when
+  nothing matched. A click opens them over the bar like the plan: each site skill with what it is about and whether
+  it is sent, each site template with its view and how much it found (its row opening to what it sends, the
+  diagnosis, **Read again** and **Edit**), and the page tools by name. What matches and what is sent are unchanged.
+
+### Fixed
+- **The model reads and changes the text of a code editor on a page.** A code editor (CodeMirror, Monaco, Ace)
+  keeps its text apart and draws only the lines on screen, so the model saw an empty box, could not find the
+  line to change and went in circles; typing into it put the text at the caret or replaced everything. Now the
+  page's outline says what it is (*code editor, 92 lines, not all on screen*), `browser.read_page` with a
+  field's ref gives its whole text, lines off screen included (also a long text area's, which was cut at 60
+  characters), and `browser.type` and `devtools.type` change it through the editor itself: all of it, or only
+  parts with `edits`, answering with the lines that changed. A frame from another site says its content cannot
+  be read, and a secret field's value is still never read.
+
+## 0.92.0
+
+### Changed
+- **The conversation's JSON is a view of the chat.** The page bar's **{ }** button is gone: **Show the chat as →
+  JSON** shows the messages the next request would carry as a JSON tree in the code blocks' colors, each object and
+  array folding, a long text cut with **more characters** for the rest; with **Copy the JSON** and, new, **Download
+  the JSON**.
+- **The agents a chat started are behind a button in the top bar.** The strip over the message box is gone: at the
+  left of the top bar, the **agents** button is off while the conversation has started none, lit with how many once
+  it has, and marked with how many need you. A click opens its panel with the same rows: each agent's state, its
+  card, **Allow** / **Deny**, **Stop** or **Remove**, and a click on a row to open its session (which closes the
+  panel; in a session, its row is marked).
+- **The plan is behind a button in the page bar.** It is no longer pinned above the message box: the **plan** button,
+  where **{ }** was, is off while the conversation has no plan, lit with how far it is (*2/5*) while it is under way,
+  and quiet with ✓ once every step is done. A click opens its steps over the bar; **✕** takes it away as before.
+- **A plan can say its goal, and a step what it involves.** `user.plan` takes an optional `goal` (the task in one short
+  sentence, under the plan's head) and, per step, an optional `detail` (one short sentence under its title, when the
+  title alone does not say it). Plan reminders still send only the steps' titles and states.
+
+### Fixed
+
+- **The agent no longer gets stuck on an element it means to click or fill.** Models often wrote an element's
+  reference without its `ref_` (`k3x_12` for `ref_k3x_12`); it was refused as gone, and the agent read the page
+  again, even reloaded it, and kept writing it the same way. Such a reference is now taken. One that does not
+  name an element on the page says why: what it was and what the page now has in its place, that it is from a
+  page read before, or that it is not a reference.
+
+## 0.91.3
+
+### Fixed
+
+- **A turn of the floating chat is no longer lost when its agent opens an image the chat cannot float on.** Where
+  the agent took the tab to a page that lets nothing run in a frame (an image its server sandboxed, as many image
+  hosts do), the chat's place said so with **Open the side panel**, but the turn had been stopped and the side panel
+  opened empty. The turn now goes on, and **Open the side panel** there (or the bubble's **Chat**) takes the
+  conversation to the side panel, with the turn still running or its answer.
+
+## 0.91.2
+
+### Added
+- **Rooms in the Agents Panel.** A room is where several agents work on one request together, on a shared board,
+  run by a moderator agent: **New** in the panel's sidebar → **New room**. You write
+  to the moderator; it splits your request into tasks, gives each to an agent of the room, watches them and answers
+  you once every task has settled. Each agent works its task in a session of its own, with its own model, tools and
+  sites; it can read the board, comment on any task (`@name` reaches another agent), decline its task or say it is
+  blocked. Its View menu shows its **Panel** (its own page, with its agents and what each is on), its **Conversation**, its **Board** or **Both** side by side (**B** switches); the board shows the tasks by state, a task's drawer what it was asked, its answer and its
+  comments, and lets you comment, give it to another agent or stop it. What a task's agent asks you (an action to
+  allow, a site to read, a question, its step limit) shows in the moderator's chat, on its task on the board and in
+  its drawer, and is answered from any of them without opening its session; the Board button and the room in the
+  sidebar say how many need you. The moderator is never told those cards nor answers them. **New
+  conversation** in the moderator's chat starts the room over with an empty board, once no task works or waits; the
+  conversation and its tasks' sessions stay in the history (deleted from the list once the room started over). A
+  room's form shows its agents as cards to tick, found by name or by what they do, with how many are chosen, its mark
+  and colour in one popover, and the moderator's note, memory and limits folded under one line. **View** on the
+  room's bar sets how that room alone is shown: the board's columns, compact task cards, earlier
+  tasks folded or not, its tasks' sessions in the sidebar or not; **Use as default** makes it the view of new rooms.
+  The room opens on what was last picked in its View menu (Panel, Conversation, Board or Both).
+  Rooms, their boards and their views are kept in this browser only. See [Agents Panel → Rooms](docs/guide/agent-manager.md#rooms).
+- **A calendar of your sessions in the Agents Panel.** The panel's **Home**, under what needs you and what is at work, shows the sessions the
+  list holds, each on the day it started: a month, with four sessions a day and **+N more** to unfold the rest over
+  the grid; a week, a column per day; or a day, every session with its agent, what it is and its project. **‹ ›** move
+  back and on, **Today** comes back, a day's number shows that day, and a session opens as from the list. The month
+  is reachable by the keyboard (arrows between days, Enter unfolds one, Escape folds it), and the panel remembers the
+  view you leave it on, in this browser. Home shows this week.
+- **Delete a session from the Agents Panel.** Until now a saved session could only be deleted in Settings → History
+  or the side panel's history: the ✕ of a row only closes it. Each saved session in the panel's list now has a
+  **Delete** (the bin, on hover: orange when pointed at, red once clicked, and a second click deletes) that deletes its conversation from the history as Settings → History
+  does. A session open in the panel is closed first, as the ✕ does (a running agent is stopped, and its conversation
+  deleted once it has); one open in another chat now cannot be deleted from the panel until it is closed there. The
+  list, the calendar and a project's count follow at once.
+
+### Changed
+- **Agents Panel: edit from the sidebar, and a project's or a room's memory.** A pencil shows on a project's or a
+  room's row in the sidebar while the pointer is over it (or it has the focus) and opens its form. A project's
+  page lists its **Memory**, the items its sessions saved, and a room's bar has **Memory** with its own; each
+  says whether its sessions see only these. A room's **View** menu no longer has *Opens on*: the room opens on
+  what was last picked in its View menu (Panel, Conversation, Board or Both).
+- **Projects and MCP in the Agents Panel's sidebar; the calendar on Home.** The sidebar has **Home**, **Projects**
+  and **MCP**, and no Calendar of its own: Home shows the calendar itself, with its **Month**, **Week** and **Day**
+  right there (the one last chosen kept), and so does a project's page with its own sessions. The page last chosen
+  in the sidebar opens again. **Projects** lists every project as a card, **Active** (those the sidebar's Projects section
+  shows) and **Not active** (out of the sidebar, all else of it kept), each switched between them, opened or
+  edited there. **MCP** shows the MCP servers set in Settings, a card each: on or off, how its last connection went
+  (its tools, a sign-in needed or its error) and its tools, with a way to edit it in Settings.
+- **The Agents Panel, laid out anew.** The rail of boxes at its edge and the list's head become one **sidebar**:
+  **New** (a session, a project or a room) in its head, **New session** and **Home**, a **Projects** section and a
+  **Rooms** section (each folds, and while empty offers to make the first; a room shows its board's dots and how many need you). One
+  of Home, a project or a room is open at a time, its sessions under it (Home's: those of no project or room; a room's: its moderator's conversations),
+  with History under them; a project picked has a page of its own: a cover in its colour, its name and what it is
+  about, a box that starts a session in it with its first message and the agent chosen, its activity (what needs
+  you, answered there, then its sessions by day), its memory and what it is set to; over its sessions' chats, a
+  bar that leads back to it. The sidebar's foot folds it to a narrow strip and opens Settings. With no session open,
+  **Home** gathers what **needs you**, answered there (a session's cards: allow, deny, answer a question, more
+  steps; a room's blocked tasks open their room), what is **at work** as cards, and the calendar. A room's **View** menu, at the right of its bar and named after what shows, switches between its **Panel**, its **Conversation**, its **Board** and **Both**; the bar keeps a dot per task and how many need you. A room opens on its Panel, its own page as a project has: a box to write to its moderator, what needs you, its tasks and conversations, and beside them its agents, each with what it is on and how far, then its memory and calendar.
+  Nothing was removed: the list by state, the history, search, moving a session, its tab, Close, the two-click
+  Delete, the board and its drawer, and the forms work as before. See [the Agents Panel](docs/guide/agent-manager.md).
+- **An agent started by another starts with no page.** `agent.start` no longer takes a page (`url`): in the Agents
+  Panel the model had to name one for an agent that needed none, a tab opened at once, and the agent got that page's
+  content with its task. Now its session starts with no tab (its page bar and its row say *no page*); if its task
+  needs a page the brief gives the address, and the first time the agent uses a tool that works on a page a tab of
+  its own opens, blank, in the background, which its session works on from then on. In the side panel's chat and the
+  chat on a page, the same: it no longer starts on the page you are on, loaded again. A room's task given no address
+  starts so too. A session with no page goes on after the Agents Panel is reloaded, and with the tab it had closed,
+  with no page. While it has none, the page button beside its page bar shows off and cannot be switched on: nothing of a page
+  goes with its messages. In the Agents Panel, a session of a project (its **New session**, and the box on its page)
+  and a room's moderator start the same way, with no page, rather than on a tab taken from those open (a project's)
+  or on the panel's own tab (the moderator's).
+- **The Agents Panel's sidebar unfolds only the entry picked.** Home's list no longer stays unfolded under it on
+  Projects or MCP (with its "No sessions yet" while empty), and the entry picked folds when clicked again.
+- **None in a chat's tab picker.** The side panel, the full-screen chat and every session of the Agents Panel
+  (of a project or a room too) can now be left with no page: **None**, at the top of its tab picker. Nothing of a
+  page goes with its messages then, its page button is greyed out and cannot be switched on, and its row in the
+  Agents Panel lets its tab go. Its agent opens a tab of its own if a tool needs one. See [the chat](docs/guide/chat.md).
+- **The page off hides the pages attached before.** A message sent with the page button off, or with None, no
+  longer lets the model read the pages attached to earlier messages of the conversation: each goes as a short note
+  (`context.page_left_out`, in Options → Prompt preview). Before, only the page of that message was left out, and
+  the model still answered from an earlier one. The conversation keeps them: with the page on again, they go again.
+- **What an agent started with `agent.start` does shows under that call.** In the Agents Panel, the side panel's
+  chat and the chat on a page, the chat of the agent that started it shows, under the call, its run as it goes
+  (what it writes, its tool calls), as under an `agent.ask` call; its own row or session keeps it too. Only shown:
+  the agent that started it is still told only its answer.
+- **In the Agents Panel, what an agent started asks you shows in the chat that started it.** Its cards (an action
+  to allow, a site to read, a question, its step limit) showed only in its own row, so the chat you were looking
+  at waited with nothing to answer. They now show there too, under who asks; answered there, it goes on.
+- **The agent that started another is told when you stop it.** Stopping a started agent's turn in the Agents Panel
+  ended it as if it had answered: `agent.wait` gave whatever it last wrote as its answer, and `agent.send` made it
+  go on. It now reads *stopped*, and `agent.send` says you stopped it, as for an agent started in the background of
+  a chat. Write to it yourself and it goes on.
+- **An empty chat shows a diagram of its agent.** The faded table of what you can mention behind an empty chat is
+  now a tree: the agent and its model, a branch per kind (site templates, skills, tools, the agents it may ask,
+  saved conversations, MCP servers) with how many each has, and the groups of its tools and of each server, the
+  biggest three and **+N more**. A click on one writes the start of its mentions in the message box (`$browser.`,
+  `/`) and opens the box's list of suggestions on them. It lists only the tools the chat's agent is offered, as the
+  box does, no longer every tool. **List** shows the table as before; this browser remembers which.
+
+### Fixed
+
+- **Stopping a turn no longer leaves an error on the extension's page.** A turn stopped (Stop, a new conversation, an agent taken away) while its agent waited on a tool, a card or another agent left `AbortError: signal is aborted without reason` among the extension's errors each time: the next request to the model, already given up, failed with nobody listening. Nothing was lost; the error is no longer listed.
+
+## 0.91.1
+
+### Fixed
+- **An agent started in the Agents Panel whose tab you closed reads what it is sent again.** Once its tab was
+  closed, a message the agent that started it gave it with `agent.send` waited in its chat for ever: that
+  agent was told it read it now, then `agent.wait` said it was working, at its last step, until the page was closed,
+  while its session showed it done. It now goes on without a page, as a message you write in its chat does, and
+  answers.
+
+## 0.91.0
+
+### Security
+- **A page can no longer reach the extension's storage (Chrome, Edge and other Chromium browsers).** The scripts the
+  extension puts into web pages (the bubble, the keys set in Settings → Shortcuts) could read and write all of its
+  local storage, so a page that took one over could read your conversations, memory, skills and settings, or
+  change them (a provider's address, MCP servers, a planted memory). That storage is now closed to them: they ask
+  the extension for the few values they need (the bubble's look, its place on that page's own site, your shortcut
+  keys), and a place they save is checked first. Firefox has no way to close it; the same scripts there use only
+  those values too, but its storage stays open to them. An older version loaded on the same browser profile while
+  this one has closed it shows its bubble without your look or remembered place, and without your page shortcut
+  keys, until this version or a later one runs again.
+- **A page can no longer add to an action you switched on.** An action's steps, values from the page, boxes,
+  badge, model, what it takes and the rest of what it does were read from storage a page's script can write, so a
+  step or a page read could be added to an action you had enabled and it would still run. Everything but its icon
+  and its text box's hint is now kept apart from it and read from there: a change made only in that storage is
+  ignored, and one to its tool, arguments, sites, timing, prompt, agent or chat setting switches it off, as before.
+  Actions saved by earlier versions stay on and are brought under this the first time they load; earlier versions
+  sharing the profile keep reading them.
+- **A page widget action's tool runs as the chat's tools do.** Its arguments are checked against the tool before it
+  runs, and values from the page read as the tool takes them (a number, a list, yes or no), through the same steps
+  as a call from the chat, policy and log included; arguments that do not fit stop the action with a clear error
+  instead of being run.
+- **A provider's key no longer follows it to another server.** Importing a providers file that names one of your
+  providers with an address on another server (another host, port or scheme) used to keep your key and header
+  values on it; they now come empty, and the import's preview says so. In Settings → Providers, typing a Base URL
+  that leaves the server the key was for empties the key and the header values at once, with a note to type them
+  again, so the models are never listed with your key on a half-typed address. A change of path on the same server
+  keeps them.
+- **Allowing a read no longer lets the model act on the site.** The card asking to read another tab offered **On
+  this site ▾**, and choosing *In this conversation* or *Always* there set the site to *Act without asking*, so
+  clicks, typing and navigation on it then ran without a card. That card now offers **Allow** and **Deny** only, for
+  that call alone, and keeps no policy. A site's policy changes from the card of an action, the selector under the
+  conversation, or Settings → Site policies.
+- **One rule for a page's secret fields, wherever it is read.** Only password fields had their value hidden, and
+  only `devtools.screenshot` painted fields over. Now the values of password, card and one-time-code fields and of
+  fields named like secrets (a token, a key, a session, a PIN; hidden inputs and a password shown as text too) are
+  `••••` in the page's tree, `browser.find_in_dom`, `browser.get_html` and what a template or a skill reads, and
+  `browser.screenshot` paints the same fields over, with the fields you added in Settings → Chromium DevTools. A
+  page that cannot be masked is not captured.
+- **A build with a key from the environment is never zipped.** `pnpm zip`, `zip:store` and `zip:firefox` stop when
+  `EXTERNAL_MODEL_API_KEY` is set (only `zip:store` did), and such a build says *with a key* beside its version in
+  `chrome://extensions` and on the icon's tooltip.
+- **Nothing that looks like a key or a token is published.** A scan of every tracked file, tests, docs and workflows
+  included, for a provider's key, a token, a private key or a file that holds keys by its name now runs with the
+  security checks (`pnpm security`, and CI), and on the whole tree a public version is made from, which stops
+  before anything is written. `.gitignore` leaves such files out.
+
+### Added
+- **What's new, inside the extension.** The first time Teseo runs under a new version, a page with its changes opens
+  in a tab behind the one you are on; earlier versions are listed below it, folded. Reloading the same version, a
+  development build of it or going back to an older one opens nothing, and a new install opens nothing either.
+  **Settings → About** opens it any time (**What's new**) and turns off opening it after an update (**Show what's
+  new after an update**). The list comes with the extension: nothing is fetched.
+- **The model sees how many tool rounds it has used.** Every request of a run ends with *[Tool rounds: 3/15.]*: the
+  rounds of tool calls made so far out of the run's limit (the limit Continue ▾ picked, for a continued run), after
+  the context-use line when that is sent. Only sent: the chat and the saved conversation never keep it.
+- **An info button on each started agent's row** (the Agents strip), under its dot: pointing at it shows the agent's
+  card, and a click keeps it shown. The row itself no longer opens the card when the pointer crosses it.
+- **Phases of the turn as a Flow.** In Layers, the open phases of a turn have a **List** / **Flow** switch: Flow
+  draws them top to bottom as a diagram (your message, setting up, the sources that prepared your message, each
+  model call with its parts summed up, the tool calls between two calls together, an agent asked as a group of its
+  own phases, the answer), with zoom. It grows while the turn runs, with the phase going on outlined; the view
+  picked is the one the next blocks open with.
+
+- **The model can give a page your files.** `browser.attach_file` hands a page the files of the conversation (what
+  you attached, as it came; the screenshots the model takes; a text file it writes) as if you had chosen them in an
+  upload field, dropped them or pasted them. It asks every time, also on sites set to act without asking, with a card
+  that names each file, where it comes from and where it goes; read-only sites refuse it. The files are kept per
+  conversation until the browser restarts. It uses the page's own events, so a page that only takes real ones gets
+  nothing, and the model is told.
+
+### Changed
+- **A search of the saved conversations shows a few words of a matching result.** When the best match of a
+  conversation is a tool result, a file or a page, `history.search` gave the model only its reference; it now adds
+  about 140 characters around what matched, so the model can tell whether the result is worth reading before it
+  asks you to. In a test with a real model this roughly halved the results read to answer a question whose answer
+  sat next to the match. Reading the rest of a result still asks you first.
+- **For contributors: the source folders are layered, and the lint says so.** `pnpm lint` fails when a folder of
+  `src/` imports code from a layer above its own (core, storage, platform, features, hosts, entry points:
+  `eslint-rules/layers.mjs`); types are free. The few imports that did were moved down without changing what the
+  extension does: the page script no longer reaches into `recording/`, `skills/`, `templates/` or `tools/`, and
+  the page widget no longer into `ui/` (its styles and Enter key check are in `look/`).
+
+### Fixed
+
+- **The privacy policy says all of it.** It now names what a recording holds (the text sent and answered and
+  WebSocket frames, not only headers) and that it lasts until the browser restarts, the text sent to a voice's
+  provider and to the provider of Semantic search (also in the background), and the cookie a custom tool's header
+  can carry.
+- **The Settings menu scrolls by itself** when it is longer than the window: its last sections no longer come
+  into view only after scrolling the whole section beside it.
+- **An answer that was cut short now says so.** When the server stops an answer because the model ran out of
+  output (`finish_reason: length`) or its content filter stepped in, or when the stream closes without the server
+  saying it had finished, the chat shows a notice; before, such an answer looked complete.
+- **A deleted memory item's vector is deleted too**, with Semantic search off as well: it stayed in the browser's
+  database until search by meaning ran again. The vectors the session store kept for an earlier browser session go
+  when the browser starts, not at the store's next use.
+- **A reply cut for repeating itself stops at the server too.** The request is now given up as the reply is cut,
+  and an answer left midway is cancelled, so the model does not go on generating what nobody reads.
+
+## 0.90.0
+
+### Added
+- **Compare transcriptions (experimental)** in Settings → Voice → Dictation: each dictated chunk is also transcribed
+  by a **Second model** of the same provider; where the two texts differ (after setting aside case, accents and
+  punctuation, and sharing some word), the chat model composes the sentence in one short request of at most four
+  seconds, kept only if made of their words. Any failure or delay of the extra steps keeps the audio model's text.
+  **Test** shows both transcriptions, whether they agreed, the composed text and the time each step took. Off by
+  default; a tab's audio does not use it.
+- **Settings → Voice → Test shows the silence probability** the server gives the recorded audio (Whisper's
+  `no_speech_prob`, from a second request asking for `verbose_json`), or why it gives none.
+
+### Changed
+- **An agent asked shows with the agents working in the background** (the side panel's chat and the chat on a page):
+  `agent.ask` lists the agent in the strip over the message box from the moment it is asked, with its card, its
+  session to open and write to, and its conversation in the history under the chat's, while the call waits for its
+  answer and the chat still shows its run under the call. Once it has answered it stays listed as *done*, with its
+  tab if it opened one, until you remove it. Stopping the chat's turn stops it; **Stop** on its row ends the call,
+  which tells the caller you stopped it. In the Agents Panel, and for an agent asked by an asked agent, nothing changes.
+
+### Fixed
+- **Dictation no longer fills the box with one letter** when the audio model loops on a held vowel
+  ("conceptoooo…"): a letter repeated more than three times in a row is cut to three.
+- **A screenshot the model takes no longer shows the bubble or the chat floating on the page**: both are off the
+  page while it is captured (`browser.screenshot`, `devtools.screenshot`), as with your own captures.
+
+## 0.89.0
+
+### Added
+- **Compact now with your own instructions**: a box beside it in the context meter takes what the summary must
+  keep ("the prices found and what is still pending"); with it the earlier turns are always summarized.
+- **Groups of custom tools have a panel of their own** (Settings → Custom tools → Tools, **Group** *name* under the
+  boxes): rename a group (its tools move with it), ungroup it, say **What it is for**, and set **Its tools on
+  demand**, so the model gets one line for the group in `tools.load` and loads it when a task needs it, as with an
+  MCP server set *On demand*. What it is for is matched along with the group's tools (Settings → Tools → Matching)
+  and goes to the model only in that line (on demand, held by *Only matching*, or with tools by name).
+- **The chat's history says which project a conversation is of**: its mark and name before the agent, the site and the model.
+  Searching it for a project's name lists that project's conversations too, first. With projects made,
+  every chat (the side panel and full screen too, not the one floating on a page) says its conversation's project
+  beside the page it works on, over the box you write in, and chooses another there, or none: the conversation is
+  saved with it and the model is told of it; in the Agents Panel the session moves, with the agents it started.
+- **Projects in the Agents Panel**: a box per project on the panel's rail, and a dashed **+** to make one (its
+  name, a letter or emoji and a colour for its box, what it is about, its memory, the agent its sessions
+  start with, how many of its conversations are kept). A box picked lists
+  only that project's sessions, in the list and in the overview, and a session started then is of the project,
+  with what it saves in the history and the sessions its agent starts. A saved conversation moves to a project,
+  or out of any, from its row (the folder button); among every session, each row carries its project's mark.
+  Each project keeps its own latest conversations (10 unless changed), apart from Settings → History's count and
+  days; pinned ones are never deleted. Deleting a project leaves its conversations in the history, in no project.
+- **The model knows its project**: in a session of a project it is told the project's name and its description
+  (a new part of the system message, *Project*, in Prompt preview).
+- **Memory by project**: what a session of a project saves to memory is marked with the project (its review card
+  says so). `memory__search`, `memory__list` and `memory__read` say each item's project, and in a project list
+  its own items first. A project with **Internal memory** is given only its own items, in the system message, with
+  its messages and from the memory tools; with **External memory** (the default), those of outside too. Settings →
+  Memory shows each item's project and changes it.
+- **Searching by project**: `history__search`, `memory__search` and `memory__list` take `project`, a project's
+  name, and list only what is of it (`history__search` with an empty query: its latest conversations). Without
+  it they list everything as before, each conversation or item saying its project, and in a session of a project
+  its own come first.
+- **A quieter card for an action to allow**: one line with the tool it calls, what it will do and the site, over
+  **Allow**, **On this site ▾** (in this conversation, always), **Edit** when it has fields to edit, and **Deny**. **More** unfolds the fields, the comment and the
+  editing; a card with something to read first (code, a diff, a long text, fields you can edit, a call confirmed every
+  time) shows unfolded. An action a background agent asks to allow is answered in its row of the Agents strip, its
+  details in the row's card, and is no longer a card over the message box.
+- **Agents that work in the background of a chat**: in the side panel's chat and the chat on a page, an agent that
+  **Can ask** gets `agent.start`, `agent.wait` and `agent.send` beside `agent.ask`. `agent.start` hands a task to
+  another agent on a background tab of its own and returns at once, so the agent goes on with its own work instead
+  of waiting. A strip over the page bar lists those started, each with how it is, its session and a
+  stop, and a card when pointed at (what it waits for, how far it is, its task, and its question answered there); a click on its row opens its session in the chat itself, showing that agent's conversation under a band that names the sub-agent,
+  says what it waits for and since when, and brings you back, with the strip still there and its row marked: what it writes shows as it works, what it asks you
+  shows as cards, what you write goes to it, and Stop stops its turn (written to again, it goes on); what one asks you shows as a card in the chat; and once one has finished, failed or waits for you the chat
+  is told between its turns (a muted line with **Open**, which unfolds to what that agent last answered) and its agent goes on by itself. Their conversations are
+  saved in the history under the one that started them, and in its project if it has one (they move with it). They stop when you open another conversation or close the
+  chat. The limits *Agents a conversation starts at once* and *Times the agents it started wake a conversation* now
+  apply here too.
+
+### Changed
+- **Three texts sent to the model** (Prompt preview): a result left out after `chat__compact_turn` says the tool
+  can be called again; a cut result no longer kept says what to do for an attached file; and the session store's
+  part of the system message no longer says nothing is lost (the rest of a result cut for length may be gone
+  once the browser restarts).
+- **An MCP server's What it is for goes with its line in `tools.load` whenever its tools wait to be loaded**: set
+  *On demand* or held by *Only matching* too, not only with tools by name.
+- **An agent asked opens its tab only once it needs one**: at its first call of a tool that works on a page, not as it
+  starts, so one that only asks a server or its memory opens no tab.
+- **An agent may ask itself**: with *Can ask* and *Can be asked*, it is among the agents it can ask or start (another
+  run of it, with a task and a tab of its own).
+- **The Agents Panel's rail is always there**, with the list shown or folded: fold or show the list, New session,
+  All sessions (how many need you), the projects, Settings. Dragging the divider far to the left folds the list
+  too, its width kept for when it is shown again. The list loses its title bar's buttons, its big New
+  session button and its Overview row; its head names what is listed, with New session and the search behind a button each.
+- **The Agents Panel's list is sorted by what each session needs**: **Needs you** first (waiting for you or
+  failed, each a card with its agent, what it waits for and an Answer button), then **Working**, then **Done**,
+  then the history, folded as before. With projects, **All sessions** is a fold per project (its sessions and its own
+  history), those of no project last: what needs you stays in its project, first and marked, and the fold's
+  head says how many do (or that one works), folded or not; a fold is remembered open or folded. A row is one line, its title and when; its agent and what it does show for
+  the one picked and those that need you, and in the tooltip of the rest. The filter menu is gone with it
+  (Pinned, Open here, Open elsewhere).
+- **The agents' tools are all `agent.*`**: `agents.ask` is now `agent.ask`, and the Agents Panel's `panel.start`,
+  `panel.wait` and `panel.send` are `agent.start`, `agent.wait` and `agent.send`. What you had set by the old names
+  is kept under the new ones: the tools switched off or hidden in Settings → Tools, their edited descriptions and
+  replies, an agent's tools, and the calls of saved conversations. The one exception is an edited *Notice: an agent
+  it started answered* text, which goes back to its default: that notice no longer carries the answer.
+- **An agent of the Agents Panel is told that one it started has settled, not what it answered**: the notice names
+  the session's row and the id of its saved conversation, and the agent gets the answer with `agent.wait` or reads
+  the session with `history.read`. A session whose turn ended in an error is told as **failed**, no longer as done,
+  and one stopped at its step limit as **waiting for the user**, in the notices and in `agent.wait`.
+- **`agent.start` no longer tells the agent to wait**: its reply and description say to go on with its own work and
+  to call `agent.wait` only when it can do nothing else. `agent.wait` takes `any`: true returns as soon as one of
+  the sessions waited for has settled.
+- **The DevTools tools have names of their own**: with Settings → Chromium DevTools on, real input and the
+  any-tab screenshot are `devtools.click`, `devtools.type`, `devtools.press_key`, `devtools.scroll`,
+  `devtools.hover`, `devtools.drag` and `devtools.screenshot`, a group of their own in Settings → Tools and the
+  tools menu. The `browser.*` tools are no longer swapped for them: they stay on the page's own events, engine on
+  or off, and the model has both and picks, so what real input cannot reach (an element inside a frame) can still
+  be done the usual way. Only `browser.wait_for` keeps its extra `networkIdle`. The switch is now **Offer the
+  DevTools tools**. If you had it on: `browser.click` and the others go back to synthetic events, and an agent
+  given `browser.*` tools by name needs the `devtools.*` ones added to use real input.
+
+### Fixed
+- **A session moved to another project in the Agents Panel takes the agents it started along in full**: their saved
+  conversations move too and their chats are told, where only their rows moved.
+- **A compaction's summary is written from what the tools returned**: the model that summarizes gets the start of
+  each tool result (2,000 characters), not a note that it was left out. A transcript too long for it loses its
+  oldest part, never the summary an earlier compaction left.
+- **With the session store on, a skill's instructions cut for length can be read on**: their note names
+  `session__read` and their reference, not `tools__read_more`, which is not offered then.
+- A model step of a page widget action offered its tools with their built-in descriptions: one you changed in
+  Settings → Tools was ignored, and `browser.watch`'s said `{watches}` and `{minutes}` instead of the limits.
+  Prompt preview and the request views showed those two placeholders as well.
+- The radio buttons of Settings → Tools → On demand, and of an MCP server's Offered, shrank beside a long text.
+- An agent without the history tools (or Browser with them switched off in Settings → Tools) was still told to
+  use `history__search` and `history__read` whenever a saved conversation could come with a message (# mentions,
+  auto-attach): it looked for them and tried the session tools instead. It is now told that such a conversation
+  may come attached and that it has no tool to read more of it, and an auto-attached card no longer ends with
+  how to read on.
+- **A memory item written with a path no longer goes on the whole site**: when its Sites named the same host both
+  alone and with a path (`example.com` and `example.com/docs/*`, as the model tends to list them in `memory.save`),
+  the host alone won and the path was dropped without a word, so the item went on every page of the host. The path
+  now wins: the item goes only on the pages it matches. An item saved that way before shows its host alone in
+  Settings → Memory: write the path again there.
+
+## 0.88.0
+
+### Added
+- Settings → History → Matching → **Also choose a card's pieces by meaning** (off; it needs Memory's Semantic
+  search): a card's pieces are chosen by how close they are in meaning to your message too. Only the conversations
+  your message matched are sent to the embeddings provider, when they match: what you and the model said, the calls it made, and its tool results and attached files (their
+  latest 200 pieces); their vectors stay until the browser closes. **Try a message** shows the pieces each card would show.
+- **Chapters in the chat.** The pin under any message of yours or answer starts a chapter there: type its title
+  (it starts as the message's first words) and a divider with it goes above the message. Click the title to change it,
+  × to take the chapter away. Once there is one, a button at the top right of the chat lists the chapters and brings
+  the one you choose into view, in the side panel, full screen, the Agents Panel and the chat floating on a page.
+  Chapters are kept with the conversation (its JSON export and import too, not the Markdown export) and only the chat shows them: nothing of them goes
+  to the model. A message sent again keeps its chapter; an answer regenerated, or a message dropped after one sent
+  again, takes its chapter with it. A compacted chapter stays, marked *compacted* in the list. A build without
+  chapters opens the conversation as before, without them.
+
+### Changed
+- **Saved conversations read as the session reads itself.** The model reads a saved conversation by its turns, `t1`,
+  `t2`…, and everything it was given from outside the model, each tool result and each file you attached, by its
+  reference, `s1`, `s2`…, numbered as they were in that session; the page content attached to a message by its own,
+  `p1`, `p2`…. A turn gives what you and the model said, the calls it made and, of each result, only its reference
+  and length (*(its result: s7 · 12,340 characters)*), however short: a result's text reaches the model only when it
+  reads that reference and you allow it, or as the short excerpt an auto-attached card shows.
+  - `history.read` takes `turn` (`t4`) to read from that turn and `to` up to another, or `ref` (`s7`) to read one
+    result, file or page (`p2`), whole or the parts `part` to `to_part`. Reading a reference asks you first, as `full: true` did;
+    turns never ask. `full` is gone. A result that was cut for length is read up to its cut: the rest was kept only for
+    its own session.
+  - `history.search` shows each conversation's best matching piece, as a card line (*[t4] Assistant: …*; a result only
+    by its reference, without its text), instead of the words around the first match, and its number of turns; the
+    list goes in the untrusted block of saved conversations.
+  - A `#conversation` mention and **Attach as** *The whole conversation* attach it by its turns too, with each result by
+    its reference.
+- **Saved conversations auto-attached as cards.** Settings → History → Matching → Auto-attach now sends each saved
+  conversation your message matches as a short card: its title, its id, its date, its number of turns and the match,
+  with the one to three pieces that match best, each cut around what matches and named by its turn (*[t4] User: …*);
+  a result shows by its reference after the call that made it (*[t4] s7 · browser__read · 12,340 characters: …*). A
+  last line says how to read on with `history.read`. About a thousand characters instead of up to 6,000 from the
+  conversation's start, which might not even hold what matched. **Attach as** keeps the whole conversation as a
+  choice (*The whole conversation, cut to its limit*). Those who had auto-attach on get cards from now on.
+- **A lighter first request** (about 200 tokens less): `tools.load` says once that a group's skills are loaded with
+  `skills.load` before its tools, each group naming its skills at the end of its line, instead of the whole sentence
+  on every group; and the `tabId` parameter of the browser tools is described in fewer words. The system prompt's
+  rule on saved conversations says they read by turns and references, and that reading a reference asks the user.
+- **The session tools have a group of their own.** `session.search`, `session.read` and `session.count` are listed
+  under **Session (kept for this conversation)** in the chat's tools menu and in Settings → Tools, no longer among the
+  browser's.
+
+### Fixed
+- **Phases of the turn set to Collapsed stay folded while the turn runs.** They used to open until the turn ended.
+  The folded line names the phase going on; a click still opens it. And a conversation no longer opens with a
+  turn's phases unfolded because another conversation's were.
+
+## 0.87.0
+
+### Added
+- **Tools by name.** Settings → Tools → On demand is now a choice: Off, the tools that create things (the default, as
+  before), or **every tool but the core ones, by name**: the tools the prompt relies on go in full, every other tool
+  the agent is offered is listed by name only, under its group (an MCP server with its *What it is for*), and the
+  model loads one or several by name, the best ones for a few words, or whole groups, with `tools.load`. Loaded tools
+  go after `tools.load`, in the order they were loaded, so that what goes before them stays the same. A fourth choice,
+  **through tools.call**, gives each definition in `tools.load`'s reply and runs the tool through `tools.call`: the
+  tools offered never change, and the prompt cache never breaks for it. The tab says about how many tokens of tools
+  each choice sends; on the default tool set, by name sends about a third less.
+- **Memory items on a path of a site.** An item's sites take a host with a path as well as a host alone:
+  `tracker.example.com/browse/ABC-*` goes only on that host's pages whose path matches, checked with each message, so
+  a page that changes its path without loading again is followed. The whole path must match, `*` stands for any
+  characters, case is ignored, a final `/*` also takes the folder itself, and the query and the `#` part count only
+  when written (`example.com/search?type=flights*`, `example.com/#/issues/*`). The editor, the lists, `memory.save`
+  and `memory.list`, export and import all carry the path. A build without it reads the item as linked to the whole
+  host.
+- **Session store: by meaning too.** Settings → Auto-inject → Session store → **Also match by meaning** (off; it needs
+  Memory's Semantic search) matches the parts of references to your message by meaning as well as by words, and
+  `session.search` finds by meaning too. The parts are embedded in the background, once, when their reference starts
+  to go or is about to; their vectors stay in a database of their own until the browser closes (older builds never
+  open it). Parts only their meaning brings come in a block that says so, and the pill marks them *by meaning*.
+  Between the model's steps, by words only; the ✨ menu's **Match by meaning** leaves it out of one conversation.
+- Settings → Appearance → Layers → **Phases of the turn**: the phases Layers lists under your message stay folded
+  into one line (the default), start open, or are not shown at all (the waiting line then says only the phase going
+  on).
+
+### Changed
+- **The Agents Panel is the chat full screen, with every session beside it.** On the left the sessions at work, those
+  that need you first, and under them the rest of the history, folded, pinned first and then by day; searchable, with
+  a filter button (agents an agent started hang under it, running watches under their conversation, and a mark says
+  when one is open in another chat); the whole list folds to a narrow rail. Beside it, the chat of the one shown. With
+  none shown, an overview has a card for each session at work, those that need you first.
+- **+ New session** opens an empty chat at once on a free tab, with the agents to start with as cards: no dialog. The
+  tab is changed in the chat's page bar, where the tabs of other sessions show as *another session's*. A saved
+  conversation goes on just by clicking it; one open in another chat shows to read only.
+- The toolbar popup's **Full screen** and the side panel's **Agents Panel** button open it; the side panel's **Open in
+  a tab** is gone. Where the chat can be neither in the side panel nor on the page (Firefox's windows with no
+  sidebar), it still opens alone, full screen, as before.
+- A session whose last turn ended in an error says **Failed**.
+
+## 0.86.0
+
+### Added
+- **Session store: the parts that match come on their own.** With the session store on, Settings → Auto-inject →
+  Session store → **Attach what matches** (on with the store) attaches, with your message and after each of the
+  model's steps, the parts of references that match what you wrote, what the model wrote or the arguments of its
+  calls (each matched on its own): at most 3 per request at a 50% match by default, as excerpts in untrusted blocks
+  that `session.read` reads whole. Never what the request already carries, nor the same part twice in a turn, nor a
+  result a later identical call replaced; left out after as many requests as the references. The chat shows them as
+  a pill, the ✨ menu leaves them out of one conversation, and their texts are in Options → Prompt preview.
+- **With the session store on, a summary no longer hides what came before it.** After the summary the model gets one
+  line per reference that stayed behind it (the latest 30; earlier ones in one line), and the turns the summary
+  replaced are kept as `t1`, `t2`…: `session.search` also finds text in what you and the model said in them, and
+  `session.read` reads one (what was said, the calls made, and each result as its reference). The chat's view of a
+  request shows it as **Kept behind the summary**; its texts are in Options → Prompt preview.
+- The model is told how much of its context window it has used: a line at the end of each request,
+  *[Context used: 45,210 of 128,000 tokens (35%).]*, and from 70% on a warning to compact. Only sent: the chat and
+  the saved conversation never keep it, and what goes before it stays the same for the server's prompt cache. Never
+  on a window that is only Settings → Compaction's guess for an unknown one. **Settings → Compaction → When → Tell
+  the model its context use**: Off, Always (the default) or Past a threshold, and the threshold (30 to 99).
+- `chat.compact_turn`: the model compacts its own turn in the middle of a long task. It writes a summary of what it
+  still needs; from the next request on, the turn's earlier tool results go to it as notes (with the session store
+  on, as their references, which `session.read` reads again) and the summary stays,
+  also in later turns (compaction of earlier turns keeps that summary). When you ask for it, what you write goes to
+  the model with the summary. The error of a call that failed stays whole, and a read made again after the
+  compaction is not taken for a repeated call. The chat and the saved conversation keep the results whole.
+
+### Changed
+- **Custom tools, by group**: Settings → Custom tools → Tools shows a box per group over the list (its tools, how many
+  are on, and their kinds), the tools of the one picked listed under it; another box swaps the list in place. The
+  filters dim the groups with no match and count the matches on each box; while selecting tools to export, each box
+  says how many of its tools are ticked. With a single group, the list as before.
+- The session tools (`session.search`, `session.read`, `session.count`) are listed in Settings → Tools and in the
+  chat's tools menu, each with its switch; while the session store is off they say "needs Session store". With
+  `session.read` switched off nothing goes as a reference: results go whole, as with the store off, and the other
+  two say "needs session.read". The chat's tools menu and the views of a request (the chat's technical view, its
+  JSON, Prompt preview) list the tools as the request sends them: the session tools only while the store is on for
+  that conversation (not left out from the ✨ menu, `session.read` on), `tools.read_more` otherwise.
+- When the model reads a turn a summary replaced (`session.read` on `t1`…), a `chat.compact_turn` call in it shows
+  its summary whole on the lines after it, instead of cut to 60 characters like other arguments.
+- **Importing custom tools**: a script that calls a tool there is not (its `uses`) is left out, saying which, as
+  when the model saves one; the import's list shows, under each script, the tools it calls and the site it sends
+  requests to, before you switch it on.
+- In the chat's ✨ menu, what Settings has switched off is no longer a greyed checkbox: its row opens the page of
+  Settings that switches it on.
+
+### Fixed
+- Importing a custom script that calls tools (its `uses`) left it out, saying it had no site: the import dropped
+  the tools it calls. It now keeps them, so such a script exported from Settings comes back as it was.
+- **A call that failed keeps its arguments through a compaction** (up to 6,000 characters, until a later call to the
+  same tool works; 12,000 in all, the latest failed calls first): the model saw its own failed call as "arguments left out" beside "Missing required argument(s)",
+  took it that the call had arrived empty, and sent the same thing again.
+- "Missing required argument(s)" also says which arguments the call came with (*Missing arguments: what came* in
+  Prompt preview), so arguments sent under another name or one level down are seen at once.
+- **In an installed app's window (a PWA), which has no side panel**: a click on the bubble did nothing unless the
+  settings had the chat float; it now opens the chat floating there. The toolbar popup works on that window's own
+  tab (its Panel tile is off there), and a site mention and "+ New agent" see the installed apps' tabs too. A
+  screenshot, a stopped recording and a tab's audio reach the chat from such a window: the chat floating on the
+  page, or full screen in a tab where the page shows no widget.
+- In such a window, the panel's shortcut (**Alt+Shift+A**) and a click on a notification (a chat that waits, a
+  watch that ended) did nothing visible: they now open the chat floating on the page, or full screen in a tab.
+  With the pin off, opening the chat from such a window no longer marks its tab as having a side panel of its own.
+- In such a window, on a page that lets nothing run in a frame (the floating chat's box says *This page does not let
+  the chat float on it*), a screenshot, a stopped recording and a tab's audio went to a floating chat that could not
+  open there, and were lost. They now open the chat full screen in a tab. A tab moved from an installed app's window
+  to a normal one no longer keeps sending them to the page instead of the side panel.
+- **Security, with the session store on**: in a turn a summary replaced (`t1`, `t2`…), a short tool result was read
+  back by `session.read` and found by `session.search` outside its untrusted block, as a line of the conversation, so
+  a page or a server could write a line that passed for one of yours (`User: …`). Each such result now goes in an
+  untrusted block of its own, also when a part read or found cuts it, on one line (its line breaks shown as ⏎); what
+  you and the model said stays the conversation's own.
+
+## 0.85.1
+
+### Changed
+- **The same read, with the same result, again and again**: a call that only reads and gives back exactly the same
+  result it gave earlier in the turn (same tool, same arguments), with no action that worked in between, now tells the
+  model so after its result; a third such call is not run, and a fourth lets the model call no tool, as for a call that
+  keeps failing. Other arguments are another call; an action (a click, typing, opening a page, a save) starts the count
+  again, and so does a result the model was sent shortened. Actions themselves are never counted, nor `panel.wait`.
+  Two new texts in Prompt preview: *Same result again* and *Repeated call not run*.
+
+## 0.85.0
+
+### Added
+- **Session store** (Settings → Auto-inject, off by default): a tool's result, a file, a PDF, a tab's audio or a
+  recording you attached goes whole to the model for a number of requests (2, 1 to 15), then only as a one-line
+  reference (`[s3 · web__read(url="…") · 8,140 characters · kept for this session: …]`) that never changes once sent.
+  The model gets it back with three tools that take the place of `tools.read_more`: `session.read` (whole or by
+  parts), `session.search` (the best matching parts of everything kept) and `session.count` (how many lines or
+  elements of one reference contain a text, counted exactly). A result cut for length points at `session.read`; one in
+  the turns a compaction trims goes as its reference instead of a note that it was left out; the system prompt has a
+  part of its own, **Session store**. Texts shorter than 400 characters (100 to 20,000) always go whole. The chat keeps
+  everything whole and shows a small `s3` badge on what now goes as a reference; the ✨ menu leaves it out of one
+  conversation. The kept rests of cut results go from 20 to 200 per conversation.
+- **Editing a call's arguments before allowing it**: on the approval card of a tool of an MCP server, of a page
+  (WebMCP) or of a custom script, **✎** beside an argument edits that argument alone: a text, a choice among its
+  options, a yes/no, a number, a list one per line, an object as JSON. What you changed is marked **edited** with the
+  model's value under it and **Undo**; a value that is not valid keeps **Allow** off. The model is told which
+  arguments you changed, each as a line diff. The page widget's card edits the simple ones.
+
+### Changed
+- The model is told its plan (`user.plan`) can go in the same step as the tool calls that begin the work, and
+  each update with the calls that follow, instead of before any other tool: a step need not go on the plan alone.
+
+### Fixed
+- The chat floating on a page whose server sandboxes it (an API's answer shown as a page) stayed blank: nothing
+  runs in a frame there. Its box now says so, with a button that opens the side panel, and the bubble's chat
+  button opens the chat in the side panel on that page from then on.
+
 ## 0.81.4
 
 ### Changed

@@ -3,7 +3,12 @@
 ## Show the chat as
 
 The **Show the chat as** menu shows the conversation as **Markdown** (the default), **Plain text**, **Jira
-markup** (copying an answer copies it in Jira's markup), **Diagrams** or **Layers**.
+markup** (copying an answer copies it in Jira's markup), **Diagrams**, **Layers** or **JSON**.
+
+**JSON** shows, in place of the bubbles, the messages the next request would carry, as the model receives them (the
+system prompt and the page blocks included, not the tool definitions), as a JSON tree in the code blocks' colors:
+each object and array folds, a long text shows its start and **more characters** for the rest. **Copy the JSON** and
+**Download the JSON** take it whole.
 
 ## Layers
 
@@ -13,7 +18,8 @@ tokens* sent, *↓ tokens · seconds* received) and a chip that opens its layers
 - **Received**: what came back, piece by piece: reasoning, text, tool calls.
 - **Sent**: the whole request: the system message, every message tagged *New* or *resent* with its token count, and a
   summary of the tool definitions sent (with a table by group and **Copy the tool definitions (JSON)**). A request
-  sent after a [compaction](compaction.md) says so.
+  sent after a [compaction](compaction.md) says so. Its **JSON** view shows the request as a tree whose objects and
+  arrays fold, in the code blocks' colors.
 
 **Highlight where the text comes from** colors each part by its origin, with a legend:
 
@@ -29,7 +35,8 @@ memory item went where you expected.
 
 ### Phases of the turn
 
-While the turn runs, the chat's waiting line (the *…* of the other views) becomes **Phases of the turn**: every
+While the turn runs, the chat's waiting line (the *…* of the other views) becomes **Phases of the turn**, folded
+into one line that names the phase going on unless set to **Expanded** (a click opens it): every
 step between sending your message and the last token, in order, each with what it did, how long it took and a bar
 of its place in the turn; the one going on counts up. Once the turn ends the list is kept under your message:
 
@@ -42,13 +49,33 @@ of its place in the turn; the one going on counts up. Once the turn ends the lis
 | **Preparing your message** | Under it, each source that attached something: memory by meaning, site skills and memory, the sites, skills, conversations and bookmarks mentioned or matched, the site skill values and templates, the page itself; and *Matching the tools*, when [tool matching](tools.md#matching-which-tools-reach-the-model) is on: how many groups were recommended, offered and held |
 | **Model call N** | Under it, *Waiting for the first token*, *Reasoning* and *Answer* as they take turns; a call sent again (without tools, or shortened) says so |
 | A tool's name | Each tool call; *Waiting for your confirmation* under it when it asked you |
-| **agents.ask** / **panel.start** | An agent asked or started: under it, the asked agent's own phases; it says how many model and tool calls it made |
+| **agent.ask** / **agent.start** | An agent asked or started: under it, the asked agent's own phases; it says how many model and tool calls it made |
 | **Attached after the results** | Memory, bookmarks or the plan reminder added between the model's steps |
 
 Under your message the list is folded into one line: how many phases, how long the turn took and the slowest
-phase. Click it (or the list in the waiting line) to open or fold it. The phases are kept in your
+phase. Click it (or the list in the waiting line) to open or fold it; Settings → Appearance → Layers → **Phases of
+the turn** leaves the list open instead, or hides it. The phases are kept in your
 message, so a saved conversation shows them too; a turn that was stopped shows *not ended* on what was still going.
 A turn continued after the step limit adds its phases after the first run's.
+
+Open, the phases show as a **List** (the rows above) or as a **Flow**, with the switch at the top of the block;
+the view you pick is the one the next blocks open with. The Flow draws the turn top to bottom, with the same zoom
+controls as the [Diagrams view](appearance.md#diagrams):
+
+- your message first, then one **Setup** node for starting the agent, setting up and listing the tools (with
+  their total time); compacting the earlier turns keeps a node of its own;
+- **Preparing your message** as a group, with a node for each source that attached something and what it attached;
+- each **Model call** as a node with its time, its model, and how long it waited for the first token, reasoned and
+  answered;
+- one tool call between two model calls as a node; several as one group (**3 tool calls**). A call that asked you
+  says how long it waited for your confirmation;
+- **Attached after the results** as a node; an agent asked or started as a group of its own phases, drawn the same
+  way;
+- the **Answer** last, once the turn ended on it.
+
+While the turn runs the Flow grows and the phase going on is outlined in the accent color; a stopped turn shows *not
+ended*, with a dashed outline, on what was still going. When a long turn has had its earliest phases dropped (a
+message keeps its latest 300), the Flow says so at the top.
 
 ## The context meter
 

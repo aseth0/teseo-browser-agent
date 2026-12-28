@@ -17,6 +17,7 @@ import { toolPage } from './text-pages';
 import type { SectionProps as Props } from './useSettings';
 import { errorText } from '../core/errors';
 import { askPermission } from './ask-permission';
+import { numberText } from '../core/util';
 
 export function BookmarksSection({ settings, onChange }: Props) {
   const [allowed, setAllowed] = useState<boolean>();
@@ -100,7 +101,7 @@ export function BookmarksSection({ settings, onChange }: Props) {
         toggle={allowed === undefined ? undefined : { label: 'Allowed', on: allowed, title: 'Whether the browser gives the extension your bookmarks', onChange: (on) => void (on ? allow() : revoke()) }} />
       <StatStrip stats={[
         { label: 'Folder the model sees', value: <span className="stat-text">{allowed === undefined ? '–' : !allowed ? 'None: not allowed' : folder ? folder.path : missing ? 'A deleted folder' : 'All bookmarks'}</span> },
-        { label: 'Bookmarks in it', value: count === undefined ? '–' : count.toLocaleString('en-US') },
+        { label: 'Bookmarks in it', value: count === undefined ? '–' : numberText(count) },
         { label: 'Auto-attach', value: <span className="stat-text">{auto.enabled ? `On · ${auto.threshold ?? BOOKMARK_AUTO_DEFAULTS.threshold}%` : 'Off'}</span>, sub: auto.enabled ? `At most ${auto.max ?? BOOKMARK_AUTO_DEFAULTS.max} per message` : undefined },
       ]} />
       <SectionTabs label="Bookmarks" tabs={[

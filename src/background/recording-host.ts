@@ -17,8 +17,8 @@ import { setBadgePart } from './badge';
 import { keepAwake } from './keep-awake';
 import { chatShownIn, clearAlert, raiseAlert } from './alerts';
 import { notify } from './notify';
-import { openChat } from './open-chat';
-import { chatRoute, hostSession } from './session-host';
+import { chatRoute, openChat } from './open-chat';
+import { hostSession } from './session-host';
 import { settingsNow } from './settings';
 import { whyNot } from './tab-access';
 
@@ -79,19 +79,19 @@ export function hostRecording() {
   };
   // Stopped, and handed to the chat opened for it (now, before anything is awaited).
   const stopInto = (tab: { id: number; windowId: number }) => {
-    const to = openChat(tab);
+    const { to } = openChat(tab);
     return ready.then(() => recorder.stop()).then(async (r) => {
-      if (r) await recorder.handOff(to);
+      if (r) await recorder.handOff(await to);
       return { opened: !!r };
     });
   };
   // The one waiting, in the chat for the tab the user is on (opened now): it may be another than the
   // recorded one, which may be gone.
   const review = (tab: { id: number; windowId: number }) => {
-    const to = openChat(tab);
+    const { to } = openChat(tab);
     return ready.then(async () => {
       if (recorder.status()?.state !== 'stopped') return { opened: false };
-      await recorder.handOff(to, { again: true });
+      await recorder.handOff(await to, { again: true });
       return { opened: true };
     });
   };
@@ -123,7 +123,7 @@ export function hostRecording() {
         if ('error' in r) return notify('Recording not started', r.error);
         // One was waiting, found only once the worker woke: too late to open a chat, it goes to this tab's.
         if ('waiting' in r) {
-          await recorder.handOff(chatRoute(here.id), { again: true });
+          await recorder.handOff(await chatRoute(here.id), { again: true });
           waits({ ...recorder.status()!, tabId: here.id, windowId: here.windowId });
         }
       }),

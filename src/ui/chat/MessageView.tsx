@@ -16,6 +16,7 @@ import { AssistantText, Reasoning } from './MessageText';
 // again. The two render each other; neither uses the other while it loads.
 import { ToolCall } from './ToolCallView';
 import type { ToolResultPart } from './turns';
+import { shownCall } from '../../tools/load-names';
 
 // The spans remarkMentions made, as chips.
 const MENTION_COMPONENTS: Options['components'] = {
@@ -73,8 +74,11 @@ export const MessageView = memo(function MessageView(props: MessageViewProps) {
             return p.text ? <Reasoning key={i} text={p.text} active={false} /> : null;
           case 'image':
             return <UserImage key={i} image={p} />;
-          case 'tool_call':
-            return <ToolCall key={i} id={p.id} name={p.name} args={p.args} result={results.get(p.id)} running={running} trailing={i === lastCall ? trailing : undefined} />;
+          case 'tool_call': {
+            // Through tools.call: as the tool it names (tools/load-names).
+            const shown = shownCall(p.name, p.args);
+            return <ToolCall key={i} id={p.id} name={shown.name} args={shown.args} result={results.get(p.id)} running={running} trailing={i === lastCall ? trailing : undefined} />;
+          }
           default:
             return null; // tool results are rendered inside their call
         }

@@ -10,17 +10,17 @@ import { SECTION_TOPS } from './section-tops';
 import { GoTo } from './text-pages';
 import type { PatchSectionProps as Props } from './useSettings';
 import { withKey } from './edits';
+import { numberText } from '../core/util';
 
-const fmt = (n: number) => n.toLocaleString('en-US');
 // What a tool returns, so the tool result limit cuts it too (the whole kept for tools__read_more).
 const IN_TOOL_RESULT = new Set<LimitId>(['pageText', 'pageTextMax', 'structuredData', 'webmcpResult']);
 
 // The limits by what they cap, one tab each.
 const GROUPS = [
   { id: 'message', label: 'With your message', ids: ['pageBudget', 'pageElements', 'selection', 'imagesPerMessage', 'imageSize', 'attachedFile', 'mentions', 'recording', 'tabAudio', 'tabAudioMinutes', 'historyAttach'] },
-  { id: 'reads', label: 'What the model reads', ids: ['toolResult', 'readPageElements', 'pageText', 'pageTextMax', 'actionPageText', 'structuredData', 'findInDomMatches', 'screenshotSize', 'webmcpTools', 'webmcpDescription', 'webmcpSchema', 'webmcpResult'] },
+  { id: 'reads', label: 'What the model reads', ids: ['toolResult', 'toolResultShare', 'readPageElements', 'pageText', 'pageTextMax', 'actionPageText', 'structuredData', 'findInDomMatches', 'screenshotSize', 'webmcpTools', 'webmcpDescription', 'webmcpSchema', 'webmcpResult'] },
   { id: 'memory', label: 'Memory, skills and texts', ids: ['memory', 'pinnedMemory', 'siteMemoryItems', 'aboutUser', 'skillValue', 'skillItems', 'templateOutput', 'renderDepth', 'summaryText'] },
-  { id: 'time', label: 'Time and runs', ids: ['waitFor', 'watches', 'watchMinutes', 'panelAgents', 'panelNotices', 'modelFirstByte', 'modelIdle', 'speakText', 'scriptTime', 'scriptRequests', 'scriptSteps', 'scriptStepsTime', 'planReminder', 'planReminderAlways'] },
+  { id: 'time', label: 'Time and runs', ids: ['waitFor', 'watches', 'watchMinutes', 'panelAgents', 'panelNotices', 'modelFirstByte', 'modelIdle', 'speakText', 'scriptTime', 'scriptRequests', 'scriptSteps', 'scriptStepsTime', 'backgroundScripts', 'backgroundScriptCalls', 'backgroundScriptMinutes', 'planReminder', 'planReminderAlways'] },
 ] as const satisfies readonly { id: string; label: string; ids: readonly LimitId[] }[];
 // Every limit is in a group: the typecheck fails on one left out, naming it.
 type None<T extends never> = T;
@@ -47,7 +47,7 @@ export function LimitsSection({ settings, onChange }: Props) {
   const ids = Object.keys(LIMIT_DEFS) as LimitId[];
   const changed = ids.filter((id) => set[id] !== undefined);
   const fixed = ids.filter((id) => !LIMIT_DEFS[id].range);
-  const now = (id: LimitId) => <>{fmt(limitFrom(id, set[id]))} <span className="stat-of">{LIMIT_DEFS[id].unit}</span></>;
+  const now = (id: LimitId) => <>{numberText(limitFrom(id, set[id]))} <span className="stat-of">{LIMIT_DEFS[id].unit}</span></>;
   return (
     <section className="limits-settings">
       <SectionHead title="Limits" about={<>
@@ -106,7 +106,7 @@ export function LimitCard({ id, set, change, from }: LimitEdit & { from?: string
         <strong>{def.label}</strong>
         {def.range ? <LimitReset id={id} set={set} change={change} /> : <span className="limit-fixed">fixed</span>}
       </div>
-      <div className="limit-card-value">{fmt(limitFrom(id, set[id]))} <span className="limit-card-unit">{def.unit}</span></div>
+      <div className="limit-card-value">{numberText(limitFrom(id, set[id]))} <span className="limit-card-unit">{def.unit}</span></div>
       {def.range && <LimitValue id={id} set={set} change={change} unit={false} />}
       <p className="limit-card-over">✂ {def.over.charAt(0).toUpperCase() + def.over.slice(1)}<ToolResultFirst id={id} set={set} /></p>
       {sections.length > 0 && <div className="limit-card-where">{sections.map((hash) => <GoTo key={hash} hash={hash} title={SECTION_TOPS[hash]!.title} />)}</div>}
@@ -119,7 +119,7 @@ export function LimitReset({ id, set, change }: LimitEdit) {
   const def = LIMIT_DEFS[id];
   if (set[id] === undefined) return null;
   return (
-    <button className="icon-button" onClick={() => change(id, undefined)} title={`Changed: back to ${fmt(def.value)} ${def.unit}`} aria-label={`Reset ${def.label} to ${fmt(def.value)}`}>↺</button>
+    <button className="icon-button" onClick={() => change(id, undefined)} title={`Changed: back to ${numberText(def.value)} ${def.unit}`} aria-label={`Reset ${def.label} to ${numberText(def.value)}`}>↺</button>
   );
 }
 
@@ -128,7 +128,7 @@ export function LimitReset({ id, set, change }: LimitEdit) {
 // card shows it beside its value instead).
 export function LimitValue({ id, set, change, unit = true }: LimitEdit & { unit?: boolean }) {
   const def = LIMIT_DEFS[id];
-  if (!def.range) return <>{fmt(def.value)} {def.unit}</>;
+  if (!def.range) return <>{numberText(def.value)} {def.unit}</>;
   const changed = set[id] !== undefined;
   const used = limitFrom(id, set[id]);
   return (
@@ -138,7 +138,7 @@ export function LimitValue({ id, set, change, unit = true }: LimitEdit & { unit?
           onChange={(e) => change(id, e.target.value === '' ? undefined : Number(e.target.value))} />
         {unit && def.unit}
       </span>
-      <div className="muted small">{fmt(def.range[0])}–{fmt(def.range[1])}{changed ? ` · default ${fmt(def.value)}` : ''}{changed && used !== set[id] ? ` · uses ${fmt(used)}` : ''}</div>
+      <div className="muted small">{numberText(def.range[0])}–{numberText(def.range[1])}{changed ? ` · default ${numberText(def.value)}` : ''}{changed && used !== set[id] ? ` · uses ${numberText(used)}` : ''}</div>
     </>
   );
 }
@@ -147,5 +147,5 @@ export function LimitValue({ id, set, change, unit = true }: LimitEdit & { unit?
 function ToolResultFirst({ id, set }: Pick<LimitEdit, 'id' | 'set'>) {
   const most = limitFrom('toolResult', set.toolResult);
   if (!IN_TOOL_RESULT.has(id) || limitFrom(id, set[id]) <= most) return null;
-  return <div className="small">Over the tool result limit ({fmt(most)} characters), that one cuts it first; the rest is kept for tools__read_more.</div>;
+  return <div className="small">Over the tool result limit ({numberText(most)} characters), that one cuts it first; the rest is kept for tools__read_more.</div>;
 }

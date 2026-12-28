@@ -17,6 +17,7 @@ the **Steps** show, how **Layers** starts, and how much of the **Popup** shows. 
 | **Steps between your message and the answer** | *Grouped* (the default): reasoning and tool calls go in collapsible blocks, and what the model writes stays in view. *Inline*: each step as it comes, to follow a run closely. |
 | **Reasoning** | *Collapsed* (the default) is open while the model thinks and folds afterwards; *Expanded* stays open; *Hidden* leaves it out of the chat and the turn diagrams. |
 | **Tool calls** | *Collapsed* (the default), *Expanded*, with their result, or *Compact*, one line each, for long runs. |
+| **Long conversations** | How many of a conversation's last turns the chat draws: *10*, *30* (the default), *60* or *All*. The ones before stay behind [a mark you open](chat.md#long-conversations); the model and the saved conversation keep them all. The preview does not show it. |
 | **Auto-scroll** | *Always* follow new text (the default), or *Only at the end*, so you can read above while an answer streams. The preview does not show it. |
 
 Which tools the wrench menu shows is set with the eye in **Settings → Tools**. What each tool call and answer shows
@@ -73,6 +74,7 @@ How the [Layers](layers.md#layers) view starts, and its colors:
 |---|---|
 | **Every message's layers start shown** | Off by default: each message's layers open without clicking its chip. |
 | **Start with the highlights on** | On by default: Layers colors each part by where it comes from. |
+| **Phases of the turn** | The [phases](layers.md#phases-of-the-turn) under your message: **Collapsed** (the default) folds them into one line, also while the turn runs (the line then names the phase going on), **Expanded** leaves them open, **Hidden** shows none, and the waiting line then says only the phase going on, as in the other views. Open, they show as a **List** or a **Flow** (a diagram); the block remembers the one you last picked. |
 
 **Highlight colors** has a color for each origin, *From the web* and *From the extension* (the highlight is the color
 with transparency, in light and dark). Each changed one has a **Reset**, and **Reset all** goes back to the defaults.

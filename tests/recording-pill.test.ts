@@ -65,12 +65,11 @@ describe('the recording pill', () => {
     expect(pills()).toHaveLength(0);
     expect(onMessage).toHaveLength(0);
   });
-  it('Stop asks only on a real click', async () => {
+  it("Stop does not ask on a script's click", async () => {
     showRecordingPill(types, { kind: 'recording', calls: 0, leftOut: 0, startedAt: Date.now() });
     const stop = roots.at(-1)!.querySelector('button')!;
     stop.click(); // a script's click: not trusted
-    expect(sendMessage).not.toHaveBeenCalled();
-    stop.dispatchEvent(Object.assign(new MouseEvent('click'), {}));
+    stop.dispatchEvent(new MouseEvent('click'));
     expect(sendMessage).not.toHaveBeenCalled();
   });
 });

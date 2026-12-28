@@ -11,6 +11,7 @@ import type { SettingsPatch } from './useSettings';
 import { SectionTop } from './SectionTop';
 import { SectionHead, SectionTabs } from './SectionParts';
 import { DateTimeTab } from './DateTimeSettings';
+import { numberText } from '../core/util';
 
 export function AboutYouSection({ settings, onChange }: { settings: Settings; onChange: SettingsPatch }) {
   const agents = useCollection(agentStore);
@@ -33,7 +34,7 @@ export function AboutYouSection({ settings, onChange }: { settings: Settings; on
       <div className="row">
         <code>{ABOUT_USER_VAR}</code>
         <CopyIconButton label={`Copy ${ABOUT_USER_VAR}`} text={ABOUT_USER_VAR} />
-        <span className={`muted${length > max ? ' over-limit' : ''}`}>{length.toLocaleString('en-US')} / {max.toLocaleString('en-US')} characters</span>
+        <span className={`muted${length > max ? ' over-limit' : ''}`}>{numberText(length)} / {numberText(max)} characters</span>
       </div>
       {length > max && <p className="hint over-limit">Over the limit: the end is cut when sent.</p>}
       {text.trim() && !used && <p className="hint">No prompt uses {ABOUT_USER_VAR} yet, so the model does not get this text.</p>}

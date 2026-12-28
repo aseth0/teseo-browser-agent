@@ -4,7 +4,6 @@
 import { Icon } from '../../ui/chat-icons';
 import { useMemo, useState } from 'react';
 import { agentStore } from '../../agents/profiles';
-import { hostOf } from '../../core/util';
 import { memoryLabel } from '../../memory/store';
 import { searchMemory } from '../../memory/items';
 import { openOptions } from '../../ui/open-options';
@@ -19,7 +18,7 @@ export function MemoryPanel({ agentId, url, onClose }: { agentId?: string; url?:
   const { settings } = useSettingsContext();
   const agents = useCollection(agentStore);
   const [query, setQuery] = useState('');
-  const shown = useMemo(() => (query.trim() ? searchMemory(items, query, { prefix: true }) : memoryOrder(items, agentId, hostOf(url))), [items, query, agentId, url]);
+  const shown = useMemo(() => (query.trim() ? searchMemory(items, query, { prefix: true }) : memoryOrder(items, agentId, url)), [items, query, agentId, url]);
   return (
     <div className="overlay-panel memory-panel" role="dialog" aria-label="Memory">
       <PanelHead query={query} onQuery={setQuery} placeholder='Search memory… ("a phrase" in quotes)' label="Search memory" onClose={onClose}>

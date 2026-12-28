@@ -67,13 +67,16 @@ export const waitFor = async (check, ms = T.long) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await check().catch(() => false)) return true;
   return false;
 };
+// The user's messages in the chat: those drawn, and those behind the mark of a long conversation (ui/chat/FoldMark),
+// where each new turn sends one more: the drawn ones alone stay the same number.
+export const sentCount = (page) => page.evaluate(() => document.querySelectorAll('.msg.user').length + (parseInt(document.querySelector('.fold-mark strong')?.textContent ?? '0', 10) || 0));
 // The chat's turn is over: its Stop button gone (shown from the message sent to the answer's end).
-// `shown`: the user's messages before this one was sent, to tell that it went (a turn may end before
+// `sent`: the user's messages before this one was sent (sentCount), to tell that it went (a turn may end before
 // the first look). False when it did not end within T.turn.
-export async function turnEnded(page, shown) {
+export async function turnEnded(page, sent) {
   const stop = page.getByRole('button', { name: 'Stop', exact: true });
   // Not even begun: not ended either (a message that was never sent).
-  if (!(await waitFor(async () => (await stop.count()) > 0 || (await page.locator('.msg.user').count()) > shown, T.short))) return false;
+  if (!(await waitFor(async () => (await stop.count()) > 0 || (await sentCount(page)) > sent, T.short))) return false;
   return waitFor(async () => !(await stop.count()), T.turn);
 }
 export const SHOP = fs.readFileSync('tests/fixtures/shop.html', 'utf8');
@@ -81,7 +84,9 @@ export const WEBMCP = fs.readFileSync('tests/fixtures/webmcp.html', 'utf8');
 export const ENGINE = fs.readFileSync('tests/fixtures/engine.html', 'utf8');
 export const WORKER = fs.readFileSync('tests/fixtures/worker.html', 'utf8');
 export const EDITOR = fs.readFileSync('tests/fixtures/editor.html', 'utf8');
+export const CODE_EDITOR = fs.readFileSync('tests/fixtures/code-editor.html', 'utf8');
 export const RAIL = fs.readFileSync('tests/fixtures/rail.html', 'utf8');
+export const UPLOAD = fs.readFileSync('tests/fixtures/upload.html', 'utf8');
 // The brief panel-boss hands its worker (agents/brief), and how every asked agent is told to answer.
 export const WORKER_BRIEF = { context: 'Start at one.', constraints: 'Click nothing.', done: 'You said three.', report: 'The numbers, one per line.' };
 export const BRIEF_ANSWER = '\n\nEnd your answer with two short lines:\nDid: what you did.\nNot done or not verified: what you could not do or check, or "nothing".';

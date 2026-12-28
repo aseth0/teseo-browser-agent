@@ -13,11 +13,12 @@ const jira = { ...newAgentProfile(), id: 'j', name: 'jira', canAsk: true, canBeA
 const ctx = { settings: TOOL_SETTINGS, signal: new AbortController().signal, callId: 'c7' };
 
 describe('who may ask whom', () => {
-  it('one that can ask asks every other one that can be asked and is on, never itself; Browser, with its own setting', () => {
+  it('one that can ask asks every one that can be asked and is on, itself too; Browser, with its own setting', () => {
     const off = { ...newAgentProfile(), id: 'off', name: 'off', enabled: false, canBeAsked: true };
     const shy = { ...newAgentProfile(), id: 's', name: 'shy' };
     const all = [jira, mm, wiki, off, shy];
-    expect(callableAgents(jira, all, {}).map((a) => a.name)).toEqual(['mattermost', 'wiki']);
+    expect(callableAgents(jira, all, {}).map((a) => a.name)).toEqual(['jira', 'mattermost', 'wiki']);
+    expect(callableAgents(jira, [{ ...jira, canBeAsked: false }, mm, wiki], {}).map((a) => a.name)).toEqual(['mattermost', 'wiki']);
     expect(callableAgents({ ...jira, canAsk: false }, all, {})).toEqual([]);
     expect(callableAgents(undefined, all, { defaultCanAsk: true } as Settings).map((a) => a.name)).toEqual(['jira', 'mattermost', 'wiki']);
     expect(callableAgents(undefined, all, {})).toEqual([]);
@@ -26,17 +27,17 @@ describe('who may ask whom', () => {
     const { browserWith } = await import('../src/agents/builtins');
     const settings = { browserAgent: { canBeAsked: true, description: 'General help' }, defaultCanAsk: true } as Settings;
     const asked = callableAgents(jira, [jira, wiki], settings);
-    expect(asked.map((a) => [a.name, a.description])).toEqual([['Browser', 'General help'], ['wiki', '']]);
+    expect(asked.map((a) => [a.name, a.description])).toEqual([['Browser', 'General help'], ['jira', ''], ['wiki', '']]);
     expect(callableAgents(undefined, [jira, wiki], settings).map((a) => a.name)).toEqual(['jira', 'wiki']);
-    expect(callableAgents(jira, [jira, wiki], { browserAgent: {} }).map((a) => a.name)).toEqual(['wiki']);
+    expect(callableAgents(jira, [jira, wiki], { browserAgent: {} }).map((a) => a.name)).toEqual(['jira', 'wiki']);
     const browser = browserWith({ ...settings, disabledTools: ['web.search'] } as Settings, ['browser.find', 'web.search'], [{ name: 'a', enabled: true }, { name: 'b', enabled: false }], []);
     expect([browser.id, browser.tools, browser.skills, browser.onlyItsSites]).toEqual(['browser', ['browser.find'], ['a'], undefined]);
     expect(callableAgents(browser, [jira, wiki], settings).map((a) => a.name)).toEqual(['jira', 'wiki']);
   });
-  it('agents.ask goes with an agent without being stored, and only with someone to ask', () => {
-    const tools = [{ name: 'browser.find' }, { name: 'agents.ask' }];
-    expect(agentOffers(jira, tools, []).map((t) => t.name)).toEqual(['agents.ask']);
-    expect(agentToolsFrom(jira, ['agents.ask', 'browser.find'])).toEqual(['browser.find']);
+  it('agent.ask goes with an agent without being stored, and only with someone to ask', () => {
+    const tools = [{ name: 'browser.find' }, { name: 'agent.ask' }];
+    expect(agentOffers(jira, tools, []).map((t) => t.name)).toEqual(['agent.ask']);
+    expect(agentToolsFrom(jira, ['agent.ask', 'browser.find'])).toEqual(['browser.find']);
     expect(withAsk(tools, []).map((t) => t.name)).toEqual(['browser.find']);
     expect(withAsk(tools, [mm])).toBe(tools);
   });
@@ -44,28 +45,23 @@ describe('who may ask whom', () => {
 
 const ANSWER = '\n\nEnd your answer with two short lines:\nDid: what you did.\nNot done or not verified: what you could not do or check, or "nothing".';
 
-describe('agents.ask', () => {
+describe('agent.ask', () => {
   it('lists those it may ask, by name, in its description and its schema', () => {
     const tool = askToolFor([mm, wiki], async () => ({ type: 'text', text: '' }));
     expect(tool.fillDescription!(askTool().description)).toMatch(/Agents you may ask:\n- mattermost: Chats and channels\n- wiki: \(no description\)$/);
     expect((tool.inputSchema as { properties: { agent: { enum: string[] } } }).properties.agent.enum).toEqual(['mattermost', 'wiki']);
-    const spec = askSpec({ name: 'agents__ask', description: askTool().description, inputSchema: {} }, [mm]);
+    const spec = askSpec({ name: 'agent__ask', description: askTool().description, inputSchema: {} }, [mm]);
     expect(spec.description).toContain('- mattermost: Chats and channels');
   });
   it('asks the agent named with the task, naming the call', async () => {
     const ask = vi.fn(async () => ({ type: 'text' as const, text: 'answer' }));
     const tool = askToolFor([mm], ask);
     expect(await tool.run({ agent: 'mattermost', task: ' find the channel ' }, ctx)).toEqual({ type: 'text', text: 'answer' });
-    expect(ask).toHaveBeenCalledWith(mm, `find the channel${ANSWER}`, 'c7');
-  });
-  it('lays out a full brief in sections, in their order, whatever order the call gives them', async () => {
-    const ask = vi.fn(async () => ({ type: 'text' as const, text: 'answer' }));
-    await askToolFor([mm], ask).run({ report: 'the link', done: 'one channel', agent: 'mattermost', constraints: 'post nothing', task: 'find the channel', context: 'not #general' }, ctx);
-    expect(ask).toHaveBeenCalledWith(
-      mm,
-      `find the channel\n\n## Already known\nnot #general\n\n## Do not\npost nothing\n\n## Done when\none channel\n\n## Send back\nthe link${ANSWER}`,
-      'c7',
-    );
+    expect(ask).toHaveBeenCalledWith(mm, `find the channel${ANSWER}`, 'c7', { task: 'find the channel' });
+    // A full brief goes laid out (agent-brief.test), with its fields beside it.
+    const brief = { task: 'find the channel', context: 'not #general', constraints: 'post nothing', done: 'one channel', report: 'the link' };
+    await tool.run({ agent: 'mattermost', ...brief }, ctx);
+    expect(ask).toHaveBeenLastCalledWith(mm, expect.stringMatching(/^find the channel\n\n## Already known\nnot #general\n[^]*## Send back\nthe link/), 'c7', brief);
   });
   it('offers the brief fields after the agent and the task, only those two required', () => {
     const schema = askToolFor([mm], vi.fn()).inputSchema as { properties: Record<string, unknown>; required: string[] };

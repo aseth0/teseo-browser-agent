@@ -9,7 +9,7 @@
 import { browser } from 'wxt/browser';
 import { loadWatches } from './store';
 
-// { held, opened }: the tabs runs made not discardable (they were), and those sub-agents opened.
+// { held, opened }: the tabs runs made not discardable (they were), and those sub-agents opened, but for the ones kept open for the user.
 export const RUN_TABS = 'runTabs';
 const tabIds = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => Number.isInteger(x)) : []);
 
@@ -75,7 +75,7 @@ export function createTabHolds() {
     } else await discardable(id);
   };
 
-  // A background tab a sub-agent opened, and closed.
+  // A background tab a sub-agent opened, and closed (or keeps open for the user: no longer one to close).
   const openedForRun = (id: number) => {
     opened.add(id);
     keep();

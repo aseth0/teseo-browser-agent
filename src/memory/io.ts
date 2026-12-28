@@ -6,7 +6,7 @@
 import { agentNameById, type AgentProfile } from '../agents/profiles';
 import { isHost } from '../core/hosts';
 import { finiteOr, listFrom, stringList, type ImportRow } from '../storage/import';
-import { domainOf, memoryLabel, newMemoryId, type MemoryItem } from './store';
+import { memoryLabel, newMemoryId, siteOf, sitesFrom, type MemoryItem } from './store';
 import { agentIdsByNames, memoryProblems } from './items';
 
 interface Shared {
@@ -15,7 +15,8 @@ interface Shared {
   text: string;
   pinned?: boolean;
   enabled?: boolean;
-  domains?: string[];
+  domains?: string[]; // hosts
+  paths?: string[]; // of those hosts, the paths it goes on: "example.com/docs/*" (memory/store)
   agents?: string[]; // names; "Browser" too ("Default", its name before)
   createdAt?: number;
   updatedAt?: number;
@@ -29,6 +30,7 @@ export function exportMemory(items: MemoryItem[], agents: AgentProfile[]): strin
     pinned: m.pinned,
     enabled: m.enabled,
     domains: m.domains,
+    ...(m.paths?.length && { paths: m.paths }),
     agents: m.agents.flatMap((id) => agentNameById(agents, id) ?? []),
     createdAt: m.createdAt,
     updatedAt: m.updatedAt,
@@ -70,7 +72,7 @@ export function importMemory(json: string, existing: MemoryItem[], agents: Agent
       ...(title && { title }),
       text: body,
       pinned: raw.pinned === true,
-      domains: [...new Set(stringList(raw.domains).map(domainOf).filter(isHost))],
+      ...importedSites(stringList(raw.domains), stringList(raw.paths)),
       agents: agentIds,
       source: old?.source ?? 'user',
       ...(old?.conversationId && { conversationId: old.conversationId }),
@@ -85,4 +87,15 @@ export function importMemory(json: string, existing: MemoryItem[], agents: Agent
     }
   }
   return { items, skipped, notes, rows };
+}
+
+// Its hosts and their paths, as the editor keeps them (memory/store sitesFrom). A host of the file's
+// domains that has paths goes only on them (its entry in domains is what an older build reads); one
+// written only with a path counts too; one the editor would not save is left out, with its paths.
+function importedSites(domains: string[], paths: string[]): Pick<MemoryItem, 'domains' | 'paths'> {
+  const withPaths = new Set(paths.map((p) => siteOf(p).host));
+  const sites = sitesFrom([...domains.filter((d) => !withPaths.has(siteOf(d).host)), ...paths]);
+  const domainsOk = sites.domains.filter(isHost);
+  const pathsOk = (sites.paths ?? []).filter((p) => domainsOk.includes(siteOf(p).host));
+  return { domains: domainsOk, ...(pathsOk.length && { paths: pathsOk }) };
 }

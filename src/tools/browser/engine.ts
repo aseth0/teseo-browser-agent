@@ -5,7 +5,7 @@
 import { browser } from 'wxt/browser';
 import { actionNote, text, type ActionOutcome } from '../../core/model-texts';
 import type { ToolContext, ToolResult } from '../../core/types';
-import { collapseSpaces, hostOf } from '../../core/util';
+import { collapseSpaces, hostOf, withTimeout } from '../../core/util';
 import { withDebugger, type CdpSession } from '../../devtools/cdp';
 import type { Located } from '../../content/locate';
 import { callPage } from '../../page/bridge';
@@ -65,9 +65,9 @@ function answering(s: CdpSession): CdpSession {
     ...s,
     send: <T>(method: Parameters<CdpSession['send']>[0], params?: Record<string, unknown>) => {
       if (!method.startsWith('Input.')) return s.send<T>(method, params);
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(NO_ANSWER)), INPUT_ANSWER_MS)));
-      return Promise.race([s.send<T>(method, params), late]).finally(() => clearTimeout(timer));
+      return withTimeout(s.send<T>(method, params), INPUT_ANSWER_MS, () => {
+        throw new Error(NO_ANSWER);
+      });
     },
   };
 }

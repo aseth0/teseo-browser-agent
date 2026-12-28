@@ -1,13 +1,15 @@
 // What the user tools (tools/user) show in the chat: the questions of user.ask, the card of
-// user.pick_element while the user picks on the page, and the plan of user.plan pinned above the
-// message box; and the card of a page web.read finds asking to sign in.
+// user.pick_element while the user picks on the page, and the plan of user.plan behind the page bar's
+// button; and the card of a page web.read finds asking to sign in.
 import { Icon } from '../../ui/chat-icons';
-import { useId, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
+import { useDismiss } from '../../ui/MenuButton';
 import { browser } from 'wxt/browser';
 import { errorText } from '../../core/errors';
 import { hostOf } from '../../core/util';
 import type { AskQuestion, UserReply, UserRequest } from '../../core/types';
 import type { PlanStep } from '../../tools/user/shapes';
+import { FLOW_NODE, planFlow } from './plan-flow';
 
 export function UserCard({ request, onReply }: { request: UserRequest; onReply: (reply: UserReply) => void }) {
   if (request.kind === 'ask') return <AskCard questions={request.questions} onReply={onReply} />;
@@ -115,25 +117,79 @@ function PickCard({ prompt, onCancel }: { prompt: string; onCancel: () => void }
 
 const STEP_ICONS = { pending: 'pending', in_progress: 'doing', done: 'done' } as const;
 
-// Pinned above the message box (shapes planShown): open while the plan is under way, gone once it is done and the
-// turn has ended; its close button takes it away (the model showing a plan again brings it back).
-export function PlanView({ steps, onDismiss }: { steps: PlanStep[]; onDismiss: () => void }) {
+// The plan's steps as a faint flow diagram behind its list (plan-flow): built again only when a status
+// changes, the key; the text over it keeps its colors.
+function PlanFlowMark({ statuses }: { statuses: string }) {
+  const flow = useMemo(() => planFlow(statuses.split(',') as PlanStep['status'][]), [statuses]);
+  return (
+    <svg className="plan-flow" viewBox={`0 0 ${flow.width} ${flow.height}`} preserveAspectRatio="xMaxYMax meet" aria-hidden="true" focusable="false">
+      {flow.edges.map((e, i) => <path key={`e${i}`} className={`plan-flow-edge${e.done ? ' done' : ''}`} d={e.d} />)}
+      {flow.nodes.map((n, i) => <rect key={`n${i}`} className={`plan-flow-node ${n.status}`} x={n.x} y={n.y} width={FLOW_NODE} height={FLOW_NODE} rx={4} />)}
+    </svg>
+  );
+}
+
+// The steps of a plan: how far it is, and each one pending, in progress or done. Of a script running in the
+// background too (ScriptsMenu), where the one it is at may wait for the user or have failed (`at`).
+export function PlanSteps({ steps, at }: { steps: PlanStep[]; at?: 'asking' | 'failed' }) {
   const done = steps.filter((s) => s.status === 'done').length;
   return (
-    <details className="plan" open={done < steps.length || undefined}>
-      <summary>
-        <Icon name="plan" /> Plan · {done}/{steps.length} done
-        <span className="spacer" />
-        <button className="icon-button plan-close" title="Remove the plan from here (it stays in the conversation)" aria-label="Remove the plan"
-          onClick={(e) => (e.preventDefault(), onDismiss())}><Icon name="close" /></button>
-      </summary>
-      <ol>
-        {steps.map((s, i) => (
-          <li key={i} className={`plan-step ${s.status}`}>
-            <span className="plan-icon" aria-label={s.status.replace('_', ' ')}><Icon name={STEP_ICONS[s.status]} size={12} /></span> {s.title}
-          </li>
-        ))}
-      </ol>
-    </details>
+    <>
+      <div className={`plan-progress${at ? ` ${at}` : ''}`} aria-hidden="true"><i style={{ width: `${(done / steps.length) * 100}%` }} /></div>
+      <div className="plan-list">
+        <PlanFlowMark statuses={steps.map((s) => s.status).join(',')} />
+        <ol>
+          {steps.map((s, i) => {
+            const mark = s.status === 'in_progress' ? at : undefined;
+            return (
+              <li key={i} className={`plan-step ${s.status}${mark ? ` ${mark}` : ''}`}>
+                <span className="plan-icon" aria-label={mark === 'asking' ? 'waiting for you' : mark ?? s.status.replace('_', ' ')}>{mark ? (mark === 'asking' ? '!' : '✕') : <Icon name={STEP_ICONS[s.status]} size={12} />}</span>
+                <span className="plan-step-text">
+                  <span className="plan-step-title">{s.title}</span>
+                  {s.detail && <span className="plan-step-detail" title={s.detail}>{s.detail}</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </>
+  );
+}
+
+// The page bar's plan button: off with no plan (or the plan taken away), lit with how far it is while it is under
+// way (shapes planShown), quiet with ✓ once every step is done. A click opens the plan over the bar, each step
+// pending, in progress or done; its close button takes it away (the model showing a plan again brings it back).
+export function PlanButton({ plan, underWay, onDismiss }: { plan?: { steps: PlanStep[]; goal?: string; dismissed?: boolean }; underWay: boolean; onDismiss: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useDismiss(ref, open, (by) => {
+    setOpen(false);
+    if (by === 'escape') button.current?.focus();
+  });
+  const steps = plan && !plan.dismissed ? plan.steps : undefined;
+  const done = steps?.filter((s) => s.status === 'done').length ?? 0;
+  const title = steps ? `Plan · ${done}/${steps.length} done` : 'Plan: none in this conversation';
+  const shown = open && !!steps; // taken away, the panel goes
+  return (
+    <div className="popover plan-button" ref={ref}>
+      <button ref={button} className={`icon-button${steps && underWay ? ' lit' : ''}`} disabled={!steps} title={title} aria-label={title} aria-expanded={shown} onClick={() => setOpen(!open)}>
+        <Icon name="plan" size={14} />
+        {steps && <span className="plan-button-count">{done === steps.length ? '✓' : `${done}/${steps.length}`}</span>}
+      </button>
+      {shown && steps && (
+        <div className="popover-panel plan" role="group" aria-label="Plan">
+          <div className="plan-head">
+            <Icon name="plan" /> Plan <span className="muted">· {done}/{steps.length} done</span>
+            <span className="spacer" />
+            <button className="icon-button plan-close" title="Remove the plan from here (it stays in the conversation)" aria-label="Remove the plan"
+              onClick={() => { setOpen(false); onDismiss(); }}><Icon name="close" /></button>
+          </div>
+          {plan?.goal && <div className="plan-goal">{plan.goal}</div>}
+          <PlanSteps steps={steps} />
+        </div>
+      )}
+    </div>
   );
 }

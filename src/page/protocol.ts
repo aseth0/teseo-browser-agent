@@ -5,15 +5,27 @@ import type { PageMeta } from '../content/extractors';
 import type { StructuredData } from '../content/page-values';
 import type { Clipped } from '../core/clip';
 import type { ActionOutcome } from '../core/model-texts';
-import type { PageValue } from '../skills/variables';
-import type { TemplateRun } from '../templates/liquid';
+import type { PageValue } from '../content/variables';
+import type { TemplateRun } from '../content/liquid';
 import type { WaitOutcome } from '../content/wait';
 import type { WatchFired, WatchSpec } from '../content/watch';
 import type { Focused, Located } from '../content/locate';
+import type { FieldRead } from '../content/code-editor';
+
+// browser.attach_file: a file given to the page (content/give-files), its bytes as base64.
+export interface GivenFile {
+  name: string;
+  type: string;
+  data: string;
+}
+export type GiveHow = 'input' | 'drop' | 'paste';
 
 export type PageAction =
   | { kind: 'click'; ref: string }
+  | { kind: 'files'; ref: string; files: GivenFile[]; how: GiveHow | 'auto' }
   | { kind: 'type'; ref: string; text: string; clear?: boolean; submit?: boolean }
+  // a field's whole text replaced: a code editor's through its own instance (content/code-editor)
+  | { kind: 'set-field'; ref: string; text: string }
   | { kind: 'select'; ref: string; value: string }
   | { kind: 'key'; key: string; ref?: string }
   | { kind: 'scroll'; direction: 'up' | 'down' | 'left' | 'right'; ref?: string };
@@ -28,9 +40,11 @@ export type PageRequest =
   | { op: 'find-in-dom'; selector: string; attr?: string; limit: number } // browser.find_in_dom (content/dom-find)
   | { op: 'get-html'; selector: string; from?: number; max: number } // browser.get_html (content/dom-html)
   | { op: 'structured' }
-  | { op: 'values'; vars: string[]; maxChars?: number; maxItems?: number } // site skill variables (skills/variables)
-  | { op: 'template'; views: Record<string, string>; view: string; maxChars?: number } // a view of a page template (templates/liquid), its values marked as page content
+  | { op: 'values'; vars: string[]; maxChars?: number; maxItems?: number } // site skill variables (content/variables)
+  | { op: 'template'; views: Record<string, string>; view: string; maxChars?: number } // a view of a page template (content/liquid), its values marked as page content
   | { op: 'describe'; ref: string } // 'button "Buy now"', for confirmations
+  // a field's whole text, a code editor's included (content/code-editor); why not, when it has none to give
+  | { op: 'field-read'; ref: string }
   | { op: 'act'; action: PageAction; host?: string } // returns what was done; host: only on that site (the one approved)
   // any engine input: our widget lets the pointer through until input-end (content/locate), and whether the tab is shown; host: only on that site
   | { op: 'input-start'; host?: string }
@@ -38,22 +52,22 @@ export type PageRequest =
   // browser.click: a watch on what the click changes, from right before the press (content/change); null: not watched
   | { op: 'change-start'; ref: string }
   | { op: 'change-end'; token: string }
-  // browser.click/press_key/type on the engine: where real input lands for the element (content/locate); host: only on that site
+  // devtools.click/press_key/type: where real input lands for the element (content/locate); host: only on that site
   | { op: 'locate'; ref: string; focus?: boolean; host?: string }
-  // browser.press_key on the engine without a ref: the page reached (its site access), and the focus in this frame
+  // devtools.press_key without a ref: the page reached (its site access), and the focus in this frame
   | { op: 'focused'; host?: string }
-  // browser.scroll on the engine: where its wheel turns (content/locate wheelAt)
+  // devtools.scroll: where its wheel turns (content/locate wheelAt)
   | { op: 'wheel-point'; ref?: string; host?: string }
-  // browser.type on the engine: the field emptied or its contents selected, for real input to type over (content/locate)
+  // devtools.type: the field emptied or its contents selected, for real input to type over (content/locate)
   | { op: 'clear'; ref: string; host?: string }
   // the same with clear=false: the caret at the end of the field, for real input to add to it
   | { op: 'caret-end'; ref: string; host?: string }
-  // browser.type/press_key on the engine: where to press for the page to get the browser's focus, if it lacks it (content/locate)
+  // devtools.type/press_key: where to press for the page to get the browser's focus, if it lacks it (content/locate)
   | { op: 'focus-spot'; ref?: string; host?: string }
   // and whether real input arrived: what the field holds, the key presses the page has seen
   | { op: 'field-text'; ref: string; host?: string }
   | { op: 'keys-seen' }
-  // browser.screenshot on the engine: sensitive fields painted over while it captures (content/mask), then taken away
+  // devtools.screenshot: sensitive fields painted over while it captures (content/mask), then taken away
   | { op: 'mask'; selectors: string[] }
   | { op: 'unmask'; token: string }
   | { op: 'remask'; token: string; selectors: string[] } // after a screenshot's view changed the layout
@@ -68,7 +82,11 @@ export type PageRequest =
   | { op: 'pick-cancel' }
   // browser.watch: watches on its own, answered at once; WATCH_FIRED tells once it is met (content/watch)
   | ({ op: 'watch-start'; id: string } & WatchSpec)
-  | { op: 'watch-stop'; id: string };
+  | { op: 'watch-stop'; id: string }
+  // A scheduled task's check: the text of an element found as browser.watch finds it (content/watch-text); null: not there
+  | { op: 'read-text'; find: string; css?: boolean; path?: string }
+  // A scheduled task's form: the user clicks the element whose text it looks at (content/picker)
+  | { op: 'pick-text'; prompt: string };
 
 interface PageContext {
   meta: PageMeta;
@@ -88,6 +106,7 @@ export interface PageResults {
   values: Record<string, PageValue>;
   template: TemplateRun;
   describe: string;
+  'field-read': FieldRead;
   'sign-in': boolean;
   act: ActionOutcome;
   'input-start': { token: string; hidden: boolean };
@@ -111,8 +130,10 @@ export interface PageResults {
   wait: WaitOutcome;
   pick: { ref: string; element: string } | null;
   'pick-cancel': null;
-  'watch-start': null;
+  'watch-start': { text: string; path: string } | null; // with `changes`: its text now, and where it is
   'watch-stop': null;
+  'read-text': { text: string; path: string } | null;
+  'pick-text': { text: string; path: string; element: string } | null;
 }
 
 export type PageResult<R extends PageRequest> = PageResults[R['op']];
@@ -138,9 +159,13 @@ export interface PageMessage<R extends PageRequest = PageRequest> {
 // From the injected script to the background: a watch was met (it has stopped).
 export const WATCH_FIRED = 'browser-agent:watch-fired';
 
-export type PageScriptMessage = PageMessage | { type: typeof SELECTION_CHANGED } | { type: typeof WATCH_FIRED; id: string; fired: WatchFired };
+// The text a watch logs changed (null: its element is no longer on the page).
+export const WATCH_CHANGED = 'browser-agent:watch-changed';
+
+export type PageScriptMessage = PageMessage | { type: typeof SELECTION_CHANGED } | { type: typeof WATCH_FIRED; id: string; fired: WatchFired } | { type: typeof WATCH_CHANGED; id: string; text: string | null };
 export interface PageReplies {
   [PAGE_MESSAGE]: PageResponse<PageResult<PageRequest>>;
   [SELECTION_CHANGED]: void;
   [WATCH_FIRED]: void;
+  [WATCH_CHANGED]: void;
 }

@@ -11,6 +11,7 @@ import { afterTurn, backToBox, enqueue, MAX_QUEUED, queueFull, type QueuedText }
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock('../src/ui/settings-context', () => ({ useSettingsContext: () => ({ settings: {} }) }));
 vi.mock('../src/entrypoints/sidepanel/WatchesMenu', () => ({ useWatchContinuation: () => undefined }));
+vi.mock('../src/entrypoints/sidepanel/ScriptsMenu', () => ({ useScriptContinuation: () => undefined }));
 vi.mock('../src/entrypoints/sidepanel/MentionComposer', () => ({ MentionComposer: () => null })); // its own tests
 const { useSendPipeline } = await import('../src/entrypoints/sidepanel/useSendPipeline');
 const { previewAgent } = await import('../src/entrypoints/sidepanel/useAgent');
@@ -23,7 +24,6 @@ describe('the queue', () => {
   it('takes text, trimmed, up to its cap', () => {
     let q: QueuedText[] = [];
     for (let i = 1; i <= MAX_QUEUED + 1; i++) q = enqueue(q, ` m${i} `, i);
-    expect(MAX_QUEUED).toBe(3);
     expect(texts(q)).toEqual(['m1', 'm2', 'm3']);
     expect(queueFull(q)).toBe(true);
     expect(enqueue([], '   ', 1)).toEqual([]);

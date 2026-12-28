@@ -9,7 +9,7 @@ import { chatOpensIn } from '../../storage/settings-select';
 import { feature } from '../../core/build';
 import { FeatureMark, FeatureNote } from '../FeatureNotice';
 import type { Appearance, ChatWindow } from '../../storage/settings-types';
-import { forgetChatPlaces, loadPlaces, onPlacesChanged, updatePlace, type WidgetPlaces } from '../../widget/places';
+import { forgetChatPlaces, loadPlaces, onPlacesChanged, changePlace, type WidgetPlaces } from '../../widget/places';
 import { WIDGET_COMMAND } from '../../widget/protocol';
 import { shortcutOf, useShortcuts } from '../shortcuts';
 import { ActionsLookOptions } from './ActionsLookOptions';
@@ -23,6 +23,7 @@ import { useLive } from '../useLive';
 import { SectionTop } from '../SectionTop';
 import { Switch } from '../Collection';
 import { SectionHead, SectionTabs, StatStrip } from '../SectionParts';
+import { plural } from '../../core/util';
 
 interface Props {
   settings: Settings;
@@ -51,7 +52,7 @@ export function BubbleSection({ settings, onChange }: Props) {
         its <GoTo hash="actions" title="Actions" />.
       </>} toggle={{ label: 'Show the page widget', title: 'On the pages its actions match', on: shown, onChange: (enabled) => onChange({ pageWidget: { ...settings.pageWidget, enabled } }) }} />
       <StatStrip stats={[
-        { label: 'Shows on', value: <span className="stat-text">{!shown ? 'Nowhere' : everywhere ? 'Every website' : 'Its actions’ pages'}</span>, sub: hidden.length ? `Hidden on ${hidden.length} ${hidden.length === 1 ? 'site' : 'sites'}` : 'Hidden on no site' },
+        { label: 'Shows on', value: <span className="stat-text">{!shown ? 'Nowhere' : everywhere ? 'Every website' : 'Its actions’ pages'}</span>, sub: hidden.length ? `Hidden on ${plural(hidden.length, 'site')}` : 'Hidden on no site' },
         { label: 'Looks like', value: <span className="stat-text">{face}</span>, sub: look.bubbleColor ? 'In its own color' : 'In the theme’s accent' },
         opensStat(settings),
       ]} />
@@ -180,7 +181,7 @@ function useHiddenSites(): string[] {
 // Those sites, each with Show to show it there again.
 export function HiddenSites({ hidden }: { hidden: string[] }) {
   if (!hidden.length) return null;
-  const show = (site: string) => updatePlace(site, { hidden: false });
+  const show = (site: string) => changePlace(site, { hidden: false });
   return (
     <>
       <div className="section-subhead"><h4>Hidden on</h4></div>

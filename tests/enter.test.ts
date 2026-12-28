@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isEnter } from '../src/ui/enter';
+import { isEnter } from '../src/look/enter';
 
 const press = (key: string, init: { isComposing?: boolean; keyCode?: number } = {}) =>
   ({ key, isComposing: false, keyCode: key === 'Enter' ? 13 : 0, ...init }) as KeyboardEvent;

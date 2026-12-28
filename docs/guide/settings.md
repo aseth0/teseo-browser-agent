@@ -43,7 +43,7 @@ Settings page lists them:
 | Logs | The action log, filtered; export with the MCP logs | [The action log](action-log.md) |
 | Export and import | One file with the parts you choose, and its import with a preview | [Export and import](#export-and-import) |
 | ***Teseo*** | | |
-| About | The version, links to the docs, releases and issues, whether a newer version is out and the switch for that check (the downloadable version), and what this version leaves out | [What each version has](#what-each-version-has) |
+| About | The version, links to the docs, releases and issues, **What's new** (the changes in each version) and the switch that opens it after an update, whether a newer version is out and the switch for that check (the downloadable version), and what this version leaves out | [What's new](getting-started.md#the-downloadable-version), [What each version has](#what-each-version-has) |
 
 ## The RAG sections
 
@@ -107,8 +107,8 @@ texts as in Prompt preview. Those of `tools.load`, in Settings → Tools, are li
 - What comes in is as each section's own import brings it: skills, site templates, custom tools, actions, agents
   and MCP servers come in off; a name already here is replaced and keeps its id (memory and conversations: the
   same id); nothing is deleted. Settings whose History retention would then delete saved conversations say how many
-  first, and import only once you confirm. A provider that replaces yours keeps your key; a new one has none, so add it in
-  [Providers](providers.md). Sign in again to MCP servers that need it. Agents come in before the memory and
+  first, and import only once you confirm. A provider that replaces yours keeps your key while the file leaves it on the
+  same server (the preview says when it does not); a new one has none, so add it in [Providers](providers.md). Sign in again to MCP servers that need it. Agents come in before the memory and
   actions that name them.
 - A file of one section (a skills file, a theme, a word blacklist…) imports here too, as its one part; a file from
   a newer version says which parts it could not read.

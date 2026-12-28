@@ -1,5 +1,5 @@
 // What an @agent mention attaches to the turn (context/turn): a note naming the agents mentioned that
-// may be asked from here, and those agents, for agents.ask; nothing when switched off.
+// may be asked from here, and those agents, for agent.ask; nothing when switched off.
 import { describe, expect, it, vi } from 'vitest';
 import type { Message } from '../src/core/types';
 import type { Settings } from '../src/storage/settings';
@@ -20,7 +20,7 @@ describe('an agent mention', () => {
     const { items, mentionedAgents } = await turn('@research-bot find it, and mail someone@example.com @mm');
     expect(mentionedAgents).toEqual(['Research Bot']);
     expect((await turn('hi @Research-Bot')).mentionedAgents).toEqual(['Research Bot']); // any case
-    expect(items.map((i) => i.text)).toEqual(['The user wants Research Bot to do this: ask them with agents__ask.']);
+    expect(items.map((i) => i.text)).toEqual(['The user wants Research Bot to do this: ask them with agent__ask.']);
   });
 
   it('is plain text when switched off, or when there is no one to ask', async () => {

@@ -56,7 +56,7 @@ const browser = fakeBrowser(fakeStorage(), {
   },
 });
 vi.mock('wxt/browser', () => ({ browser }));
-const { createBackgroundTab, inBackgroundTab, ownWindowIds } = await import('../src/page/background-tab');
+const { blankReady, createBackgroundTab, inBackgroundTab, ownWindowIds } = await import('../src/page/background-tab');
 
 describe('background tabs', () => {
   beforeEach(() => {
@@ -102,5 +102,23 @@ describe('background tabs', () => {
     await inBackgroundTab('https://b.example.com/', {}, async () => undefined);
     expect(removed.windows).toEqual([20]);
     expect(removed.tabs).toHaveLength(1);
+  });
+});
+
+describe('a blank tab', () => {
+  it('is handed over once it has loaded: sent to a page before, a busy browser may leave it blank', async () => {
+    const id = nextTab;
+    const tab = { id, windowId: 3, status: 'loading' };
+    tabs[id] = tab;
+    let ready = false;
+    const made = createBackgroundTab('about:blank').then(() => (ready = true));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(ready).toBe(false);
+    tab.status = 'complete';
+    await made;
+    expect(ready).toBe(true);
+  });
+  it('closed meanwhile, is not waited for', async () => {
+    await expect(blankReady(999)).resolves.toBeUndefined();
   });
 });

@@ -1,6 +1,6 @@
 // The page widget's sizes and look, inside its closed shadow roots (the bubble and the floating chat).
-import TOKENS from '../../ui/tokens.css?raw';
-import MARKDOWN_CSS from '../../ui/markdown.css?raw';
+import TOKENS from '../../look/tokens.css?raw';
+import MARKDOWN_CSS from '../../look/markdown.css?raw';
 import { ACTIONS_GAP } from '../actions-fan';
 import { ACTIONS_SIZES } from '../actions-look';
 
@@ -198,6 +198,14 @@ export const STYLE = `
   .confirm { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface); }
   .confirm-summary { font-weight: 600; }
   .confirm pre.code { margin: 0; font-family: var(--font-code); font-size: var(--fs-sm); max-height: 10em; overflow: auto; }
+  .confirm-pencil { border: none; background: none; padding: 0 2px; margin-left: 4px; color: var(--muted); font-size: var(--fs-sm); line-height: 1; cursor: pointer; }
+  .confirm-pencil:hover { color: var(--accent); }
+  .confirm-field { display: grid; gap: 2px; }
+  .confirm-input { width: 100%; box-sizing: border-box; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+  textarea.confirm-input { resize: none; }
+  .confirm-input.changed { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  .confirm-input.invalid { border-color: var(--danger); box-shadow: inset 3px 0 0 var(--danger); }
+  .confirm-problem { color: var(--danger); font-size: var(--fs-sm); white-space: pre-wrap; }
   .decisions { display: flex; flex-wrap: wrap; gap: 6px; }
   button.decide { padding: 4px 9px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 6px; cursor: pointer; }
   button.decide.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
@@ -213,6 +221,9 @@ export const STYLE = `
   .floating.maximized .rz { display: none; }
   .floating-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Its own layer: in Vivaldi the frame, on top of the page, was left partly unpainted after scrolling inside it. */
+  .floating .blocked { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; font-size: var(--fs-sm, 13px); }
+  .floating .blocked p { margin: 0; color: var(--muted); }
+  .floating .blocked-open { border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; background: var(--accent); color: var(--on-accent); font: inherit; }
   .floating iframe { flex: 1; min-height: 0; width: 100%; border: 0; border-radius: 0 0 10px 10px; background: var(--bg); will-change: transform; }
   /* Its handles lie outside it: anything over the frame, even see-through, makes the chat inside
      take it as covered (useSeen) and not let "Allow" be clicked. */

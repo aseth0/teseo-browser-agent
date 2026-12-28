@@ -14,11 +14,22 @@ Teseo has **no servers of its own, no telemetry and no analytics**. It sends req
 | The provider of **Semantic search**, if you turn it on | The text of your memory items (not pinned ones), and each message, to match them by meaning. It may not be the provider of your chat ([Memory](memory.md#settings--memory)) |
 | The **MCP servers** you add | When their tools are listed or called, and to sign in |
 | The **APIs of your custom tools** | When those tools run |
-| The **sites** the model reads or acts on | With your permission, as you would visit them |
+| The **sites** the model reads or acts on | With your permission, as you would visit them. A site set to **Read freely** is read in any tab without asking; acting still asks ([Acting on pages](acting-on-pages.md)) |
+| The pages and addresses of your **[scheduled tasks](scheduled-tasks.md)** | At the times each task says, with no chat open: a page in a background tab closed after, or one HTTP request with no cookies or credentials. The check uses no model |
 | Your **search engine** | When the model searches, in a background tab |
 | **GitHub** (`api.github.com`), the downloadable version only | Once per browser session, the first time the toolbar popup opens: the latest release of Teseo's repository, to tell you when a newer version is out. It carries no cookies, credentials or data of yours; only the version number of the answer is kept. Turn it off in **Settings → About → Check for a new version**. The Chrome Web Store version, the Firefox trial build and a build from source never ask |
 
 Conversations, memory, settings and logs stay in the browser's storage. Nothing is synced to a cloud account.
+
+The logs of [background tasks](background-tasks.md) and the runs of scheduled tasks stay there as well, across
+restarts, and may hold what was read of a page: the last 50 runs of each scheduled task, and the latest 10
+background tasks that ended.
+
+The files and images you attach to a message, the screenshots the model takes and the text files it writes are also
+kept as they came, per conversation, until the browser restarts, so that the model can give one to a page
+(`browser.attach_file`: an upload field, a drop zone or an editor). It asks you every time, on any site, with a card
+that names each file, its type and size, where it comes from and where it goes; a file never goes to a page without
+that confirmation, and never from another conversation.
 
 ## What the model sees
 
@@ -29,7 +40,12 @@ Conversations, memory, settings and logs stay in the browser's storage. Nothing 
   each part can be switched off; [Date & time](prompt.md#date--time)).
 - With `browser.list_tabs`: the titles and URLs of your open tabs, in the chat's window or in every window.
 - What the model reads with its tools, and the results of tools it runs.
-- Never: your API keys, header values, cookies, saved secrets or password field values (shown as `••••`).
+- Never: your API keys, header values, cookies or saved secrets, nor the values of a page's secret fields: passwords,
+  card and one-time-code fields, and fields named like secrets (a token, a key, a session, a PIN), hidden ones
+  included. They are shown as `••••` wherever the page is read (its tree, `browser.find_in_dom`,
+  `browser.get_html`, a template's or a skill's values) and painted over in the screenshots the model takes
+  (`browser.screenshot` too). A field is known by its type and its name, not by what you type in it: a secret typed
+  in a field that says nothing of it is read like any other.
 
 ## Permissions
 
@@ -99,7 +115,13 @@ matters, prefer **Read only** where the model only needs to read, and give agent
 
 - API keys, header values, MCP sign-ins, custom tools' secrets, the word blacklist, site policies and the action
   log are kept in the extension's own IndexedDB, which web pages and the extension's page scripts cannot open.
-- A provider's key is bound to the URL it was saved for; change the URL and the key must be typed again.
+- In Chrome, Edge and other Chromium browsers, the extension's storage is closed to the scripts it puts into web
+  pages (the bubble, the keys set in Settings → Shortcuts): a page that took over one of them could neither read
+  your settings, conversations, memory or skills there nor change them. Those scripts get only what they need from
+  the extension itself: the bubble's look, its place on that page's own site, and your keys. Firefox cannot close
+  it: there the same scripts still use only those values, but the storage stays within a page script's reach.
+- A provider's key is for the server it was typed for; point the provider at another server, by hand or with an
+  imported file, and the key and its header values must be typed again.
 - Secret values are filled in only when a request is sent, only to their own site, and are masked in the answers
   the model gets.
 - Stored values are not encrypted at rest: anyone with access to your browser profile can read them, as for the
@@ -118,7 +140,7 @@ the model, and puts them back in its answers. See [Word blacklist](word-blacklis
   requests per call and 30 seconds by default (Settings → Limits), and 1.5 seconds of running on without waiting.
 - **The DevTools engine** is off by default. When on, it attaches Chrome's debugger to one tab for one call, with
   a fixed list of allowed commands (input, screenshots, emulation, network events); the model never chooses the
-  command. Screenshots paint over passwords, card numbers, one-time codes and other sites' frames.
+  command. Its screenshots paint over the same secret fields as `browser.screenshot`, and other sites' frames.
 
 ## Reporting a vulnerability
 

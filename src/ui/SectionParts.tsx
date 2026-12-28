@@ -3,6 +3,7 @@
 // needed. Each section composes them; none of them knows about a section.
 import { useId, useState, type ReactNode } from 'react';
 import { Switch } from './Collection';
+import { numberText } from '../core/util';
 
 // The title, one sentence on what the section is, and its main switch on the right.
 export function SectionHead({ title, about, toggle }: { title: string; about: ReactNode; toggle?: { label: string; on: boolean; title?: string; onChange: (on: boolean) => void } }) {
@@ -54,7 +55,7 @@ export function StatStrip({ stats }: { stats: Stat[] }) {
 
 // "1,240 / 8,000 characters": a figure against its limit.
 export const OfLimit = ({ used, max, unit }: { used: number; max: number; unit: string }) => (
-  <>{used.toLocaleString('en-US')} <span className="stat-of">/ {max.toLocaleString('en-US')} {unit}</span></>
+  <>{numberText(used)} <span className="stat-of">/ {numberText(max)} {unit}</span></>
 );
 
 export interface SectionTab {

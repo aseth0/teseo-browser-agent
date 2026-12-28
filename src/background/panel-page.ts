@@ -8,8 +8,8 @@ import { sendRuntime } from '../core/runtime';
 const unanswered = <T>(p: Promise<T | undefined>) => p.catch(() => undefined); // no page listens
 
 export const panelPageOf = (parent: string): PanelPage => ({
-  start: ({ agent, message, url, max }) =>
-    unanswered(sendRuntime({ type: PANEL_START, parent, ...(agent.id !== DEFAULT_AGENT_ID && { agentId: agent.id }), agentName: agent.name, message, url, max })),
+  // Its row starts with no page (no tab: entrypoints/manager usePanelRequests).
+  start: async ({ agent, message, max, callId }) => unanswered(sendRuntime({ type: PANEL_START, parent, ...(agent.id !== DEFAULT_AGENT_ID && { agentId: agent.id }), agentName: agent.name, message, max, ...(callId && { callId }) })),
   rows: async (rows) => (await unanswered(sendRuntime({ type: PANEL_ROWS, parent, ...(rows && { rows }) })))?.rows,
   send: (row, message) => unanswered(sendRuntime({ type: PANEL_SEND, parent, row, message })),
 });

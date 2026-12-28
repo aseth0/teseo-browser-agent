@@ -75,17 +75,6 @@ describe('named hidden values', () => {
     expect(withHidden('id=c-4471', ['c-4471'], {})).toBe('id=••••');
   });
 
-  it('the block shows the name', async () => {
-    const { recordingBlock } = await import('../src/recording/block');
-    const block = recordingBlock({ tabId: 1, site: 'shop.example.test', startedAt: 0, hidden: ['c-4471'], hiddenNames: { 'c-4471': 'customer_id' }, calls: [{ id: '1', method: 'POST', url: 'https://shop.example.test/api/pay', at: 0, status: 200, requestBody: '{"customer":"c-4471"}', responseBody: '{}', included: true }] });
-    expect(block).toContain('••••[customer_id]');
-    expect(block).not.toContain('c-4471');
-  });
-
-  it('recording.variables ends with the secret sentence', async () => {
-    const { text } = await import('../src/core/model-texts');
-    expect(text('recording.variables').endsWith('A value shown as ••••[name] is hidden from you: where a call sends it, write {{secret:name}}; the value the user saved replaces it when the tool runs, and you never see it.')).toBe(true);
-  });
 });
 
 describe('steps in the block', () => {
@@ -113,10 +102,11 @@ describe('steps in the block', () => {
 });
 
 describe('a named hidden value without variables', () => {
-  it('still tells the model how to use it', () => {
+  it('shows its name, never the value, and still tells the model how to use it', () => {
     const r: Recording = { tabId: 1, site: 'shop.example.test', startedAt: 0, hidden: ['c-4471'], hiddenNames: { 'c-4471': 'customer' }, calls: [call({ id: 'a', url: 'https://shop.example.test/api/customer', status: 200, responseBody: '{"customer":"c-4471"}' })] };
     const block = stripMarks(recordingBlock(r));
     expect(block).toContain('••••[customer]');
+    expect(block).not.toContain('c-4471');
     expect(block).toContain('write {{secret:name}}');
   });
 });

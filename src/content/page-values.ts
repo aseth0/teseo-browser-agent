@@ -1,7 +1,9 @@
 // What a page shows, read from its DOM without changing it: its meta tags and JSON-LD, the text or
 // an attribute of the elements a selector matches. The page script uses them for site skills and
 // templates (content/extractors), and the page widget for the values its actions read on load.
-import type { ItemsVariable, PageVariable } from '../skills/variables';
+import { readableValue } from './secret-field';
+import type { ItemsVariable, PageVariable } from './variables';
+import { collapseSpaces } from '../core/util';
 
 export interface StructuredData {
   meta: Record<string, string>;
@@ -83,14 +85,14 @@ export function elementText(el: Element): string {
   const shown = (el as HTMLElement).innerText ?? el.textContent ?? ''; // jsdom has no innerText
   return shown
     .split('\n')
-    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .map(collapseSpaces)
     .filter(Boolean)
     .join(' · ');
 }
 
-// An attribute; links and sources as absolute URLs.
+// An attribute; links and sources as absolute URLs, a secret field's value hidden (content/secret-field).
 export function attribute(el: Element, name: string): string {
-  const value = el.getAttribute(name) ?? '';
+  const value = name === 'value' ? readableValue(el, el.getAttribute(name) ?? '') : (el.getAttribute(name) ?? '');
   if (!value || (name !== 'href' && name !== 'src')) return value;
   try {
     return new URL(value, el.ownerDocument.baseURI).href;

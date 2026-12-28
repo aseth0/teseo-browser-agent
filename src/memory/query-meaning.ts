@@ -7,13 +7,15 @@ import { stripMarks } from '../core/model-texts';
 import { hasAccess } from '../page/access';
 import { embedTexts } from '../providers/embeddings';
 import type { Settings } from '../storage/settings-types';
-import { loadBlacklist } from '../word-blacklist/store';
+import { loadMask } from '../word-blacklist/mask';
 import { autoAttachable, type MeaningMatch } from './items';
 import { cosine, documentText, endpointHash, indexable, isFresh, semanticTarget, textHash } from './semantic';
-import { onDomain, type MemoryItem } from './store';
+import { onPage, type MemoryItem } from './store';
 import { readVectors } from './vector-db';
 
 export const QUERY_TIMEOUT_MS = 2000; // a message waits at most this long
+// What waits on a query gives up this long, a little past the query's own timeout, which says why it failed first.
+export const QUERY_DEADLINE_MS = QUERY_TIMEOUT_MS + 200;
 export const MEANING_FAILED_NOTICE = 'Matched by words only: the embeddings provider did not answer.';
 
 // A message's vector, asked once for memory and the tool groups (tools/match-meaning): asked again in
@@ -34,10 +36,10 @@ export function embedQuery(provider: Parameters<typeof embedTexts>[0] & { id: st
 }
 
 // The items of this message that could pass by meaning: with none, nothing is asked for.
-export function meaningCandidates(items: MemoryItem[], host: string | undefined, on: (kind: AutoInjectKind) => boolean, reads: boolean): MemoryItem[] {
+export function meaningCandidates(items: MemoryItem[], url: string | undefined, on: (kind: AutoInjectKind) => boolean, reads: boolean): MemoryItem[] {
   const auto = on('memoryAuto');
-  const site = !!host && reads && on('memory') && on('memorySiteMatch');
-  return items.filter((m) => indexable(m) && ((auto && autoAttachable(m)) || (site && onDomain(m, host))));
+  const site = !!url && reads && on('memory') && on('memorySiteMatch');
+  return items.filter((m) => indexable(m) && ((auto && autoAttachable(m)) || (site && onPage(m, url))));
 }
 
 export async function queryMeaning(settings: Settings, text: string, candidates: MemoryItem[], turn?: QueryTurn): Promise<{ meaning?: MeaningMatch; failed?: boolean }> {
@@ -46,7 +48,7 @@ export async function queryMeaning(settings: Settings, text: string, candidates:
   const { provider, model, threshold, semantic } = target;
   try {
     if (!(await hasAccess(provider.baseURL))) return { failed: true }; // never asked for here: Test does
-    const mask = (await loadBlacklist())?.blacklist.mask ?? ((s: string) => s);
+    const mask = await loadMask();
     const stored = new Map((await readVectors()).map((r) => [r.itemId, r]));
     const endpoint = await endpointHash(provider.baseURL);
     // Whatever their length: the query's vector says which can be compared (the indexer keeps them to the

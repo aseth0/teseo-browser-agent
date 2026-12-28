@@ -52,7 +52,7 @@ const ask = async (msg: object, sender: object) => {
 describe('the Agents Panel tools, by sender', () => {
   it('a content script is not answered, and starts no tab nor gives any message', async () => {
     expect(await ask({ type: PANEL_ROWS, parent: 'p1' }, PAGE)).toBeUndefined();
-    expect(await ask({ type: PANEL_START, parent: 'p1', agentName: 'X', message: MESSAGE, url: 'https://example.com/', max: 5 }, PAGE)).toBeUndefined();
+    expect(await ask({ type: PANEL_START, parent: 'p1', agentName: 'X', message: MESSAGE, max: 5 }, PAGE)).toBeUndefined();
     expect(await ask({ type: PANEL_SEND, parent: 'p1', row: 'c1', message: MESSAGE }, PAGE)).toBeUndefined();
     expect(create).not.toHaveBeenCalled();
     expect(dispatch).not.toHaveBeenCalled();
@@ -60,7 +60,9 @@ describe('the Agents Panel tools, by sender', () => {
 
   it('the background is answered', async () => {
     expect(await ask({ type: PANEL_ROWS, parent: 'p1' }, BACKGROUND)).toMatchObject({ rows: [{ row: 'c1' }] });
-    expect(await ask({ type: PANEL_START, parent: 'p1', agentName: 'X', message: MESSAGE, url: 'https://example.com/', max: 5 }, BACKGROUND)).toHaveProperty('row');
-    expect(create).toHaveBeenCalledOnce();
+    expect(await ask({ type: PANEL_START, parent: 'p1', agentName: 'X', message: MESSAGE, max: 5 }, BACKGROUND)).toHaveProperty('row');
+    // Its row, with no page: no tab until its agent opens one of its own.
+    expect(create).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledWith({ type: 'add', row: expect.not.objectContaining({ tabId: expect.anything() }) });
   });
 });

@@ -11,7 +11,7 @@ import { Popover } from '../../ui/Popover';
 import type { SettingsUpdate } from '../../ui/useSettings';
 import { modelKey } from '../../core/util';
 import { useSettingsContext } from '../../ui/settings-context';
-import { isEnter } from '../../ui/enter';
+import { isEnter } from '../../look/enter';
 
 type ModelList = { status: 'loading' } | { status: 'ok'; models: ModelInfo[] } | { status: 'error' };
 

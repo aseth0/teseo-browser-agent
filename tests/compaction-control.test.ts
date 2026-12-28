@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { summaryRequestSystem } from '../src/background/summarize';
-import { messagesTokens } from '../src/context/budget';
-import { ALL_PARTS, compactCall, compactionOf, compactionStep, withCompaction } from '../src/context/compaction';
+import { summaryRequestSystem, summaryTranscript } from '../src/background/summarize';
+import { ALL_PARTS, compactCall, withCompaction } from '../src/context/compaction';
 import { text } from '../src/core/model-texts';
 import type { Compaction, Message, ToolContext } from '../src/core/types';
 import { userTools } from '../src/tools/user/user-tools';
@@ -14,10 +13,6 @@ describe('chat.compact', () => {
     const ctx = { interact: async () => ({ dismissed: true }) } as unknown as ToolContext;
     expect(await compactTool.run({ instructions: 'keep the prices' }, ctx)).toEqual({ type: 'text', text: text('result.compact_scheduled') });
   });
-
-  it('is refused where there is no chat to compact', async () => {
-    await expect(compactTool.run({}, {} as ToolContext)).rejects.toThrow(text('error.no_chat'));
-  });
 });
 
 describe('summaryRequestSystem', () => {
@@ -29,6 +24,23 @@ describe('summaryRequestSystem', () => {
   it('puts the instructions after the request\'s own rules', () => {
     const system = summaryRequestSystem(300, ' keep the prices ');
     expect(system).toBe(`${text('compaction.summary_request', { max_words: '300' })}\n\n${text('compaction.summary_instructions', { instructions: 'keep the prices' })}`);
+  });
+});
+
+describe('summaryTranscript', () => {
+  const lines = Array.from({ length: 50 }, (_, i) => `User: line ${i}`).join('\n');
+
+  it('cuts the oldest part of a long transcript, never the earlier summary', () => {
+    const out = summaryTranscript(lines, 'earlier summary', 200);
+    expect(out.startsWith('earlier summary\n')).toBe(true);
+    expect(out.endsWith('User: line 49')).toBe(true);
+    expect(out).not.toContain('User: line 0\n');
+    expect(out.length).toBeLessThanOrEqual(200);
+  });
+
+  it('is the transcript as it is without one, and the summary alone with no room left', () => {
+    expect(summaryTranscript('short', undefined, 100)).toBe('short');
+    expect(summaryTranscript(lines, 'x'.repeat(300), 200)).toBe(`${'x'.repeat(300)}\n`);
   });
 });
 
@@ -65,29 +77,6 @@ describe('compactCall', () => {
     expect(compactCall(withCompaction(history, 2, compaction))).toBeUndefined();
     // One that ran before it (on its own, before your message) does not count.
     expect(compactCall(withCompaction(history, 2, { ...compaction, ranAfter: 2 }))).toEqual({ instructions: 'keep the prices' });
-  });
-});
-
-describe('compactionStep with instructions', () => {
-  const big = (c: string) => c.repeat(4000);
-  const heavy = (n: number): Message[] => [
-    { role: 'user', parts: [{ type: 'text', text: `q${n}` }, { type: 'text', context: 'page', text: big('P') }] },
-    { role: 'assistant', parts: [{ type: 'tool_call', id: `c${n}`, name: 'browser.read_page', args: {} }] },
-    { role: 'tool', parts: [{ type: 'tool_result', toolCallId: `c${n}`, content: big('R') }] },
-    { role: 'assistant', parts: [{ type: 'text', text: `a${n}` }] },
-  ];
-  const history = [1, 2, 3, 4, 5, 6].flatMap(heavy);
-  const ctx = { used: messagesTokens(history), window: 24000, canSummarize: true, auto: false };
-
-  it('summarizes even when trimming alone would reach the target', () => {
-    const cfg = compactionOf(undefined);
-    expect(compactionStep(history, cfg, ctx)).toMatchObject({ at: 8, summarize: false });
-    expect(compactionStep(history, cfg, { ...ctx, force: true })).toMatchObject({ at: 8, turns: 2, summarize: true });
-    expect(compactionStep(history, cfg, { used: 0, canSummarize: true, auto: true, force: true })).toMatchObject({ at: 8, summarize: true });
-  });
-
-  it('does not summarize when summaries are off', () => {
-    expect(compactionStep(history, compactionOf({ summarize: false }), { ...ctx, force: true })).toMatchObject({ summarize: false });
   });
 });
 

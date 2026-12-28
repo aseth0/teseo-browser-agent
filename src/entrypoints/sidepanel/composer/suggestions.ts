@@ -8,6 +8,7 @@ import type { ConversationMeta } from '../../../history/store';
 import type { Skill } from '../../../skills/types';
 import type { PageTemplate } from '../../../templates/types';
 import { shortTokens } from '../../../ui/Usage';
+import { plural } from '../../../core/util';
 
 export interface Suggestion {
   label: string;
@@ -51,7 +52,7 @@ function templateSuggestions([, , site = '', view]: RegExpMatchArray, templates:
       .filter((t) => t.name.startsWith(site))
       .map((t) => ({
         label: t.name,
-        detail: `${t.matches.map(shownPattern).join(', ')} · ${t.views.length === 1 ? '1 view' : `${t.views.length} views`}`,
+        detail: `${t.matches.map(shownPattern).join(', ')} · ${plural(t.views.length, 'view')}`,
         insert: `::${t.name}/`,
       }));
   }

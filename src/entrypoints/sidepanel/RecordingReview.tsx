@@ -10,7 +10,7 @@ import { Chip } from '../../ui/Chip';
 import { grouped, reasonOf, reasonsOf, resolved, type Reason } from '../../recording/sensitive';
 import { defaultName, domainsOf, hideNamed, privacySummary, riskyKey, shortChars, valuesOf } from '../../recording/review';
 import { recordingPreview } from '../../recording/block';
-import { hostOf, plural, secondsSince } from '../../core/util';
+import { ellipsis, hostOf, plural, secondsSince } from '../../core/util';
 import { savePendingSecret } from '../../recording/pending-secrets';
 import type { RecordedStep } from '../../recording/step-types';
 import { matchesSearch, parseSearch } from '../../recording/search';
@@ -73,7 +73,7 @@ export function RecordingReview({ recording: r, anotherWaits = false, onChange, 
             <div className="recording-hidden">
               {r.hidden.map((v) => (
                 <Chip key={v} remove={{ label: `Show ${v} again`, title: 'Show it again', onClick: () => onChange(showValue(r, v)) }}>
-                  {r.hiddenNames?.[v] ? `${r.hiddenNames[v]}: ` : ''}{v.length > 40 ? `${v.slice(0, 40)}…` : v}
+                  {r.hiddenNames?.[v] ? `${r.hiddenNames[v]}: ` : ''}{ellipsis(v, 40)}
                 </Chip>
               ))}
             </div>

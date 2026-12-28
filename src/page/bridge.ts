@@ -3,10 +3,11 @@ import { browser } from 'wxt/browser';
 import { actionNote, markPageData, text, type Origin } from '../core/model-texts';
 import { errorText } from '../core/errors';
 import { AccessRequiredError } from '../core/types';
-import { hostOf, sleep } from '../core/util';
+import { hostOf, sleep, withTimeout } from '../core/util';
 import { sendTab } from '../core/runtime';
 import { accessRequest } from './access';
-import { withTimeout } from './in-time';
+import { injectEditorBridge } from './editor-main';
+import { fieldNotesIn } from './field-notes';
 import { isRestrictedUrl } from './permissions';
 import { PAGE_MESSAGE, type PageAction, type PageRequest, type PageResponse, type PageResult } from './protocol';
 
@@ -41,7 +42,7 @@ async function lateError(tabId: number): Promise<PageTimeoutError> {
 // The step, or an error saying why the tab did not answer once the time is up. `req.op === 'pick'`
 // waits for the user, as long as it takes; `'wait'` is given its own time on top.
 async function inTime<T>(tabId: number, step: Promise<T>, op: PageRequest['op'], extraMs = 0): Promise<T> {
-  if (op === 'pick') return step;
+  if (op === 'pick' || op === 'pick-text') return step;
   return withTimeout(step, PAGE_TIMEOUT_MS + extraMs, async () => {
     throw await lateError(tabId);
   });
@@ -67,6 +68,8 @@ async function inject(tabId: number): Promise<void> {
     }
     throw e;
   }
+  // Its half in the page's own world, for code editors (content/code-editor).
+  await inTime(tabId, injectEditorBridge(tabId), 'act');
 }
 
 // Page content is marked with its origin (core/model-texts): the op's own, or the one given
@@ -86,7 +89,9 @@ export async function callPage<R extends PageRequest>(tabId: number, req: R, ori
   if (!res) throw new Error('The page did not respond');
   if (!res.ok) throw new Error(markPageData(res.error)); // it may quote the page (a select's options, its exceptions)
   const marked = origin ?? PAGE_DATA_OPS[req.op];
-  return marked ? markPageData(res.data, marked) : res.data;
+  // The outline's notes on fields in the model's words (only the ops that read the page carry them).
+  const data = marked ? fieldNotesIn(res.data) : res.data;
+  return marked ? markPageData(data, marked) : data;
 }
 
 // The requests whose replies are page content that reaches the model, and their origin.

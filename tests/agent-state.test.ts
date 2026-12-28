@@ -19,6 +19,49 @@ function midTurn(): AgentState {
   return event(s, { type: 'sub', callId: 'k1', agent: 'Helper', event: { type: 'text-delta', text: 'x' } } as BackgroundToPanel);
 }
 
+// The agents started in the background of the chat (background/started-agents) are no turn's.
+describe('agents started in the background', () => {
+  const worker = { row: 'r1', agent: 'Worker', title: 'Compare', state: 'working' as const, since: 1 };
+  const card: BackgroundToPanel = { type: 'confirm', id: 'q1', summary: 'Click', host: 'shop.example.com', agent: 'Worker', row: 'r1' };
+  const withOne = () => event(event(midTurn(), { type: 'agents', agents: [worker] }), card);
+
+  it('are kept as the background last told, and their questions with the turn\'s', () => {
+    const s = withOne();
+    expect(s.started).toEqual([worker]);
+    expect(s.confirmations.map((c) => [c.id, c.row])).toEqual([['u1', undefined], ['q1', 'r1']]);
+  });
+  it('stay, with their questions, when the turn ends, stops or another starts', () => {
+    const ends: Parameters<typeof agentReducer>[1][] = [{ type: 'finish' }, { type: 'stop' }, { type: 'run', history: [user] }];
+    for (const action of ends) {
+      const s = agentReducer(withOne(), action);
+      expect(s.started).toEqual([worker]);
+      expect(s.confirmations.map((c) => c.id)).toEqual(['q1']);
+    }
+    expect(event(withOne(), { type: 'done' }).confirmations.map((c) => c.id)).toEqual(['q1']);
+  });
+  it('a question sent again (a chat that took its session over) is not asked twice', () => {
+    expect(event(withOne(), card).confirmations.filter((c) => c.id === 'q1')).toHaveLength(1);
+  });
+  it('the questions of one that left go with it', () => {
+    const s = event(withOne(), { type: 'agents', agents: [] });
+    expect(s.started).toEqual([]);
+    expect(s.confirmations.map((c) => c.id)).toEqual(['u1']);
+  });
+  it('go with the connection, and with another conversation; not with the same one opened again', () => {
+    const lost = agentReducer({ ...withOne(), busy: false }, { type: 'lost' });
+    expect([lost.started, lost.confirmations.filter((c) => c.row)]).toEqual([[], []]);
+    expect(agentReducer(withOne(), { type: 'load', conversationId: 'c2', history: [] })).toEqual(initialAgentState('c2'));
+    const again = agentReducer(withOne(), { type: 'load', conversationId: 'c1', history: [user] });
+    expect(again.started).toEqual([worker]);
+    expect(again.confirmations.map((c) => c.id)).toEqual(['q1']);
+  });
+  it('their model calls count in the session\'s totals, not in how full the conversation is', () => {
+    const usage = { breakdown: { system: 0, tools: 0, conversation: 10, pageContext: 0, skills: 0, toolResults: 0 }, estimatedOutput: 5 };
+    const s = event(initialAgentState('c1'), { type: 'agent-usage', usage } as BackgroundToPanel);
+    expect([s.usage.calls, s.usage.last]).toEqual([1, undefined]);
+  });
+});
+
 describe('agentReducer', () => {
   it('leaves the state as it is on an event this build does not know (a newer build)', () => {
     const s = midTurn();

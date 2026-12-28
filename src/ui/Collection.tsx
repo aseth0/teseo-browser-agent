@@ -55,9 +55,6 @@ interface TableProps<T> {
   description?: (row: T) => ReactNode;
   descriptionTitle?: (row: T) => string | undefined;
   after?: Column<T>[]; // after Description
-  // Rows in groups, under a heading row each while there is more than one (`group`: its title).
-  group?: (row: T) => string;
-  groupTitle?: (group: string) => string;
   // Its own row around the cells (`lead` is the head of a first cell it adds), e.g. a row that is dragged.
   row?: (row: T, index: number, cells: ReactNode) => ReactNode;
   lead?: Omit<Column<never>, 'cell'>;
@@ -70,8 +67,6 @@ interface TableProps<T> {
 export function CollectionTable<T>(props: TableProps<T>) {
   const { rows, name, select } = props;
   const { failed, attempt } = useAttempt();
-  const groups = props.group ? [...new Set(rows.map(props.group))] : [''];
-  const width = 3 + Number(!!select) + Number(!!props.lead) + Number(!!props.description) + (props.columns?.length ?? 0) + (props.after?.length ?? 0);
   const choosable = select ? rows.filter((r) => !select.cannot(r)).map(props.rowKey) : [];
   const chosen = choosable.filter((k) => select?.selected.has(k)).length;
   const cells = (r: T) => {
@@ -124,20 +119,11 @@ export function CollectionTable<T>(props: TableProps<T>) {
           </tr>
         </thead>
         <tbody>
-          {groups.map((g) => {
-            const inGroup = props.group ? rows.filter((r) => props.group!(r) === g) : rows;
-            return (
-              <Fragment key={g}>
-                {groups.length > 1 && <tr><th colSpan={width} className="custom-group-title">{props.groupTitle?.(g) ?? g}</th></tr>}
-                {inGroup.map((r) => {
-                  const index = rows.indexOf(r);
-                  return props.row
-                    ? <Fragment key={props.rowKey(r)}>{props.row(r, index, cells(r))}</Fragment>
-                    : <tr key={props.rowKey(r)} className={props.isOn(r) ? undefined : 'off'}>{cells(r)}</tr>;
-                })}
-              </Fragment>
-            );
-          })}
+          {rows.map((r, index) =>
+            props.row
+              ? <Fragment key={props.rowKey(r)}>{props.row(r, index, cells(r))}</Fragment>
+              : <tr key={props.rowKey(r)} className={props.isOn(r) ? undefined : 'off'}>{cells(r)}</tr>,
+          )}
         </tbody>
       </table>
       {failed && <p className="error-text" role="alert">{failed}</p>}

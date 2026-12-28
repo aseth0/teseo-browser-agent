@@ -54,6 +54,10 @@ The selected text an action takes is cut to 1,000 characters too; a text typed i
 go to the model as page content, apart from your prompt, as untrusted. Its tool can also be
 `browser.get_page_text`: its answer then goes with the prompt, cut at **Settings → Limits → Page text**.
 
+Before its tool runs, an action's arguments are checked as the chat's are: a value from the page comes as text and
+is read as the parameter takes it (`5` as a number, `["a", "b"]` as a list, `true` as yes), and one that still
+does not fit stops the action, its card saying which argument and why, with nothing run.
+
 ### Beside the selected text
 
 An action that takes a text or the selected text, on a click, can also show **beside the selected text**: tick

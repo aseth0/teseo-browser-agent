@@ -13,6 +13,20 @@ export function pagePlan(total: number, part: number, room: number): { tops: num
 export const leftOutNote = (n: number, max: number): string =>
   `${n === 1 ? '1 part' : `${n} parts`} of the page left out: at most ${max} images per message (Settings → Limits).`;
 
+// Where the chat for a tab opens, the one rule of every opener (background/open-chat, widget/no-panel):
+// - the one on its page while it floats there, or is the only one the tab can have (`onPage`:
+//   background/floating-tabs chatOnPage);
+// - in a window without a side panel (an installed app's, a popup: `noPanel`), floated on its page when
+//   it floats there (`floats`: not where the page shows no widget or lets no frame run), else full
+//   screen in a tab;
+// - else the side panel (chatTarget: which one).
+export type ChatPlace = 'panel' | 'floating' | 'full';
+export function chatPlace({ onPage, noPanel, floats }: { onPage: boolean; noPanel: boolean; floats: boolean }): ChatPlace {
+  if (onPage) return 'floating';
+  if (!noPanel) return 'panel';
+  return floats ? 'floating' : 'full';
+}
+
 // Which chat gets a capture or a widget's handoff: the one floating on the tab, as it is; otherwise the
 // side panel, opened in the pin's mode: the window's, or with the pin off the tab's own. The pin not
 // known yet (undefined): either of them.

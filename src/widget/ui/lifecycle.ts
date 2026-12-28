@@ -1,16 +1,16 @@
 // The page widget over the page's life: its actions asked again when they change or the page moves
 // to another URL (SPAs), while it is shown on the site (started); stopped, nothing of it runs or asks
-// (hidden with its ✕, or the extension reloaded or updated under the page).
+// (hidden with its ✕, or the extension reloaded or updated under the page). The background tells it when
+// its actions or the widget's settings change (core/page-values).
 import { browser } from 'wxt/browser';
 import { askRuntime } from '../../core/runtime';
-import { WIDGET_SETTINGS_KEY } from '../../storage/keys';
-import { onStorageChanged } from '../../storage/watch';
-import { ACTIONS_KEY, WIDGET_ACTIONS } from '../protocol';
+import { onPageValuesChanged } from '../../core/page-values';
+import { WIDGET_ACTIONS } from '../protocol';
 import type { createBubble } from './bubble';
 import type { createCard } from './card';
 import type { FloatingChat } from './floating-chat';
 import type { createLoads } from './loads';
-import type { WidgetHost, WidgetState } from './state';
+import { cannotFloat, type WidgetHost, type WidgetState } from './state';
 import type { createSpeakSelection } from './speak-selection';
 import type { createTheme } from './theme';
 
@@ -59,6 +59,7 @@ export function createLifecycle(s: WidgetState, { render }: Pick<WidgetHost, 're
   const update = async () => {
     const reply = await askRuntime({ type: WIDGET_ACTIONS }, 'widget');
     if (!started) return false; // stopped meanwhile: it builds nothing
+    s.noPanel = !!reply?.noPanel;
     const next = reply?.actions ?? [];
     const shown = next.length > 0 || !!reply?.always; // the bubble alone opens the chat
     if (JSON.stringify(next) === JSON.stringify(s.actions) && !!s.host === shown) return false;
@@ -71,7 +72,7 @@ export function createLifecycle(s: WidgetState, { render }: Pick<WidgetHost, 're
     }
     if (!s.host) {
       bubble.build();
-      if (reply?.floating && !s.noFloating) void chat.show(); // open in this tab before the page reloaded
+      if (reply?.floating && !cannotFloat(s)) void chat.show(); // open in this tab before the page reloaded
     }
     bubble.fillMenu();
     if (!s.pop.hidden && !s.actions.some((a) => a.id === s.menu.querySelector<HTMLElement>('.act.on')?.dataset.action)) card.close();
@@ -82,10 +83,10 @@ export function createLifecycle(s: WidgetState, { render }: Pick<WidgetHost, 're
 
   let url = location.href;
   let watch: ReturnType<typeof setInterval> | undefined;
-  let offStorage: (() => void) | undefined;
-  const onStorage = (changes: Record<string, unknown>, area: string) => {
-    if (area === 'local' && (ACTIONS_KEY in changes || WIDGET_SETTINGS_KEY in changes)) void refresh();
-    if (area === 'local' && WIDGET_SETTINGS_KEY in changes) void theme.load().then(() => (speak.follow(), bubble.followSettings()));
+  let offChanges: (() => void) | undefined;
+  const onChanged = (changed: string[]) => {
+    void refresh();
+    if (changed.includes('widgetSettings')) void theme.load().then(() => (speak.follow(), bubble.followSettings()), (e: unknown) => !cutOff() && console.error('[widget]', e));
   };
   // Shown on the site: its actions asked, built, and their loads run, as on a page just loaded.
   const start = () => {
@@ -98,7 +99,7 @@ export function createLifecycle(s: WidgetState, { render }: Pick<WidgetHost, 're
       url = location.href;
       void refresh().then((changed) => !changed && loads.run()); // the same actions, another ticket or repository
     }, URL_WATCH_MS);
-    offStorage = onStorageChanged(onStorage);
+    offChanges = onPageValuesChanged(['widgetActions', 'widgetSettings'], onChanged);
     speak.start();
     return refresh();
   };
@@ -109,8 +110,8 @@ export function createLifecycle(s: WidgetState, { render }: Pick<WidgetHost, 're
     started = false;
     clearInterval(watch);
     watch = undefined;
-    offStorage?.();
-    offStorage = undefined;
+    offChanges?.();
+    offChanges = undefined;
     speak.stop();
     loads.drop();
     s.running?.abort();

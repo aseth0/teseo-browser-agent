@@ -8,7 +8,9 @@ import { resolveThinkingParam, thinkingBody } from '../providers/thinking';
 import type { Skill } from '../skills/types';
 import type { Settings } from '../storage/settings';
 import { activeTarget, thinkingLevel } from '../storage/settings-select';
-import { toWireName } from '../core/tool-registry';
+import { LIMIT_FILLS, toolInfoOf, toWireName } from '../core/tool-registry';
+import { readMoreTool } from '../tools/read-more';
+import { withReadOn } from '../session-store/offer';
 import { toOpenAITools } from '../providers/wire';
 import { toolGroupLabel } from './Tools';
 import { toolGroup } from '../core/tool-groups';
@@ -20,10 +22,12 @@ import { memoryFor, type MemoryItem } from '../memory/store';
 import { repeatableAmong } from '../context/in-run';
 import { requestView } from '../context/request-view';
 import type { RequestViewOf } from '../context/request-view';
+import type { AutoInjectKind } from '../context/auto-inject';
 import { hasCreateGroup } from '../agents/builtins';
 import type { Message } from '../core/types';
 import { heldSkills, offeredOnDemand, onDemandGroups } from '../tools/load';
-import { heldFor } from '../tools/match';
+import { groupsFor } from '../tools/match';
+import { numberText } from '../core/util';
 
 // The request fields besides messages and tools, as the chat would send them: the active model
 // and its thinking level.
@@ -40,30 +44,47 @@ const offeredTools = (catalog: ToolInfo[], settings: Settings, skills: Skill[]) 
   return catalog.filter((t) => !excluded.has(t.name));
 };
 
-export const toSpec = (t: ToolInfo & { ownText?: boolean }) => ({ name: toWireName(t.name), description: t.ownText ? t.description : toolDescription(t.name, t.description), inputSchema: t.inputSchema });
+// A tool of the catalog as the run sends it (core/tool-registry toolSpec): the catalog gives it without its
+// functions, so a description's placeholders for Settings → Limits are filled by its name here.
+export const toSpec = (t: ToolInfo & { ownText?: boolean }) => {
+  const description = t.ownText ? t.description : toolDescription(t.name, t.description);
+  return { name: toWireName(t.name), description: LIMIT_FILLS[t.name]?.(description) ?? description, inputSchema: t.inputSchema };
+};
 
 // What a request is built from, as an agent sees it (none: Default), like the background builds it:
-// its settings, skills and site templates, the tools it is offered (agents.ask filled with those it
+// its settings, skills and site templates, the tools it is offered (agent.ask filled with those it
 // may ask), whether it may ask any (the system prompt says so), its memory items and what it may do with them.
-// `panel`: in a chat of the Agents Panel the user started (the panel's tools too, agents/panel).
+// The tools that read on after a cut as the run offers them (session-store/offer), and whether the
+// session store is on for it (`sessionStore`, for buildSystemPrompt).
+// `panel`: in a chat of the Agents Panel the user started (the panel's tools in place of agent.ask: true),
+// or in any other chat ('chat': both, the agents started working in its background; agents/panel).
+// Outside a chat (Settings' previews): as the side panel's, 'chat'.
 // `history`: the conversation so far, for the groups on demand it loaded (tools/load), and the skills
 // the system prompt leaves out meanwhile (`heldSkills`, for buildSystemPrompt).
-export function requestAs(agent: AgentProfile | undefined, settings: Settings, all: { skills: Skill[]; templates: PageTemplate[]; catalog: ToolInfo[]; agents: AgentProfile[]; memory: MemoryItem[] }, panel = false, history: Message[] = []) {
+// `skip`: what the chat's ✨ menu left out of the conversation (the session store among them).
+export interface RequestAsOptions {
+  panel?: boolean | 'chat';
+  history?: Message[];
+  skip?: readonly AutoInjectKind[];
+}
+export function requestAs(agent: AgentProfile | undefined, settings: Settings, all: { skills: Skill[]; templates: PageTemplate[]; catalog: ToolInfo[]; agents: AgentProfile[]; memory: MemoryItem[] }, { panel = 'chat', history = [], skip }: RequestAsOptions = {}) {
   const seen = seenBy(agent, settings, all.skills, all.templates);
   const callable = callableAgents(agent, all.agents, settings);
-  const tools = offeredTools(withPanel(withAsk(agentOffers(agent, all.catalog, all.agents), callable), panel && callable.length > 0), seen.settings, seen.skills);
+  const read = withReadOn(withPanel(withAsk(agentOffers(agent, all.catalog, all.agents), callable), callable.length > 0 && panel), settings, skip, toolInfoOf(readMoreTool()));
+  const tools = offeredTools(read.tools, seen.settings, seen.skills);
   const onDemand = onDemandGroups(settings, tools, { create: hasCreateGroup(agent), skills: seen.skills });
   // With the tool groups your last message did not match held back too, as the run did (tools/match).
-  const groups = [...onDemand, ...heldFor(history, tools, onDemand)];
-  const offered = offeredOnDemand(tools, history, groups) as ToolInfo[];
-  return { ...seen, offered, specs: offered.map((t) => panelSpec(askSpec(toSpec(t), callable), callable)), asks: callable.length > 0, memory: memoryFor(all.memory, agent?.id), memoryOpts: memoryPromptOptions(seen.settings, agent), heldSkills: heldSkills(groups, history) };
+  const groups = groupsFor(history, tools, onDemand, seen.settings);
+  const offered = offeredOnDemand(tools, history, groups, seen.settings) as ToolInfo[];
+  return { ...seen, offered, specs: offered.map((t) => panelSpec(askSpec(toSpec(t), callable), callable, panel === 'chat' ? 'chat' : 'panel')), asks: callable.length > 0, memory: memoryFor(all.memory, agent?.id), memoryOpts: memoryPromptOptions(seen.settings, agent), heldSkills: heldSkills(groups, history), sessionStore: read.store };
 }
 
 // What a request carries of its conversation, as the run builds it (context/request-view), with
 // `offered` the tools whose results cannot be had again by calling them again.
-export function viewFor(settings: Settings, offered: ToolInfo[]): RequestViewOf {
+// `skip`: what the chat's ✨ menu left out of the conversation (the session store among them).
+export function viewFor(settings: Settings, offered: ToolInfo[], skip?: readonly AutoInjectKind[]): RequestViewOf {
   const repeatable = repeatableAmong(offered);
-  return (system, history) => requestView(settings, system, history, { repeatable });
+  return (system, history) => requestView(settings, system, history, { repeatable, skip });
 }
 
 // The tools offered, by group (as the tools menu groups them), with what their definitions weigh:
@@ -90,5 +111,5 @@ export function toolGroupSizes(tools: ToolInfo[], { perTool = false } = {}): Too
 
 export const labelled = (items: [string, string][]) => items.map(([label, t]) => `--- ${label} ---\n${t}`).join('\n\n');
 
-export const tokensLabel = (n: number) => `~${n.toLocaleString('en-US')} tokens`;
+export const tokensLabel = (n: number) => `~${numberText(n)} tokens`;
 export const textTokens = (s: string) => tokensLabel(estimateTokens(s));

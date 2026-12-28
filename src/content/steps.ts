@@ -1,10 +1,10 @@
 // The page side of a tabs-and-mouse recording (recording/devtools): the user's clicks and typing, as
 // the elements' descriptions and the text typed. Only events the user made (trusted); never the text of
 // a password, card, one-time-code or secret-named field.
-import { namedLike, SECRET_FIELDS, SECRET_KEY } from '../recording/recording';
+import { namedLike, SECRET_FIELDS, SECRET_KEY } from './secret-shapes';
 import type { RecordedStep } from '../recording/step-types';
 import { describeElement } from './a11y-names';
-import { reasonOf } from '../recording/sensitive';
+import { reasonOf } from './value-kind';
 
 const TYPING_REST_MS = 500;
 

@@ -7,7 +7,7 @@
 //   matching: none of them is offered.
 // Only some groups are matched (`filterable`): web, history, bookmarks, the custom tools (each section,
 // and those without one) and each MCP server. The others are always offered: the browser's, the ones
-// that ask the user, memory, skills, site templates, speech and the agents' (agents.ask, panel.*), as
+// that ask the user, memory, skills, site templates, speech and the agents' (agent.ask, agent.start, agent.wait, agent.send), as
 // the system prompt or the loop rely on them; and so are the page's own (WebMCP), tools.load and
 // tools.read_more, the tools that manage custom tools and page actions, a server set "on demand" (it
 // has its own line in tools.load) and a tool the message mentions ($tool). A group offered for a
@@ -16,14 +16,15 @@
 import { toolDescription } from '../core/texts/registry';
 import { text } from '../core/model-texts';
 import { TOOL_MATCH_SOURCE } from '../core/sources';
-import { toolGroup, toolGroupLabel } from '../core/tool-groups';
+import { customGroupId, toolGroup, toolGroupLabel } from '../core/tool-groups';
 import { toWireName } from '../core/tool-registry';
 import type { Message, Tool, ToolMatch } from '../core/types';
 import type { ContextItem } from '../core/messages';
 import { mcpGroup, mcpServerOf } from '../core/mcp-keys';
 import { indexTexts, scored } from '../search/bm25';
 import type { Settings } from '../storage/settings-types';
-import { loadedGroups, mcpLine, someNames, type OnDemandGroup } from './load';
+import { builtinLine, loadedGroups, mcpLine, someNames, type OnDemandGroup } from './load';
+import { turnGroups } from './load-names';
 
 export type ToolMatchMode = 'all' | 'recommend' | 'matching';
 // The match by words the message's best tool needs (the floor), in % of the message's words: lower lets one
@@ -70,6 +71,7 @@ export function meaningCuts(scores: number[], level: MeaningLevel): GroupMeaning
   return { matching: best - MEANING_LEVELS[level] * spread, recommend: best - MEANING_RECOMMEND_WITHIN * spread };
 }
 
+// Not 'background' (background.*): a task started earlier needs them whatever the message says.
 const FILTERABLE = new Set(['web', 'history', 'bookmarks', 'custom']);
 export const filterable = (group: string) => FILTERABLE.has(group) || group.startsWith('custom:') || !!mcpServerOf(group);
 // Listed under the custom tools, but they manage what you make (custom tools, page actions): not matched.
@@ -96,9 +98,10 @@ const shortName = (t: Listed) => {
 };
 const asWords = (name: string) => name.replace(/[._-]+/g, ' ');
 
-// The servers on demand (their own line in tools.load), never matched, by their groups ("mcp:<name>").
-export const onDemandServers = (settings: Pick<Settings, 'mcpServers'>): Set<string> =>
-  new Set((settings.mcpServers ?? []).filter((s) => s.onDemand).map((s) => mcpGroup(s.name)));
+// The servers and the custom tools' groups on demand (their own line in tools.load), never matched, by
+// their groups ("mcp:<name>", "custom:<name>").
+export const onDemandServers = (settings: Pick<Settings, 'mcpServers' | 'customToolGroups'>): Set<string> =>
+  new Set([...(settings.mcpServers ?? []).filter((s) => s.onDemand).map((s) => mcpGroup(s.name)), ...(settings.customToolGroups ?? []).filter((g) => g.onDemand).map((g) => customGroupId(g.name))]);
 // The servers with a choice of their own (Settings → MCP servers), which Settings → Tools → Matching does not decide.
 export const ownChoiceServers = (settings: Pick<Settings, 'mcpServers'>): Set<string> =>
   new Set((settings.mcpServers ?? []).filter((s) => !s.onDemand && s.matching).map((s) => mcpGroup(s.name)));
@@ -114,9 +117,13 @@ const MODES_OF: Partial<Record<string, ToolMatchMode>> = { always: 'all', recomm
 export const matchesAny = (settings: Pick<Settings, 'tools' | 'mcpServers'>) =>
   toolMatchMode(settings) !== 'all' || (settings.mcpServers ?? []).some((s) => !s.onDemand && (s.matching === 'recommend' || s.matching === 'matching'));
 
-// What each server is for, in your words (its panel in Settings → MCP servers), by its group.
-export const serverAbouts = (settings: Pick<Settings, 'mcpServers'>): Map<string, string> =>
-  new Map((settings.mcpServers ?? []).flatMap((s) => (s.about?.trim() ? [[mcpGroup(s.name), s.about.trim()] as [string, string]] : [])));
+// What each server is for, in your words (its panel in Settings → MCP servers), and each custom tools'
+// group (its panel in Settings → Custom tools), by its group.
+export const serverAbouts = (settings: Pick<Settings, 'mcpServers' | 'customToolGroups'>): Map<string, string> =>
+  new Map([
+    ...(settings.mcpServers ?? []).flatMap((s) => (s.about?.trim() ? [[mcpGroup(s.name), s.about.trim()] as [string, string]] : [])),
+    ...(settings.customToolGroups ?? []).flatMap((g) => (g.about?.trim() ? [[customGroupId(g.name), g.about.trim()] as [string, string]] : [])),
+  ]);
 // The name a group's own description is matched under, as if one of its tools (never offered).
 export const aboutName = (group: string) => `${group}#about`;
 const isAbout = (name: string) => name.endsWith('#about');
@@ -285,7 +292,6 @@ export const alwaysGroups = (tools: Pick<Tool, 'source' | 'group'>[], matched: M
   return [...new Set(tools.map(toolGroup))].filter((id) => !ids.has(id));
 };
 
-const namesOf = (g: MatchGroup) => someNames(g.tools.map(toWireName));
 // A recommended group's tools: those the message matches, best first, then the others; as declared when
 // it passed by meaning only.
 const recommendedNames = (g: MatchGroup, matched: string[] = []) => someNames([...matched, ...g.tools.filter((t) => !matched.includes(t))].map(toWireName));
@@ -308,7 +314,9 @@ export function heldGroups(match: ToolMatch | undefined, groups: MatchGroup[]): 
     .filter((g) => held.has(g.id))
     .map((g) => {
       const server = mcpServerOf(g.id);
-      return { id: g.id, tools: g.tools, what: () => (server ? mcpLine(server, g.tools) : text('tools.load_builtin', { label: g.label, tools: namesOf(g) })) };
+      // What the server, or the custom tools' group, is for, when the groups were made with it (matchGroups' `about`).
+      const about = g.each.find((e) => e.name === aboutName(g.id))?.about;
+      return { id: g.id, tools: g.tools, what: () => (server ? mcpLine(server, g.tools, about) : builtinLine(g.label, g.tools, about)) };
     });
 }
 
@@ -317,7 +325,15 @@ export const typedIn = (m: Message | undefined) => (m?.parts ?? []).map((p) => (
 
 // The groups held back for the last of your messages, as it was decided (Message.toolMatch): for the
 // previews, which build the request as the run did.
-export function heldFor(history: Message[], tools: Listed[], onDemand: { id: string }[]): OnDemandGroup[] {
+// `about`: what each server is for (serverAbouts), which its line says.
+export function heldFor(history: Message[], tools: Listed[], onDemand: { id: string }[], about?: ReadonlyMap<string, string>): OnDemandGroup[] {
   const last = history.findLast((m) => m.role === 'user');
-  return heldGroups(last?.toolMatch, matchGroups(tools, new Set(onDemand.map((g) => g.id))));
+  return heldGroups(last?.toolMatch, matchGroups(tools, new Set(onDemand.map((g) => g.id)), { about }));
+}
+
+// The groups on demand for the last of your messages, as the run had them (background/agent-run): those of
+// the agent and those held back, by name those Only matching offered in full (tools/load-names turnGroups).
+export function groupsFor(history: Message[], tools: Listed[], onDemand: OnDemandGroup[], settings: Settings): OnDemandGroup[] {
+  const own = onDemand.filter((g) => !g.derived);
+  return turnGroups(onDemand, heldFor(history, tools, own, serverAbouts(settings)), history.findLast((m) => m.role === 'user')?.toolMatch, settings);
 }

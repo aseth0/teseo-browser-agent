@@ -1,4 +1,4 @@
-// Settings → Chromium DevTools: more fields to mask in browser.screenshot on the engine, one "host selector" per
+// Settings → Chromium DevTools: more fields to mask in devtools.screenshot, one "host selector" per
 // line ("#" starts a comment). A line's host covers its subdomains too.
 export function maskSelectorsFor(rules: string | undefined, host: string): string[] {
   const selectors: string[] = [];

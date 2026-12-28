@@ -42,7 +42,8 @@ export interface Pieces {
   autoAttach?: string; // what the auto-attach found, when it attached nothing
 }
 
-const NOTHING_ATTACHED: Record<'off' | 'unreadable' | 'unknown', string> = {
+const NOTHING_ATTACHED: Record<'off' | 'unreadable' | 'none' | 'unknown', string> = {
+  none: 'Nothing attached: the chat had no page (None), and no site skill, template or mention applied.',
   off: 'Nothing attached: "Page" was off, and no site skill, template or mention applied.',
   unreadable: 'Nothing attached: the tab could not be read, and no site skill, template or mention applied.',
   unknown: 'Nothing attached: no page block, site skill, template or mention.',

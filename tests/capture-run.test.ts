@@ -27,7 +27,7 @@ vi.mock('wxt/browser', () => ({ browser: { tabs, sidePanel, scripting: { execute
 let floating = false;
 let shown = false; // the window's side panel shows, where opening it would close it (background/panel-windows)
 // What the background gives it (background/capture-host).
-const deps = { floatingNow: () => floating, panelFollowsNow: () => true, panelShownIn: () => shown, settingsNow: async () => ({}) };
+const deps = { chatOnPage: () => floating, panelFollowsNow: () => true, panelShownIn: () => shown, settingsNow: async () => ({}) };
 const withDebugger = vi.fn(async () => {
   throw new Error('Chromium DevTools tools are off');
 });
@@ -111,11 +111,13 @@ describe('a capture into the chat floating on the tab', () => {
 });
 
 describe('a section', () => {
-  it('cancelled (Esc): nothing handed over, the widget shown again', async () => {
+  it('cancelled (Esc): nothing handed over nor asked, the widget shown again', async () => {
     executeScript.mockImplementation(async (o: { func: { name: string } }) => (await settle(o)) ?? [{ result: null }]);
     await startCapture('section', tab, {}, deps);
     expect(session.set).not.toHaveBeenCalled();
     expect(calls.at(-1)).toBe('hide:false');
+    expect(asked).toEqual([]);
+    expect(sidePanel.open).not.toHaveBeenCalled();
   });
   const area = { x: 1, y: 2, width: 30, height: 40, viewport: 1000 };
   const dragged = () => executeScript.mockImplementation(async (o: { func: { name: string } }) => (await settle(o)) ?? [{ result: area }]);
@@ -139,12 +141,6 @@ describe('a section', () => {
     await startCapture('section', tab, {}, deps);
     expect(calls.slice(-2)).toEqual(['set', WIDGET_FLOAT]);
     expect(asked).toEqual([]);
-  });
-  it('cancelled: nothing asked', async () => {
-    executeScript.mockImplementation(async (o: { func: { name: string } }) => (await settle(o)) ?? [{ result: null }]);
-    await startCapture('section', tab, {}, deps);
-    expect(asked).toEqual([]);
-    expect(sidePanel.open).not.toHaveBeenCalled();
   });
   it('captured but failed: the note handed over, the chat asked for all the same', async () => {
     dragged();

@@ -11,9 +11,12 @@ import { useAttempt } from './useAttempt';
 import { LucideIcon } from './LucideIcon';
 import { Pin, Trash2 } from 'lucide';
 import { retentionLimit } from '../storage/retention';
-import { agentNames, applyRetention, retentionCount, deleteAllConversations, deleteConversations, exportAll, historyBytes, importAll, listConversations, setPinned, type ConversationMeta } from '../history/store';
+import { agentNames, applyRetention, retentionCount, deleteAllConversations, deleteConversations, exportAll, historyBytes, importAll, listConversations, setPinned, type Conversation, type ConversationMeta } from '../history/store';
 import { rankSaved, wholeOf } from '../history/search';
 import { snippetOf } from '../history/read';
+import { cardUnits, excerptOf, pickUnits, withCalls, type CardUnit } from '../history/card';
+import { refWhat, savedTurns } from '../history/turns';
+import { semanticTarget } from '../memory/semantic';
 import { Snippet } from './Snippet';
 import { InlineConfirm } from './InlineConfirm';
 import { useConversationsVersion } from './useConversations';
@@ -25,10 +28,11 @@ import { MentionsFold } from './MentionsFold';
 import { PageModelTexts } from './PageModelTexts';
 import type { SectionProps as Props } from './useSettings';
 import { errorText } from '../core/errors';
-import { isEnter } from './enter';
+import { isEnter } from '../look/enter';
 import { TitleLinks } from './TitleLinks';
 import { historyOn } from '../storage/settings-select';
 import { SectionTop } from './SectionTop';
+import { numberText } from '../core/util';
 
 const NO_CHANGES = () => () => undefined; // a change is a new version
 const NOT_READ: [ConversationMeta[] | undefined, number | undefined] = [undefined, undefined];
@@ -90,7 +94,7 @@ export function HistorySection({ settings, onChange }: Props) {
       <SectionHead title="History" about="Your conversations, saved in this browser only after every turn, with the page content they carried (not screenshots). Open them from the clock button of the side panel."
         toggle={{ label: 'Save conversations', on: historyOn(settings), onChange: (enabled) => set({ enabled }) }} />
       <StatStrip stats={[
-        { label: 'Conversations', value: list ? count.toLocaleString('en-US') : '–', sub: list ? `${list.filter((c) => c.pinned).length} pinned` : undefined },
+        { label: 'Conversations', value: list ? numberText(count) : '–', sub: list ? `${list.filter((c) => c.pinned).length} pinned` : undefined },
         { label: 'Space used', value: bytes === undefined ? '–' : size(bytes) },
         { label: 'Kept', value: <span className="stat-text">{kept || 'Until you delete them'}</span>, sub: kept ? 'Pinned ones stay' : undefined },
       ]} />
@@ -181,9 +185,16 @@ function HistoryMatching({ settings, onChange }: Props) {
         <AutoAttachCard auto={auto} defaults={AUTO_DEFAULTS} onChange={setAuto} label="Attach the saved conversations your message matches well enough on their own"
           about="Your message → the saved conversations">
           <ScopeField auto={auto} onChange={setAuto} />
+          <AttachAsField auto={auto} onChange={setAuto} />
+          <MeaningCheck settings={settings} auto={auto} onChange={setAuto} />
         </AutoAttachCard>
       </MatchCards>
-      <p className="hint">Each one cut to Settings → Limits. Under your message, a small clock pill says how many went (a click lists them).</p>
+      <p className="hint">
+        As a card, each goes as its title, id and date with the few pieces your message matches, cut around what matches and named by
+        their turn (t4) and, a tool result or a file, its reference (s7); the model reads on with <code>history__read</code>, a reference
+        only once you confirm it. Whole, it goes by its turns from the start, each result by its reference, cut to Settings → Limits. Under your message, a small clock pill says
+        how many went (a click lists them).
+      </p>
     </>
   );
 }
@@ -192,6 +203,7 @@ function HistoryMatching({ settings, onChange }: Props) {
 // what would go with it.
 function HistoryTry({ settings }: Pick<Props, 'settings'>) {
   const auto = settings.history?.autoAttach ?? {};
+  const asCard = (auto.attach ?? AUTO_DEFAULTS.attach) === 'card';
   const version = useConversationsVersion();
   const search = async (query: string) => {
     const { ranked: found, loaded } = await rankSaved(query, { unseen: ATTACH_UNSEEN });
@@ -207,7 +219,7 @@ function HistoryTry({ settings }: Pick<Props, 'settings'>) {
           match,
           never: (auto.scope ?? AUTO_DEFAULTS.scope) === 'pinned' && !conv.pinned ? 'not pinned (Among, above)' : undefined,
           title: <>{conv.pinned && '📌 '}<TitleLinks title={conv.title} /></>,
-          detail: full && <Snippet text={snippetOf(full, query)} query={query} prefix={false} />,
+          detail: full && (asCard ? <CardLines conv={full} query={query} /> : <Snippet text={snippetOf(full, query)} query={query} prefix={false} />),
         };
       }),
     };
@@ -215,7 +227,26 @@ function HistoryTry({ settings }: Pick<Props, 'settings'>) {
   return (
     <AttachPlayground auto={auto} defaults={AUTO_DEFAULTS} search={search} refresh={version}
       nouns={['conversation', 'conversations']} searchLabel="Try a search"
-      hint="A message as you would send it: how well each saved conversation matches, against the card above, and which would go with it." />
+      hint={`A message as you would send it: how well each saved conversation matches, against the card above, and which would go with it${asCard ? ', with the turns its card would show (by words)' : ''}.`} />
+  );
+}
+
+// As a card would show them (history/card): the pieces your message matches, by words, each by its turn
+// (and a result or a file by its reference), a result after its call.
+function CardLines({ conv, query }: { conv: Conversation; query: string }) {
+  const t = savedTurns(conv.history);
+  const { units } = cardUnits(conv, t);
+  const refs = new Map(t.refs.map((r) => [r.id, r]));
+  const who = (u: CardUnit) => (u.who === 'user' ? 'You' : u.who === 'ref' ? `${u.ref} · ${refWhat(refs.get(u.ref!)!)}` : 'Answer');
+  return (
+    <ul className="history-card-lines">
+      {withCalls(units, pickUnits(units, query)).map((u) => (
+        <li key={u.key}>
+          <span className="muted">t{u.turn} · {who(u)}: </span>
+          {u.who === 'call' ? <span className="muted">called {u.text}</span> : <Snippet text={excerptOf(u.text, query)} query={query} prefix={false} cut={false} />}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -228,6 +259,27 @@ const ScopeField = ({ auto, onChange }: { auto: AutoAttach; onChange: (change: P
   </label>
 );
 
+// As a card of the messages that match (history/card, the default) or whole, from its start.
+const AttachAsField = ({ auto, onChange }: { auto: AutoAttach; onChange: (change: Partial<AutoAttach>) => void }) => (
+  <label>Attach as
+    <select value={auto.attach ?? AUTO_DEFAULTS.attach} onChange={(e) => onChange({ attach: e.target.value as 'card' | 'whole' })}>
+      <option value="card">The messages that match (a card)</option>
+      <option value="whole">The whole conversation, cut to its limit</option>
+    </select>
+  </label>
+);
+
+// A card's pieces by meaning too (history/card-meaning), with Memory's Semantic search.
+function MeaningCheck({ settings, auto, onChange }: { settings: Props['settings']; auto: AutoAttach; onChange: (change: Partial<AutoAttach>) => void }) {
+  const why = !semanticTarget(settings) ? "Memory's Semantic search is not set up" : (auto.attach ?? AUTO_DEFAULTS.attach) === 'whole' ? 'Only for cards' : undefined;
+  return (
+    <label className="check auto-attach-sub" title={why ?? "A card's pieces are also chosen by how close they are in meaning to your message, with Memory's Semantic search (its model and its Meaning needed). It sends the conversations your message matched to the embeddings provider: what you and the model said, the calls it made, and its tool results and attached files (their latest 200 pieces), each piece once while the browser is open. The chat's ✨ menu (Match by meaning) leaves it out of one conversation."}>
+      <input type="checkbox" checked={!!auto.meaning} disabled={!auto.enabled || !!why} onChange={(e) => onChange({ meaning: e.target.checked || undefined })} />
+      Also choose a card's pieces by meaning{why && <span className="muted"> ({why})</span>}
+    </label>
+  );
+}
+
 // The same settings in the side panel's history (🕘), without the playground.
 export function AutoAttachFields({ settings, onChange }: Props) {
   const auto = settings.history?.autoAttach ?? {};
@@ -236,6 +288,8 @@ export function AutoAttachFields({ settings, onChange }: Props) {
     <>
       <AutoAttachControls auto={auto} defaults={AUTO_DEFAULTS} onChange={setAuto} label="Attach the saved conversations your message matches well enough on their own">
         <ScopeField auto={auto} onChange={setAuto} />
+        <AttachAsField auto={auto} onChange={setAuto} />
+        <MeaningCheck settings={settings} auto={auto} onChange={setAuto} />
       </AutoAttachControls>
       <p className="hint">Under your message, a small clock pill says how many went (a click lists them). Try a message in Settings → History.</p>
     </>

@@ -4,7 +4,7 @@ import { errorText } from '../core/errors';
 import { limit } from '../core/limits';
 import { text, withMarker } from '../core/model-texts';
 import { callPage } from '../page/bridge';
-import type { PageValue } from '../skills/variables';
+import type { PageValue } from '../content/variables';
 import { formatPageContext, wrapPageContext } from './page-context';
 
 interface PageContextOptions {

@@ -74,6 +74,14 @@ describe('the features of each build', () => {
   it("the store's leaves out the sources of custom tools, by its choice, and nothing else", async () => {
     const { build } = await load('store');
     expect(reasons(build)).toEqual({ devtools: 'here', speak: 'here', systemVoice: 'here', tabAudio: 'here', floatingChat: 'here', customToolSources: 'store' });
+    expect(build.STORE_LEAVES_OUT).toContain('customToolSources');
+    expect(build.customToolSourcesAvailable()).toBe(false);
+    // And no source is read there: no request.
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const { readSource } = await import('../src/tools/custom/sources');
+    await expect(readSource({ url: 'https://example.com/tools.json' })).rejects.toThrow('not in this version of Teseo');
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("Firefox's lacks what it has no API for, and leaves out the sources of custom tools by its choice", async () => {
@@ -101,12 +109,6 @@ describe('the features of each build', () => {
 
 describe("the store's switch for custom tool sources", () => {
   const all = CHROMIUM;
-  it('leaves them out of the store build', async () => {
-    const { build } = await load('store');
-    expect(build.STORE_LEAVES_OUT).toContain('customToolSources');
-    expect(build.customToolSourcesAvailable()).toBe(false);
-    expect(build.feature('customToolSources')).toMatchObject({ available: false, reason: 'store' });
-  });
   it("leaves them out of Firefox's build, with a reason of its own", async () => {
     const { build } = await load('firefox');
     expect(build.FIREFOX_LEAVES_OUT).toEqual(['customToolSources']);
@@ -127,16 +129,6 @@ describe("the store's switch for custom tool sources", () => {
     expect(build.customToolSourcesAvailable()).toBe(true);
     expect(build.featureIn('customToolSources', { store: false, leavesOut: build.STORE_LEAVES_OUT, browser: all })).toMatchObject({ available: true });
     expect(build.featureIn('customToolSources', { store: true, leavesOut: ['devtools'], browser: all })).toMatchObject({ available: true });
-  });
-  it('a source is not read where they are left out', async () => {
-    vi.resetModules();
-    vi.doMock('../src/core/build', async (actual) => ({ ...(await actual<typeof import('../src/core/build')>()), customToolSourcesAvailable: () => false }));
-    const fetch = vi.fn();
-    vi.stubGlobal('fetch', fetch);
-    const { readSource } = await import('../src/tools/custom/sources');
-    await expect(readSource({ url: 'https://example.com/tools.json' })).rejects.toThrow('not in this version of Teseo');
-    expect(fetch).not.toHaveBeenCalled();
-    vi.doUnmock('../src/core/build');
   });
 });
 
@@ -369,10 +361,13 @@ describe('Settings → Tools', () => {
   it('lists the tools only the DevTools engine has greyed, never offered, where the build lacks it', async () => {
     expect((await toolsPage('store')).querySelectorAll('.tool-line.feature-row').length).toBe(0); // the store's has it
     const box = await toolsPage('firefox');
-    const rows = [...box.querySelectorAll('.tool-line.feature-row')];
-    expect(rows.map((r) => r.querySelector('.tool-name')?.textContent)).toEqual(['browser__hover', 'browser__drag']);
-    expect(rows.some((r) => r.querySelector('input, [role="switch"]'))).toBe(false);
     expect(box.textContent).toContain('1/1 offered');
+    // Under a group of their own, not among the browser's.
+    expect(box.querySelectorAll('.tool-line.feature-row').length).toBe(0);
+    await act(async () => [...box.querySelectorAll<HTMLButtonElement>('.tool-group-item')].find((b) => b.textContent?.startsWith('DevTools'))!.click());
+    const rows = [...box.querySelectorAll('.tool-line.feature-row')];
+    expect(rows.map((r) => r.querySelector('.tool-name')?.textContent)).toEqual(['devtools__click', 'devtools__type', 'devtools__press_key', 'devtools__scroll', 'devtools__hover', 'devtools__drag', 'devtools__screenshot']);
+    expect(rows.some((r) => r.querySelector('input, [role="switch"]'))).toBe(false);
   });
 
   it("lists speech.say greyed under its own group where Speak is not available (Firefox)", async () => {
@@ -404,7 +399,7 @@ describe('a call to a tool this build lacks', () => {
 
   it('the store build has the DevTools engine: its tools are not told as left out', async () => {
     const { lackedBy } = await (async () => { await load('store'); return import('../src/tools/build-tools'); })();
-    expect(lackedBy('browser.hover')).toBeUndefined();
+    expect(lackedBy('devtools.hover')).toBeUndefined();
   });
 
   it('Firefox: speech.say has no API there', async () => {
@@ -413,7 +408,7 @@ describe('a call to a tool this build lacks', () => {
   });
 
   it('the downloadable Chrome build: a tool not offered is unknown, as before', async () => {
-    const r = await call('chrome', 'browser__hover');
-    expect(r.content).toMatch(/^Unknown tool: browser__hover/);
+    const r = await call('chrome', 'devtools__hover');
+    expect(r.content).toMatch(/^Unknown tool: devtools__hover/);
   });
 });

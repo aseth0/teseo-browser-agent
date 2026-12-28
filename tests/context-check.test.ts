@@ -66,13 +66,10 @@ function run(model: Partial<LoopModel>, reported?: number) {
 const notices = (events: { type: string; text?: string }[]) => events.flatMap((e) => (e.type === 'notice' ? [e.text!] : []));
 
 describe('the check before each request, on the default window', () => {
-  it('is a scenario of ~34k tokens with 41 tools', () => {
+  it('with an estimate corrected far over what the server counts, shortens only to 1, and says by how much and why', async () => {
+    // The scenario, ~34k tokens with 41 tools, fits by itself; ×2.5 (the most a ratio goes to) puts it at ~85k, over 90 % of 72k.
     expect(estimated).toBeGreaterThan(30_000);
     expect(estimated).toBeLessThan(WINDOW * 0.9);
-  });
-
-  it('with an estimate corrected far over what the server counts, shortens only to 1, and says by how much and why', async () => {
-    // ×2.5 (the most a ratio goes to) puts ~34k at ~85k, over 90 % of 72k.
     const r = run({ windowSource: 'default', tokenRatio: 2.5 });
     const events = await r.events;
     expect(Math.max(...r.squeezes)).toBe(1);
@@ -103,19 +100,20 @@ describe('the check before each request, on the default window', () => {
   });
 });
 
-describe('Compact now with fewer than 4 turns', () => {
+describe('Compact now with nothing to compact', () => {
   const cfg = compactionOf({});
   const short: Message[] = [ask('one'), reply('ok'), ask('two'), reply('ok')];
 
   it('finds nothing to compact, with or without a window, when it would save nothing', () => {
-    expect(compactionStep(short, cfg, { used: 30_000, canSummarize: false, auto: false })).toBeUndefined();
-    expect(compactionStep(short, cfg, { used: 30_000, window: WINDOW, canSummarize: false, auto: false })).toBeUndefined();
+    expect(compactionStep(short, cfg, { used: 30_000, canSummarize: false })).toBeUndefined();
+    expect(compactionStep(short, cfg, { used: 30_000, window: WINDOW, canSummarize: false })).toBeUndefined();
   });
 
   it('says so, and what the system prompt and the tools take of the context', () => {
-    const note = nothingToCompactNote(false, cfg.keepTurns, fixedNote({ system: 2_000, tools: 10_000 }, 30_000));
-    expect(note).toBe('Nothing to compact: the latest 4 turns are kept whole. 40% of the context is the system prompt and the tools (system 2,000, tools 10k), which compaction cannot shorten: turn off MCP servers or tools, or set servers to their tools on demand (Settings → MCP servers).');
-    expect(nothingToCompactNote(true, 4, fixedNote({ system: 1_000, tools: 1_000 }, 30_000))).toBe('Nothing to compact: no earlier turns, and the latest is short. 7% of the context is the system prompt and the tools (system 1,000, tools 1,000), which compaction cannot shorten.');
-    expect(nothingToCompactNote(true, 4, fixedNote(undefined, 30_000))).toBe('Nothing to compact: no earlier turns, and the latest is short.');
+    const NOTHING = 'Nothing to compact: nothing was said since the last compaction, or what there is is already short.';
+    const note = nothingToCompactNote(fixedNote({ system: 2_000, tools: 10_000 }, 30_000));
+    expect(note).toBe(NOTHING + ' 40% of the context is the system prompt and the tools (system 2,000, tools 10k), which compaction cannot shorten: turn off MCP servers or tools, or set servers to their tools on demand (Settings → MCP servers).');
+    expect(nothingToCompactNote(fixedNote({ system: 1_000, tools: 1_000 }, 30_000))).toBe(NOTHING + ' 7% of the context is the system prompt and the tools (system 1,000, tools 1,000), which compaction cannot shorten.');
+    expect(nothingToCompactNote(fixedNote(undefined, 30_000))).toBe(NOTHING);
   });
 });

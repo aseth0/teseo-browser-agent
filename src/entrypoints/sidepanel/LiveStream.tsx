@@ -3,11 +3,12 @@
 import { useEffect, type ReactNode } from 'react';
 import { AssistantText, Reasoning } from '../../ui/ChatMessages';
 import type { TextFormat } from '../../storage/settings-types';
+import { usePacedSegments } from '../../ui/usePacedSegments';
 import { useLive, type LiveSource } from './agent-store';
 
-// `onShown`: after new text is shown (to follow it down).
+// `onShown`: after new text is shown (to follow it down). A long answer is shown at a pace (usePacedSegments).
 export function LiveStream({ live, format, onShown }: { live: LiveSource; format: TextFormat; onShown: () => void }) {
-  const segments = useLive(live);
+  const segments = usePacedSegments(useLive(live));
   useEffect(() => {
     if (segments.length) onShown();
   }, [segments, onShown]);

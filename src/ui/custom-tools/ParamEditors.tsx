@@ -8,12 +8,12 @@ import { AccessEditor } from '../AccessEditor';
 import { CodeArea } from '../CodeArea';
 import { ParamHead } from '../fields';
 import { keyOf, patchAt } from '../keys';
-import { isEnter } from '../enter';
+import { isEnter } from '../../look/enter';
 import { withKey } from '../edits';
 import { FieldProblems, TemplateInput, type ProblemsAt } from '../guide';
 import type { IssueField } from '../../tools/custom/validate';
 import { limit, LIMIT_DEFS } from '../../core/limits';
-import { scriptTimeLimit, scriptTimeMs, scriptTimeRange } from '../../tools/custom/script-tool';
+import { scriptTimeDefault, scriptTimeLimit, scriptTimeMs, scriptTimeRange } from '../../tools/custom/script-tool';
 import { NumberField } from '../NumberField';
 
 type Params = ReturnType<typeof baseParams>;
@@ -278,15 +278,21 @@ export function ScriptCode({ draft, patch, problemsAt }: { draft: CustomTool; pa
         {inputs.length > 0 && <span className="muted small">Its inputs: {inputs.map((i) => <code key={i.name}>input.{i.name}</code>).reduce<React.ReactNode[]>((all, c) => (all.length ? [...all, ', ', c] : [c]), [])}</span>}
       </div>
       <FieldProblems problems={problemsAt('code')} />
+      <label className="check">
+        <input type="checkbox" checked={!!draft.background} onChange={(e) => patch({ background: e.target.checked || undefined })} /> <span>Runs in the background: its call answers at once, and it goes on by itself (for one that takes minutes)</span>
+      </label>
       <TimeLimitField draft={draft} patch={patch} />
       <FieldProblems problems={problemsAt('time')} />
       <details className="settings-fold">
         <summary>What the script can use</summary>
         <ul className="hint script-can">
           <li><code>input</code>: the parameters the model filled (<code>null</code> when not given); each also as a variable by its name.</li>
-          {api && <li><code>{'request(method, path, body)'}</code> → <code>{'{ status, ok, data }'}</code>: a request to its site, with its access. At most {limit('scriptRequests')}.</li>}
+          {api && <li><code>{'request(method, path, body)'}</code> → <code>{'{ status, ok, data }'}</code>: a request to its site, with its access. At most {limit(draft.background ? 'backgroundScriptCalls' : 'scriptRequests')}.</li>}
           {calls && <li><code>{'tool(name, args, { report: true })'}</code> → <code>{'{ ok, text, data }'}</code>: one of the tools it calls, asked as when the model calls it. With <code>report</code>, the step goes to the model too.</li>}
-          {calls && <li><code>note(text)</code>: a line for the model, and for you as it runs.</li>}
+          {(calls || draft.background) && <li><code>note(text)</code>: a line {draft.background ? 'in its log, which you and the model read' : 'for the model, and for you as it runs'}.</li>}
+          {draft.background && <li><code>receive(seconds)</code>: waits for a message the model sends with <code>background.send</code> and gives its text, the oldest first; <code>null</code> when none came within that many seconds (without seconds, it waits as long as the script may run). Give seconds unless the task only waits for messages.</li>}
+          {draft.background && <li><code>wake(text)</code>: makes this conversation go on now with that text, while the script goes on. At most once a minute: more calls are told together.</li>}
+          {(calls || draft.background) && <li><code>{"plan(['…', '…'])"}</code>, <code>step(n, detail)</code>: its steps, and the one it is at, shown as it runs.</li>}
           <li><code>sleep(seconds)</code>: waits that long (fractions too), e.g. between checks of a job until it is ready. It counts toward its time limit.</li>
           <li>Nothing else: it runs in a sandbox, with no other site and no browser API, and never sees your headers' values nor your cookies.</li>
           <li>{timeLine(draft)}{!http.readOnly && api ? ' Unless it only reads, every call is confirmed, as an action on the site.' : ''}</li>
@@ -300,6 +306,10 @@ export function ScriptCode({ draft, patch, problemsAt }: { draft: CustomTool; pa
 function timeLine(draft: CustomTool): string {
   const calls = !!draft.uses?.length;
   const seconds = scriptTimeMs(draft) / 1000;
+  if (draft.background) {
+    const own = draft.timeLimit !== undefined ? 'its Time limit above' : 'Settings → Limits';
+    return `In the background: at most ${limit('backgroundScriptCalls')} calls (Settings → Limits) and ${Math.round(seconds / 60)} minutes (${own}), not counting what it waits for you.`;
+  }
   const where = draft.timeLimit !== undefined ? 'its Time limit above' : `Settings → Limits: ${LIMIT_DEFS[scriptTimeLimit(draft)].label}; or set its own Time limit above`;
   return calls
     ? `At most ${limit('scriptSteps')} steps (Settings → Limits) and ${seconds} s a call (${where}); it runs only from a chat.`
@@ -309,7 +319,7 @@ function timeLine(draft: CustomTool): string {
 // Its own time limit, in seconds; empty: the one of Settings → Limits (shown as the placeholder).
 function TimeLimitField({ draft, patch }: { draft: CustomTool; patch: (change: Partial<CustomTool>) => void }) {
   const [min, max] = scriptTimeRange(draft);
-  const global = limit(scriptTimeLimit(draft));
+  const global = scriptTimeDefault(draft);
   return (
     <div className="row">
       <label className="row">Time limit

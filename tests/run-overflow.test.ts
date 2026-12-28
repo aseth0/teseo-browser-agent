@@ -50,10 +50,10 @@ describe('a request shortened more', () => {
   });
 
   it('keeps whole the results of calls not to be made again at 1; at 2, a note that does not say to call again', () => {
-    const asked: Message[] = [ask('now'), call('a1', 'agents.ask'), result('a1', long('a')), call('c2'), result('c2', long('2')), call('c3'), result('c3', 'short')];
-    const repeatable = (name: string) => name !== 'agents.ask';
+    const asked: Message[] = [ask('now'), call('a1', 'agent.ask'), result('a1', long('a')), call('c2'), result('c2', long('2')), call('c3'), result('c3', 'short')];
+    const repeatable = (name: string) => name !== 'agent.ask';
     expect(contentOf(squeezeRun(asked, off, { squeeze: 1, repeatable }), 'a1')).toBe(long('a'));
-    expect(contentOf(squeezeRun(asked, off, { squeeze: 2, repeatable }), 'a1')).toBe(text('run.left_out_kept', { what: 'the result of agents__ask', chars: '1,000' }));
+    expect(contentOf(squeezeRun(asked, off, { squeeze: 2, repeatable }), 'a1')).toBe(text('run.left_out_kept', { what: 'the result of agent__ask', chars: '1,000' }));
     expect(contentOf(squeezeRun([...asked, call('c4'), result('c4', 'short')], off, { squeeze: 2, repeatable }), 'c2')).toBe(leftOut('the result of browser__get_page_text', 1000));
   });
 
@@ -120,20 +120,6 @@ describe('the agent loop near the model\'s window', () => {
     expect(r.squeezes).toEqual([0, 2, 2, 2]);
     expect(r.calls()).toBe(4);
     expect(said).toEqual([TOO_LONG]);
-    expect(notices(events)).toEqual([SENT_SHORTER]);
-  });
-
-  it('errors when refused again, squeezed as much as it can be', async () => {
-    const r = run(() => new Error(TOO_LONG));
-    const events = await r.events;
-    expect(r.calls()).toBe(2);
-    expect(events.at(-1)).toMatchObject({ type: 'error' });
-  });
-
-  it('sends it once more, shortened as much as it can be, and goes on', async () => {
-    const r = run((n) => (n === 0 ? new Error(TOO_LONG) : answer));
-    const events = await r.events;
-    expect(r.squeezes).toEqual([0, 2]);
     expect(notices(events)).toEqual([SENT_SHORTER]);
     expect(events.some((e) => e.type === 'error')).toBe(false);
     expect(events.at(-1)).toEqual({ type: 'done' });

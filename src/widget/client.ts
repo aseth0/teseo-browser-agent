@@ -2,14 +2,14 @@
 // as it comes, a write to confirm when the site asks for it, and the reply last. The signal closes
 // the port, which stops the run (and denies what was waiting).
 import { browser } from 'wxt/browser';
-import { STOPPED, WIDGET_RUN, type ActionConfirm, type CardDecision, type WidgetConfirmReply, type WidgetRunEvent, type WidgetRunReply, type WidgetRunRequest } from './protocol';
+import { STOPPED, WIDGET_RUN, type ActionConfirm, cardAnswer, type CardAnswer, type WidgetConfirmReply, type WidgetRunEvent, type WidgetRunReply, type WidgetRunRequest } from './protocol';
 import type { HastNode } from '../markdown/tree';
 import type { StepTrace } from './steps';
 
 interface RunHandlers {
   onDelta(kind: 'text' | 'reasoning', text: string): void;
   onMarkdown?(tree: HastNode): void; // the answer so far as Markdown, now and then
-  onConfirm?(request: ActionConfirm): Promise<CardDecision>; // none: denied
+  onConfirm?(request: ActionConfirm): Promise<CardAnswer>; // none: denied
   onStep?(trace: StepTrace): void; // an action with steps, as they go
 }
 
@@ -47,8 +47,8 @@ export function runAction(request: Omit<WidgetRunRequest, 'type'>, handlers: Run
       }
     };
     const answer = async (id: string, confirm: ActionConfirm) => {
-      const decision = handlers.onConfirm ? await handlers.onConfirm(confirm) : 'deny';
-      if (!signal?.aborted && !settled) post({ type: 'confirm-reply', id, decision });
+      const { decision, edits } = cardAnswer(handlers.onConfirm ? await handlers.onConfirm(confirm) : 'deny');
+      if (!signal?.aborted && !settled) post({ type: 'confirm-reply', id, decision, ...(edits && { edits }) });
     };
     port.onMessage.addListener((evt: WidgetRunEvent) => {
       if (settled) return;

@@ -1,4 +1,5 @@
-// The toolbar button's popup, in three blocks under a line saying when the extension may not work on this
+// The toolbar button's popup: first, while something waits for the user, what it is, each answerable or
+// shown from there (WaitingLines); then three blocks under a line saying when the extension may not work on this
 // site (SiteAccessLine: Enable it asks for it), and above it, in the downloadable build, that a newer
 // version is out (UpdateLine). Open the chat: floating on this page, in the side panel or
 // full screen in a tab, each with its key, the bubble's place marked. Into the chat: a screenshot of the
@@ -18,8 +19,9 @@ import { chatOpensIn, panelFollowsOn, popupShows } from '../../storage/settings-
 import type { PopupItem } from '../../storage/settings-types';
 import { useAppearance } from '../../ui/appearance';
 import { Icon, type ChatIconName } from '../../ui/chat-icons';
-import { openFullChat, openManager } from '../../browser/open-manager';
-import { activeTab } from '../../ui/active-tab';
+import { openManager } from '../../browser/open-manager';
+import { popupTab } from '../../ui/active-tab';
+import { windowHasNoPanel } from '../../browser/window-panel';
 import { enableAndFloat, floatChat, whyNoFloat } from '../../ui/popup-actions';
 import { askOrigins } from '../../ui/ask-permission';
 import { originPattern } from '../../page/permissions';
@@ -33,12 +35,13 @@ import { RecordLine } from './RecordLine';
 import { SpeakLine } from './SpeakLine';
 import { SiteAccessLine, useSiteAccess } from './SiteAccessLine';
 import { UpdateLine } from './UpdateLine';
+import { WaitingLines } from './WaitingLines';
 import { useUpdateNotice } from '../../ui/useUpdateNotice';
 import { PopupRow } from './Row';
 import { openSidePanel, PANEL_COMMAND } from '../../core/side-panel';
 import { FLOAT_COMMAND } from '../../widget/protocol';
+import { report } from './line';
 
-const report = (e: unknown) => console.error('[popup]', e);
 const PREVIEW = new URLSearchParams(location.search).has('preview');
 const PREVIEW_TAB = { id: 0, windowId: 0, url: 'https://shop.example.com/' } as Browser.tabs.Tab;
 // The preview's frame is as tall as the popup: no scroll bars in it.
@@ -53,8 +56,13 @@ export function Popup() {
   const [tab, setTab] = useState<Browser.tabs.Tab>();
   useEffect(() => {
     if (PREVIEW) setTab(PREVIEW_TAB);
-    else activeTab().then(setTab, report);
+    else popupTab().then(setTab, report);
   }, []);
+  // Opened from a window without a side panel (an installed app's): Panel is off there.
+  const [noPanel, setNoPanel] = useState(false);
+  useEffect(() => {
+    if (tab && !PREVIEW) void windowHasNoPanel(tab.windowId).then(setNoPanel);
+  }, [tab]);
   // Whether the window's side panel shows already, where opening it would close it (Vivaldi:
   // background/panel-windows): Panel leaves it open.
   const [panelShown, setPanelShown] = useState(false);
@@ -108,9 +116,10 @@ export function Popup() {
       ? <Tile key="page" icon="float" label="Page" title="Chat on this page" shortcut={shortcutOf(shortcuts, FLOAT_COMMAND)} isDefault={opens === 'floating'}
         disabled={isRestrictedUrl(tab?.url)} onClick={() => void floatHere().catch(report)} />
       : <Tile key="page" icon="float" label="Page" title="Chat on this page" lacks={floating} onClick={() => {}} />),
-    shows('panel') && <Tile key="panel" icon="panel" label="Panel" title="Chat in the side panel" shortcut={shortcutOf(shortcuts, PANEL_COMMAND)} isDefault={opens === 'panel'} disabled={!tab}
+    shows('panel') && <Tile key="panel" icon="panel" label="Panel" title={noPanel ? 'This window has no side panel' : 'Chat in the side panel'} shortcut={shortcutOf(shortcuts, PANEL_COMMAND)} isDefault={opens === 'panel' && !noPanel} disabled={!tab || noPanel}
       onClick={() => tab && done(openSidePanel(tab, settings ? panelFollowsOn(settings) : true, panelShown))} />,
-    shows('full-screen') && <Tile key="full" icon="fullChat" label="Full screen" title="Chat full screen in a tab" isDefault={opens === 'full'} onClick={() => done(openFullChat())} />,
+    // Full screen: the Agents Panel, every session with the chat in the middle.
+    shows('full-screen') && <Tile key="full" icon="fullChat" label="Full screen" title="Chat full screen in a tab" isDefault={opens === 'full'} onClick={() => done(openManager())} />,
   ].filter(Boolean);
   const classes = ['popup', view?.noShortcuts && 'no-shortcuts', view?.noTitles && 'no-titles'].filter(Boolean).join(' ');
   return (
@@ -129,6 +138,7 @@ export function Popup() {
             </button>
           </span>
         </div>
+        <WaitingLines off={PREVIEW} onDone={done} />
         {newer.popup && !PREVIEW && <UpdateLine latest={newer.popup.latest} onDismiss={newer.dismiss} />}
         {shows('site-access') && <SiteAccessLine access={access} url={tab?.url} onEnable={enableSite} />}
         {tiles.length > 0 && <>

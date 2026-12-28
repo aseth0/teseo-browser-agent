@@ -2,11 +2,11 @@
 // and the agents they name.
 import { agentIdByName, type AgentProfile } from '../agents/profiles';
 import { isHost } from '../core/hosts';
-import { escapeRegExp } from '../core/util';
+import { escapeRegExp, numberText } from '../core/util';
 import { indexTexts, scored, type MatchOptions } from '../search/bm25';
 import { ATTACH_UNSEEN, MATCH_THRESHOLD, type AttachDefaults } from '../storage/settings-types';
 import { fuseRanks } from './semantic';
-import { domainOf, MAX_TITLE, memoryLabel, type MemoryItem } from './store';
+import { MAX_TITLE, memoryLabel, siteOf, type MemoryItem } from './store';
 
 const MAX_TEXT = 2000; // characters of an item
 
@@ -62,17 +62,19 @@ export const autoAttachable = (m: MemoryItem) => !m.pinned && !m.domains.length;
 export const searchMemoryAbove = (items: MemoryItem[], query: string, minMatch = 0) =>
   memoryMatches(items, query).filter((r) => r.match * 100 >= minMatch).map((r) => r.item);
 
-// The hosts as an item keeps them, each once.
-export const domainsFrom = (raw: string[]) => [...new Set(raw.map(domainOf).filter(Boolean))];
-
 // What keeps an item from being saved.
-export function memoryProblems(item: Pick<MemoryItem, 'title' | 'text' | 'domains'>): string[] {
+export function memoryProblems(item: Pick<MemoryItem, 'title' | 'text' | 'domains' | 'paths'>): string[] {
   const problems: string[] = [];
   if ((item.title?.trim().length ?? 0) > MAX_TITLE) problems.push(`The title is longer than ${MAX_TITLE} characters.`);
   if (!item.text.trim()) problems.push('The item needs a text.');
-  if (item.text.length > MAX_TEXT) problems.push(`The text is longer than ${MAX_TEXT.toLocaleString('en-US')} characters: keep one rule or fact per item.`);
+  if (item.text.length > MAX_TEXT) problems.push(`The text is longer than ${numberText(MAX_TEXT)} characters: keep one rule or fact per item.`);
   const bad = item.domains.filter((d) => !isHost(d));
   if (bad.length) problems.push(`Not a site's host: ${bad.join(', ')} (e.g. "example.com").`);
+  const badPaths = (item.paths ?? []).filter((p) => {
+    const site = siteOf(p);
+    return !site.path || !item.domains.includes(site.host) || /\s/.test(site.path);
+  });
+  if (badPaths.length) problems.push(`Not a host with a path: ${badPaths.join(', ')} (e.g. "example.com/docs/*").`);
   return problems;
 }
 

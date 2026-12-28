@@ -13,7 +13,7 @@ import { baseParams, customSchema } from './runtime';
 import type { SaveArgs } from './schema';
 import { customToolStore } from './store';
 import { INPUT_TYPES, type CustomInput, type CustomTool, type ParamRule } from './types';
-import { customProblems } from './validate';
+import { customProblems, usesNotIn } from './validate';
 
 // A call's arguments as custom_tools.save takes them, and what is wrong with their shape: a part of
 // the wrong shape (a base's parameter given as a bare value) is left out, saying how to give it. One
@@ -129,6 +129,7 @@ export async function draftCustomTool(args: SaveArgs, catalog: Tool[]): Promise<
     ...(http && { http }),
     ...(baseName === SCRIPT_BASE && { script: String(args.script?.code ?? '') }),
     ...(baseName === SCRIPT_BASE && Array.isArray(args.script?.uses) && args.script.uses.length && { uses: args.script.uses.map((u) => dotted(String(u).trim())).filter(Boolean) }),
+    ...(baseName === SCRIPT_BASE && args.script?.background === true && { background: true }),
     ...(existing?.labels && { labels: existing.labels }), // the user's: the model sees none
     ...(baseName === SCRIPT_BASE && existing?.timeLimit !== undefined && { timeLimit: existing.timeLimit }), // the user's, set in the editor
     ...(group && { group }),
@@ -137,8 +138,7 @@ export async function draftCustomTool(args: SaveArgs, catalog: Tool[]): Promise<
   const base = catalog.find((t) => t.name === custom.base && t.source !== 'custom');
   const offered = base ? Object.keys(baseParams(base)) : [];
   const unknown = base ? Object.keys(params).filter((p) => !offered.includes(p)) : [];
-  // Those not named as a tool is (no dots) are told by customProblems.
-  const notOffered = (custom.uses ?? []).filter((u) => u.includes('.') && !named(u));
+  const notOffered = usesNotIn(custom.uses, catalog.map((t) => t.name));
   const hostChange = http && hostChangeProblem(existing?.http, http);
   const problems = [
     ...customProblems(custom, customs, catalog, true),
@@ -186,6 +186,7 @@ export function customDescription(custom: CustomTool, base: Tool | undefined, up
       { label: 'Description', value: custom.description },
       ...(custom.group ? [{ label: 'Group', value: custom.group }] : []),
       ...(custom.uses?.length ? [{ label: 'Tools it calls (only these, each asked as usual)', value: custom.uses.join('\n') }] : []),
+      ...(custom.background ? [{ label: 'Runs in the background', value: 'Its call answers at once; it goes on by itself, and you can stop it' }] : []),
       ...(custom.base === SCRIPT_BASE ? [{ label: 'Script (all of it)', value: custom.script ?? '', code: true }] : []),
       ...(http?.body ? [{ label: 'Request body', value: http.body, code: true }] : []),
       ...(http?.extract ? [{ label: 'Answer cut to', value: http.extract, code: true }] : []),
@@ -229,7 +230,7 @@ export function savedArgs(c: CustomTool): SaveArgs {
     ...(c.base === HTTP_BASE && c.http && {
       http: { method: c.http.method, url: c.http.url, ...(c.http.body && { body: c.http.body }), ...(c.http.extract && { extract: c.http.extract }), ...access },
     }),
-    ...(c.base === SCRIPT_BASE && { script: { host: c.http?.url ?? '', code: c.script ?? '', ...(c.uses?.length && { uses: c.uses }), ...access } }),
+    ...(c.base === SCRIPT_BASE && { script: { host: c.http?.url ?? '', code: c.script ?? '', ...(c.uses?.length && { uses: c.uses }), ...(c.background && { background: true }), ...access } }),
   };
 }
 const HIDDEN_HEADER = '(set, not shown)';

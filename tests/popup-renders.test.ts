@@ -19,12 +19,12 @@ const permissions = {
   onAdded, onRemoved: fakeEvent(),
 };
 vi.mock('wxt/browser', () => ({
-  browser: { runtime: { sendMessage }, tabCapture: {}, offscreen: {}, permissions, commands: { getAll: async () => [{ name: 'capture-visible', shortcut: 'Alt+Shift+S' }, { name: 'capture-section', shortcut: '' }] } },
+  browser: { runtime: { sendMessage, onMessage: fakeEvent() }, tabCapture: {}, offscreen: {}, permissions, commands: { getAll: async () => [{ name: 'capture-visible', shortcut: 'Alt+Shift+S' }, { name: 'capture-section', shortcut: '' }] } },
 }));
 let settings: unknown;
 vi.mock('../src/ui/useSettings', () => ({ useSettings: () => [settings, vi.fn()] }));
 vi.mock('../src/ui/appearance', () => ({ useAppearance: () => undefined }));
-vi.mock('../src/ui/active-tab', () => ({ activeTab: async () => ({ id: 4, windowId: 2, url }) }));
+vi.mock('../src/ui/active-tab', () => ({ popupTab: async () => ({ id: 4, windowId: 2, url }) }));
 vi.mock('../src/browser/open-manager', () => ({ openFullChat: opened.fullChat, openManager: opened.manager }));
 vi.mock('../src/ui/open-options', () => ({ openOptions: opened.options }));
 const openSidePanel = vi.fn(async (_tab: unknown, _follows: boolean, _shown?: boolean) => undefined);
@@ -57,11 +57,11 @@ describe('the popup', () => {
     expect(tiles.map((t) => t.classList.contains('default'))).toEqual([false, true, false]);
     expect(tiles.every((t) => t.getAttribute('role') === 'menuitem' && !t.disabled)).toBe(true);
   });
-  it('full screen opens the chat in a tab and closes the popup', async () => {
+  it('full screen opens the Agents Panel (the chat in a tab) and closes the popup', async () => {
     const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
     const { item } = await show();
     await act(async () => item('Chat full screen in a tab').click());
-    expect(opened.fullChat).toHaveBeenCalled();
+    expect(opened.manager).toHaveBeenCalled();
     expect(close).toHaveBeenCalled();
   });
   it('the panel tile opens the side panel, or leaves it open where it shows and opening it would close it (Vivaldi)', async () => {

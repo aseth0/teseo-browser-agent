@@ -3,6 +3,7 @@
 // (Settings → Web search), which the browser removes once its last tab is closed.
 import { browser } from 'wxt/browser';
 import { lastFocusedNormalWindow } from '../browser/last-focused';
+import { waitForLoad } from './bridge';
 import { serialized } from '../storage/serial';
 import type { TabGroupSettings, WebSearchSettings } from '../storage/settings-types';
 
@@ -58,6 +59,10 @@ async function openTab(url: string, agentTab: number | undefined): Promise<{ id?
   return tab;
 }
 
+// A blank tab, once it can be sent to a page: sent there before it has loaded, a busy browser may drop the
+// navigation, and the tab stays blank for good.
+export const blankReady = (tabId: number): Promise<void> => waitForLoad(tabId).catch(() => undefined); // closed meanwhile: its next use says so
+
 export async function createBackgroundTab(url: string, { web = {}, agentTab }: BackgroundTabOptions = {}): Promise<number> {
   const tab = await openTab(url, agentTab);
   const id = tab?.id;
@@ -70,6 +75,7 @@ export async function createBackgroundTab(url: string, { web = {}, agentTab }: B
   }
   // A tab that cannot be grouped (a browser without tab groups) works the same.
   await addToGroup(id, tab.windowId, web.tabGroup ?? {}).catch(() => undefined);
+  if (url === 'about:blank') await blankReady(id);
   return id;
 }
 

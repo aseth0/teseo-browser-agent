@@ -53,10 +53,10 @@ function reply(body) {
     return {
       reasoning: 'The page has a Color selector, currently "Sand", and an "Add to cart" button. Choose "Forest green" first, then add it.',
       content: 'I will choose **Forest green** and add the tent to your cart.',
-      call: { name: 'browser__select', args: { ref: ref(/combobox "Color" \[(ref_\d+)\]/), value: 'Forest green' } },
+      call: { name: 'browser__select', args: { ref: ref(/combobox "Color" \[(ref_\w+)\]/), value: 'Forest green' } },
     };
   }
-  if (done === 1) return { call: { name: 'browser__click', args: { ref: ref(/button "Add to cart" \[(ref_\d+)\]/) } } };
+  if (done === 1) return { call: { name: 'browser__click', args: { ref: ref(/button "Add to cart" \[(ref_\w+)\]/) } } };
   return { content: 'Done: the **Trailhead 2 Tent** in **Forest green** (2 person, $249.00) is in your cart. The button now reads "Added ✓".' };
 }
 
@@ -65,7 +65,11 @@ function choose(done) {
   if (done === 0) {
     return {
       content: 'Here is my plan.',
-      call: { name: 'user__plan', args: { steps: [{ title: 'Read the product page', status: 'done' }, { title: 'Ask you for the color and size', status: 'in_progress' }, { title: 'Add the tent to your cart', status: 'pending' }] } },
+      call: { name: 'user__plan', args: { goal: 'Put the right tent for two people in your cart.', steps: [
+        { title: 'Read the product page', status: 'done' },
+        { title: 'Ask you for the color and size', status: 'in_progress', detail: 'The page offers three colors and two sizes.' },
+        { title: 'Add the tent to your cart', status: 'pending', detail: 'Then check the cart shows it.' },
+      ] } },
     };
   }
   return {
@@ -310,7 +314,7 @@ async function tabPickerShot(ctx, sw, extId, shop) {
   await pack.close();
 }
 
-// 5. The model asks: its plan pinned above the message box and its questions in a card.
+// 5. The model asks: its questions in a card, its plan's button lit in the page bar; then that plan, opened.
 async function askShot(ctx, extId, shop) {
   await shop.bringToFront();
   const panel = await openPanel(ctx, extId);
@@ -318,6 +322,10 @@ async function askShot(ctx, extId, shop) {
   await panel.getByText('The model asks').waitFor({ timeout: 20_000 });
   await panel.waitForTimeout(500);
   await panel.screenshot({ path: path.join(OUT, 'user-ask.png') });
+  await panel.locator('.pagebar .plan-button > button').click({ timeout: 10_000 });
+  await panel.locator('.pagebar .popover-panel.plan').waitFor({ timeout: 10_000 });
+  await panel.waitForTimeout(300);
+  await panel.screenshot({ path: path.join(OUT, 'user-plan.png') });
   await panel.close();
 }
 
@@ -338,7 +346,7 @@ const RECORDED = (now) => {
 async function recordingShots(ctx, sw, extId) {
   const panel = await openPanel(ctx, extId);
   await panel.getByPlaceholder(/Ask something/).waitFor({ timeout: 10_000 });
-  await sw.evaluate((recording) => chrome.storage.session.set({ recordingHandoff: { at: Date.now(), recording } }), RECORDED(Date.now()));
+  await sw.evaluate((recording) => chrome.storage.session.set({ recordingHandoff: { at: Date.now(), payload: { kind: 'recording', recording } } }), RECORDED(Date.now()));
   const review = panel.getByRole('dialog', { name: 'Recording review' });
   await review.waitFor({ timeout: 10_000 });
   await panel.waitForTimeout(300);
@@ -351,21 +359,24 @@ async function recordingShots(ctx, sw, extId) {
   await panel.close();
 }
 
-// 6. The agent manager: two agents done, the third waiting for you on the store.
+// 6. The agent manager: three sessions done, the deals one's chat shown.
 async function managerShot(ctx, extId) {
   const manager = await ctx.newPage();
   await manager.setViewportSize({ width: 1280, height: 760 });
   await manager.goto(`chrome-extension://${extId}/manager.html`);
   const chat = () => manager.frameLocator('iframe.manager-frame:not([hidden])');
   const start = async (tabTitle, agent, text) => {
-    await manager.getByRole('button', { name: '+ New agent', exact: true }).click();
-    const tabs = manager.getByLabel('Work on tab');
-    await tabs.locator('option').first().waitFor({ state: 'attached', timeout: 10_000 });
-    const offered = await tabs.locator('option').allInnerTexts();
-    await tabs.selectOption({ label: offered.find((t) => t.startsWith(tabTitle)) });
-    const agents = await manager.getByLabel('Agent', { exact: true }).locator('option').allInnerTexts();
-    await manager.getByLabel('Agent', { exact: true }).selectOption({ label: agents.find((a) => a.endsWith(agent)) });
-    await manager.getByRole('button', { name: 'Start', exact: true }).click();
+    const before = await manager.locator('iframe.manager-frame').count();
+    await manager.getByRole('button', { name: 'New session', exact: true }).click();
+    // The new session's chat shows once its conversation is read: until then the one before stays on screen.
+    await manager.waitForFunction((n) => {
+      const frames = [...document.querySelectorAll('iframe.manager-frame')];
+      return frames.length > n && !frames.at(-1).hidden;
+    }, before, { timeout: 10_000 });
+    await chat().locator('.agent-picker > .popover > button').click();
+    await chat().getByRole('menuitemradio', { name: new RegExp(`^\\S*\\s*${agent}\\b`) }).click();
+    await chat().locator('.tab-picker > .popover > button').click();
+    await chat().locator('.tab-picker-tab:not([disabled])').filter({ hasText: tabTitle }).first().click();
     await say(chat(), text);
   };
   await start('Status', 'Research', STATUS);
@@ -373,8 +384,15 @@ async function managerShot(ctx, extId) {
   await start('Today', 'Shopper', DEALS);
   await chat().getByText(/largest discount/).waitFor({ timeout: 20_000 });
   await start('Trailhead', 'Browser', ASK);
-  await chat().getByRole('alertdialog').waitFor({ timeout: 20_000 });
-  await manager.getByRole('listitem').getByText('Waiting for you').waitFor({ timeout: 10_000 });
+  for (let step = 0; step < 2; step++) { // its two steps, each allowed on its card
+    const card = chat().getByRole('alertdialog');
+    await card.waitFor({ timeout: 20_000 });
+    await card.getByRole('button', { name: 'Allow', exact: true }).click();
+    await card.waitFor({ state: 'detached', timeout: 10_000 });
+  }
+  await chat().getByText(/is in your cart/).waitFor({ timeout: 20_000 });
+  await manager.getByRole('listitem').filter({ hasText: 'Shopper' }).locator('.session-main').click();
+  await chat().getByText(/largest discount/).waitFor({ timeout: 10_000 });
   await manager.waitForTimeout(500);
   await manager.screenshot({ path: path.join(OUT, 'agent-manager.png') });
   await manager.close();
@@ -385,7 +403,7 @@ async function settingsShots(ctx, extId) {
   const options = await ctx.newPage();
   await options.setViewportSize({ width: 1280, height: 860 });
   await options.goto(`chrome-extension://${extId}/options.html#providers`);
-  await options.getByText('Example LLM', { exact: true }).click();
+  await options.getByText('Example LLM', { exact: true }).first().click();
   await options.waitForTimeout(800);
   await options.screenshot({ path: path.join(OUT, 'settings-providers.png') });
   await options.goto(`chrome-extension://${extId}/options.html#agents`);
@@ -422,14 +440,21 @@ try {
   await shop.goto(`${SHOP}/tents/trailhead-2`);
   for (const blank of ctx.pages().filter((p) => p.url() === 'about:blank')) await blank.close(); // the profile's first tab
 
-  await chatShots(ctx, extId, shop, tmp);
-  await widgetShots(shop);
-  await popupShot(ctx, extId, shop, tmp);
-  await tabPickerShot(ctx, sw, extId, shop);
-  await askShot(ctx, extId, shop);
-  await recordingShots(ctx, sw, extId);
-  await managerShot(ctx, extId);
-  await settingsShots(ctx, extId);
+  // Only those named (node scripts/docs-screenshots/index.mjs ask manager); none named: all of them.
+  const only = process.argv.slice(2);
+  const shots = {
+    chat: () => chatShots(ctx, extId, shop, tmp),
+    widget: () => widgetShots(shop),
+    popup: () => popupShot(ctx, extId, shop, tmp),
+    'tab-picker': () => tabPickerShot(ctx, sw, extId, shop),
+    ask: () => askShot(ctx, extId, shop),
+    recording: () => recordingShots(ctx, sw, extId),
+    manager: () => managerShot(ctx, extId),
+    settings: () => settingsShots(ctx, extId),
+  };
+  const unknown = only.filter((name) => !(name in shots));
+  if (unknown.length) throw new Error(`No such screenshots: ${unknown.join(', ')} (there are ${Object.keys(shots).join(', ')})`);
+  for (const [name, shot] of Object.entries(shots)) if (!only.length || only.includes(name)) await shot();
   console.log(`Screenshots in ${OUT}`);
 } finally {
   await ctx.close();

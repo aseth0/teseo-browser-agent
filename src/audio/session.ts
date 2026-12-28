@@ -31,7 +31,7 @@ export interface StartOptions {
 
 interface Deps {
   awake: (on: boolean) => void; // the worker kept awake while it captures (background/keep-awake)
-  route: (tabId: number) => HandoffTo; // the chat a transcript goes to by itself
+  route: (tabId: number) => HandoffTo | Promise<HandoffTo>; // the chat a transcript goes to by itself
   onChange: (status: AudioStatus | undefined) => void; // the badge and the pill
   openReview: () => Promise<void>; // the review page (entrypoints/audio)
 }
@@ -61,7 +61,7 @@ export function createAudioSession(deps: Deps) {
   // Going to the chat and every chunk back: it goes, once.
   const handIfDone = async () => {
     const s = status;
-    if (s?.state === 'stopped' && s.to === 'chat' && !s.sent && s.progress?.done && !s.progress.sending) await toChat(deps.route(s.tabId));
+    if (s?.state === 'stopped' && s.to === 'chat' && !s.sent && s.progress?.done && !s.progress.sending) await toChat(await deps.route(s.tabId));
   };
 
   return {
@@ -84,11 +84,13 @@ export function createAudioSession(deps: Deps) {
     },
     // `openChat`: inside a click's message or a key, where the chat for the captured tab may open now;
     // it is told the transcript is on its way. Known now (the worker is kept awake while it captures).
-    stop(openChat?: (tab: { id: number; windowId: number }) => HandoffTo): Promise<void> {
+    stop(openChat?: (tab: { id: number; windowId: number }) => HandoffTo | Promise<HandoffTo>): Promise<void> {
       const s = status;
       if (openChat && s?.state === 'capturing' && s.to === 'chat') {
-        const to = openChat({ id: s.tabId, windowId: s.windowId });
-        browser.storage.session.set({ [CHAT_ATTACH]: handoff<ImagesPayload>({ kind: 'images', images: [], note: TRANSCRIBING }, to) }).catch((e: unknown) => console.error('[audio]', e));
+        const opened = openChat({ id: s.tabId, windowId: s.windowId }); // now: nothing awaited before it
+        Promise.resolve(opened)
+          .then((to) => browser.storage.session.set({ [CHAT_ATTACH]: handoff<ImagesPayload>({ kind: 'images', images: [], note: TRANSCRIBING }, to) }))
+          .catch((e: unknown) => console.error('[audio]', e));
       }
       return (async () => {
         if (status?.state !== 'capturing') return;

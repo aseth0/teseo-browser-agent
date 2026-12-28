@@ -1,4 +1,4 @@
-// agents.ask: an agent that "Can ask" asks one that "Can be asked" (agents/profiles) to do a task.
+// agent.ask: an agent that "Can ask" asks one that "Can be asked" (agents/profiles) to do a task.
 // The other runs with its own model, tools, skills, sites and instructions, starting from the task
 // alone, and only its final answer comes back, as untrusted content. The background runs it
 // (runSubAgent); this file holds what the background and the chat's views share: the tool, and how
@@ -8,9 +8,9 @@ import type { AgentProfile } from './profiles';
 import { text } from '../core/model-texts';
 import { toWireName } from '../core/tool-registry';
 import { fields, optString } from '../tools/define';
-import { BRIEF_PROPERTIES, briefOf, briefText, TASK_PROPERTY } from './brief';
+import { BRIEF_PROPERTIES, briefOf, briefText, TASK_PROPERTY, type Brief } from './brief';
 
-export const ASK_TOOL = 'agents.ask';
+export const ASK_TOOL = 'agent.ask';
 export const ASK_WIRE = toWireName(ASK_TOOL);
 const AGENT_LIST = '{agent_list}';
 
@@ -48,8 +48,8 @@ export const askTool = (): Tool => ({
 });
 
 // The tool for one run: the agents it may ask, and how it asks them (task: the brief as the other
-// agent gets it, agents/brief).
-export function askToolFor(callable: AgentProfile[], ask: (agent: AgentProfile, task: string, callId: string | undefined) => Promise<ToolResult>): Tool {
+// agent gets it, agents/brief; brief: as the call filled it).
+export function askToolFor(callable: AgentProfile[], ask: (agent: AgentProfile, task: string, callId: string | undefined, brief: Brief) => Promise<ToolResult>): Tool {
   return {
     ...askTool(),
     inputSchema: schema(callable.map((a) => a.name)),
@@ -60,12 +60,12 @@ export function askToolFor(callable: AgentProfile[], ask: (agent: AgentProfile, 
       if (!agent) return { type: 'text', text: text('error.agent_not_askable', { agent_name: String(name), agents: callable.map((a) => a.name).join(', ') }), isError: true };
       const brief = briefOf(args);
       if (!brief) return { type: 'text', text: text('error.agent_no_task'), isError: true };
-      return ask(agent, briefText(brief), ctx.callId);
+      return ask(agent, briefText(brief), ctx.callId, brief);
     },
   };
 }
 
-// The tools a request offers, as the run fills agents.ask: left out when there is no one to ask.
+// The tools a request offers, as the run fills agent.ask: left out when there is no one to ask.
 export function withAsk<T extends { name: string }>(tools: T[], callable: AgentProfile[]): T[] {
   return callable.length ? tools : tools.filter((t) => t.name !== ASK_TOOL);
 }

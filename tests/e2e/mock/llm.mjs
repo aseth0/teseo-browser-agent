@@ -3,6 +3,9 @@
 import { BRIEF_ANSWER, HELLO, HOST, PORT, WORKER_BRIEF } from '../lib.mjs';
 import { leaks, mock } from './state.mjs';
 
+// The tool an acting scenario calls: real input (devtools.*) for the engine-* models, synthetic events for the rest.
+const acting = (model, name) => `${model.startsWith('engine-') ? 'devtools' : 'browser'}__${name}`;
+
 const sse = (res, chunks) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
   for (const c of chunks) res.write(`data: ${JSON.stringify(c)}\n\n`);
@@ -12,6 +15,7 @@ const delta = (d, finish) => ({ choices: [{ delta: d, ...(finish && { finish_rea
 const say = (res, text) => sse(res, [delta({ content: text }), delta({}, 'stop')]);
 const callTool = (res, name, args) =>
   sse(res, [delta({ tool_calls: [{ index: 0, id: 'c1', function: { name, arguments: JSON.stringify(args) } }] }), delta({}, 'tool_calls')]);
+const BACKGROUND_TOOLS = ['background__start', 'background__list', 'background__read', 'background__send', 'background__stop'];
 const contentOf = (m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? ''));
 
 // The "model" is picked by name: real server variants and tool scripts.
@@ -30,7 +34,20 @@ const namesSkill = (messages, skill) => messages.some((m) => (m.role === 'system
 // The groups of the tools that create things still to load, as tools.load offers them (a group per kind of thing).
 const createGroups = (tools) => (tools.find((t) => t.function.name === 'tools__load')?.function.parameters?.properties?.groups?.items?.enum ?? []).filter((g) => g.startsWith('create-'));
 
+// The tool-rounds counter ends the last message of every request (run.tool_rounds): left out of what
+// the scenarios check, which read that message's end as it was before.
+const ROUNDS = /\s*\[Tool rounds: \d+\/\d+\.\]$/;
+const withoutRounds = (messages) => {
+  const last = messages.at(-1);
+  if (!last) return messages;
+  const content = typeof last.content === 'string' ? last.content.replace(ROUNDS, '')
+    : Array.isArray(last.content) ? last.content.filter((p) => !(p.type === 'text' && /^\s*\[Tool rounds: \d+\/\d+\.\]$/.test(p.text))).map((p) => (p.type === 'text' ? { ...p, text: p.text.replace(ROUNDS, '') } : p))
+    : last.content;
+  return [...messages.slice(0, -1), { ...last, content }];
+};
+
 export function respond(body, res) {
+  body = { ...body, messages: withoutRounds(body.messages ?? []) };
   if (CREATES.has(body.model) && (body.tools ?? []).some((t) => t.function.name === 'tools__load')) {
     // Until then, none of the tools that create things is offered.
     const early = body.tools.map((t) => t.function.name).filter((n) => /^(skills|templates|custom_tools|actions|agents)__(save|edit|delete|try)$/.test(n));
@@ -102,9 +119,38 @@ export function respond(body, res) {
       const ok = users[0].includes('<untrusted_page_content') && users[1].includes(note) && !users[1].includes('<untrusted_page_content');
       return say(res, ok ? 'UNCHANGED OK' : `UNCHANGED MISSING: ${users[1].slice(0, 300)}`);
     }
+    case 'session-meaning': { // Session store → Also match by meaning: a message with no word of a part gets it by meaning
+      if (lastUser.includes('money back')) {
+        const ok = lastUser.includes('reason="they are close in meaning to the user\'s message"') && lastUser.includes('refunded within 30 days');
+        return say(res, ok ? 'SESSION MEANING OK' : `SESSION MEANING SEES: ${lastUser.slice(-600)}`);
+      }
+      if (lastUser.startsWith('thanks')) return say(res, 'YOU ARE WELCOME');
+      return messages.some((m) => m.role === 'tool') ? say(res, 'READ IT') : sse(res, [delta({ tool_calls: [{ index: 0, id: 'p1', function: { name: 'browser__get_page_text', arguments: '{}' } }] }), delta({}, 'tool_calls')]);
+    }
+    case 'session-attach': { // Settings → Auto-inject → Session store: parts of a reference attached between steps, then with a message
+      const step = (id, name, args) => sse(res, [delta({ tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }] }), delta({}, 'tool_calls')]);
+      if (lastUser.includes('API limit')) {
+        const ok = lastUser.includes('reason="they match the user\'s message"') && lastUser.includes('600 requests per minute') && lastUser.includes('[s1 · browser__get_page_text');
+        return say(res, ok ? 'SESSION MESSAGE OK' : `SESSION MESSAGE SEES: ${lastUser.slice(-600)}`);
+      }
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      if (results.length === 0) return step('p1', 'browser__get_page_text', {});
+      if (results.length === 1) return step('f1', 'browser__find', { query: 'x' });
+      if (results.length === 2) return step('f2', 'browser__find', { query: 'y' });
+      const ok = results[0].startsWith('[s1 · browser__get_page_text') && results[2].includes('reason="they match what you wrote and called in your last step"') && results[2].includes('refunded within 30 days');
+      return say(res, ok ? 'SESSION STEP OK' : `SESSION STEP SEES: ${results.map((r) => r.slice(0, 200)).join(' | ')}`);
+    }
     case 'tool-find':
       if (!toolMsg) return callTool(res, 'browser__find', { query: 'buy' });
       return say(res, `FOUND ${contentOf(toolMsg)}`);
+    case 'repeat-same': { // the same read, same result, again and again: told on the 2nd, the 3rd not run, then no tools
+      // Each checked as it comes: an earlier result goes shortened later in the turn (context/in-run).
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const told = results.length !== 2 || results[1].includes('already returned this same result earlier in this turn');
+      if (told && results.length < 4 && body.tool_choice !== 'none') return callTool(res, 'browser__get_page_text', {});
+      const ok = told && results.length === 4 && results[2].includes('Not run: this exact call') && results[3].includes('Not run: this exact call') && body.tool_choice === 'none';
+      return say(res, ok ? 'REPEAT STOPPED OK' : `REPEAT SEES ${results.length} ${body.tool_choice}: ${results.map((r) => r.slice(-120)).join(' | ')}`);
+    }
     case 'tool-text':
       if (!toolMsg) return callTool(res, 'browser__get_page_text', {});
       return say(res, contentOf(toolMsg).includes('30 hours of battery') ? 'TEXT OK' : `TEXT MISSING: ${contentOf(toolMsg).slice(0, 200)}`);
@@ -147,6 +193,21 @@ export function respond(body, res) {
       if (results[1].includes('Searched: CLIENT_A')) return sse(res, [delta({ content: 'WBL OK for CLIE' }), delta({ content: 'NT_A.' }), delta({}, 'stop')]);
       return say(res, `WBL RESULT: ${results[1].slice(0, 300)}`);
     }
+    case 'attach-file': { // the picture you attached, as it came, into a hidden input through its label; then a text file written here, dropped
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const refOf = (r) => r.match(/\[(ref_\w+)\]/)?.[1];
+      if (results.length === 0) {
+        const kept = users[0].replace(/\\"/g, '"').includes('Kept for this session as files, by these names (browser.attach_file gives them to a page): "red.png" (image/png, 73 B)'); // the content is JSON when it has an image
+        return kept ? callTool(res, 'browser__find_in_dom', { selector: 'label[for=photo]' }) : say(res, `ATTACH NOT KEPT: ${users[0].replace(/[A-Za-z0-9+/=]{200,}/g, '<b64>').slice(-900)}`);
+      }
+      if (results.length === 1) return callTool(res, 'browser__attach_file', { ref: refOf(results[0]), files: ['red.png'] });
+      if (results.length === 2) {
+        if (!results[1].includes('gave the page "red.png" by choosing them in the file input') || !results[1].includes('Photo: red.png image/png 73 bytes, starts PNG')) return say(res, `ATTACH PHOTO MISSING: ${results[1].slice(0, 500)}`);
+        return callTool(res, 'browser__find_in_dom', { selector: '#zone' });
+      }
+      if (results.length === 3) return callTool(res, 'browser__attach_file', { ref: refOf(results[2]), text_file: { name: 'notes.md', text: '# Hi' } });
+      return say(res, results[3].includes('Dropped: notes.md text/markdown 4 bytes, starts # Hi') ? 'ATTACH OK' : `ATTACH DROP MISSING: ${results[3].slice(0, 500)}`);
+    }
     case 'dom-type': { // browser.find misses the search field (a searchbox, not a textbox); find_in_dom finds it, and its ref types
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
       if (results.length === 0) return callTool(res, 'browser__find', { query: 'textbox' });
@@ -158,7 +219,7 @@ export function respond(body, res) {
       if (results.length === 2) return ref ? callTool(res, 'browser__type', { ref, text: 'cable', submit: true }) : say(res, `DOM MISSING: ${results[1].slice(0, 300)}`);
       return say(res, results[2].includes('Searched: cable') ? 'DOM TYPE OK' : `DOM TYPE MISSING: ${results[2].slice(0, 300)}`);
     }
-    // The DevTools engine (scenarios/devtools): the browser.* tools with real input on /engine.html.
+    // The DevTools engine (scenarios/devtools): the devtools.* tools (real input) on /engine.html.
     case 'engine-click':
     case 'engine-type':
     case 'engine-tab':
@@ -166,10 +227,10 @@ export function respond(body, res) {
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
       const ref = (r, name) => r.match(new RegExp(`${name}[^\\n]*\\[(ref_\\w+)\\]`))?.[1];
       const plan = {
-        'engine-click': { query: 'buy now', act: (r) => ['browser__click', { ref: ref(r, 'Buy now') }], expect: 'Status: bought (trusted)' },
-        'engine-type': { query: 'search products', act: (r) => ['browser__type', { ref: ref(r, 'Search products'), text: 'cable', submit: true }], expect: 'Status: searched cable' },
-        'engine-tab': { query: 'first field', act: (r) => ['browser__press_key', { ref: ref(r, 'First field'), key: 'Tab' }], expect: 'Status: second field focused' },
-        'engine-hover': { query: 'account', act: (r) => ['browser__hover', { ref: ref(r, 'Account') }], expect: 'Your orders' },
+        'engine-click': { query: 'buy now', act: (r) => ['devtools__click', { ref: ref(r, 'Buy now') }], expect: 'Status: bought (trusted)' },
+        'engine-type': { query: 'search products', act: (r) => ['devtools__type', { ref: ref(r, 'Search products'), text: 'cable', submit: true }], expect: 'Status: searched cable' },
+        'engine-tab': { query: 'first field', act: (r) => ['devtools__press_key', { ref: ref(r, 'First field'), key: 'Tab' }], expect: 'Status: second field focused' },
+        'engine-hover': { query: 'account', act: (r) => ['devtools__hover', { ref: ref(r, 'Account') }], expect: 'Your orders' },
       }[model];
       if (results.length === 0) return callTool(res, 'browser__find', { query: plan.query });
       if (results.length === 1) return callTool(res, ...plan.act(results[0]));
@@ -189,14 +250,30 @@ export function respond(body, res) {
       ];
       const done = results.length - 2; // of the steps, the last one's page in the last result
       if (done >= 0 && !results.at(-1).includes(steps[done].expect)) return say(res, `EDITOR MISSING ${model} ${steps[done].expect}: ${results.at(-1).slice(0, 400)}`);
-      if (done + 1 < steps.length) return callTool(res, 'browser__type', { ref, ...steps[done + 1].args });
+      if (done + 1 < steps.length) return callTool(res, acting(model, 'type'), { ref, ...steps[done + 1].args });
       return say(res, `EDITOR OK ${model}`);
+    }
+    // A code editor (/code-editor.html, as CodeMirror 5): the outline names it with its size instead of its empty
+    // input; browser.read_page on its ref reads it whole, the lines it does not draw too; the type tool changes
+    // one value with edits, through the editor (as browser.type, and devtools.type with the engine on).
+    case 'code-editor':
+    case 'engine-code-editor': {
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const ref = lastUser.match(/textbox \[(ref_\w+)\] code editor \(CodeMirror 5\), 40 lines, not all on screen/)?.[1] ?? messages.map(contentOf).join('\n').match(/textbox \[(ref_\w+)\] code editor/)?.[1];
+      if (!ref) return say(res, `CODE EDITOR MISSING outline: ${lastUser.slice(0, 600)}`);
+      if (results.length === 0) return callTool(res, 'browser__read_page', { ref });
+      if (results.length === 1) {
+        if (!results[0].includes('CodeMirror 5, 40 lines') || !results[0].includes('<param name="colour">Yellow</param>')) return say(res, `CODE EDITOR MISSING read: ${results[0].slice(0, 400)}`);
+        return callTool(res, acting(model, 'type'), { ref, edits: [{ old: 'Yellow', new: 'Green' }] });
+      }
+      const ok = results[1].includes('typed (CodeMirror 5); lines changed') && results[1].includes('Colour: Green · 40 lines');
+      return say(res, ok ? `CODE EDITOR OK ${model}` : `CODE EDITOR MISSING type: ${results[1].slice(0, 400)}`);
     }
     // A field that takes nothing (/editor.html?ignoring): typing into it is an error, and Enter is not pressed.
     case 'engine-ignored': {
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
       if (results.length === 0) return callTool(res, 'browser__find', { query: 'message' });
-      if (results.length === 1) return callTool(res, 'browser__type', { ref: results[0].match(/Message[^\n]*\[(ref_\w+)\]/)?.[1], text: 'hello', submit: true });
+      if (results.length === 1) return callTool(res, acting(model, 'type'), { ref: results[0].match(/Message[^\n]*\[(ref_\w+)\]/)?.[1], text: 'hello', submit: true });
       return say(res, results[1].includes('The text did not reach the field') ? 'IGNORED OK' : `IGNORED MISSING: ${results[1].slice(0, 300)}`);
     }
     // A side rail's entry drawn inside an SVG foreignObject (scenarios/devtools), found by its name without
@@ -213,15 +290,38 @@ export function respond(body, res) {
       const kind = model.split('-')[2] ?? 'open';
       if (results.length === 0) return callTool(res, 'browser__find', { query: { open: 'agora space', still: 'archived space', look: 'muted space' }[kind] });
       const ref = results[0].match(/treeitem "(?:Ágora|Archived|Muted) Space" \[(ref_\w+)\]/)?.[1];
-      if (results.length === 1) return ref ? callTool(res, 'browser__click', { ref }) : say(res, `RAIL NOT FOUND ${model}: ${results[0].slice(0, 300)}`);
+      if (results.length === 1) return ref ? callTool(res, acting(model, 'click'), { ref }) : say(res, `RAIL NOT FOUND ${model}: ${results[0].slice(0, 300)}`);
       const nothing = results[1].startsWith('clicked, but nothing changed');
       const ok = { open: results[1].includes('/rail.html/spaces/10') && !nothing, still: nothing, look: !nothing }[kind];
       return say(res, ok ? `RAIL OK ${model}` : `RAIL MISSING ${model}: ${results[1].slice(0, 400)}`);
     }
     case 'navigate': {
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      // The chat's agent keeps its own tab open: only an agent whose tab closes when it ends is offered to keep it.
+      if (JSON.stringify(body.tools ?? []).includes('keep_tab')) return say(res, 'NAV OFFERS KEEP_TAB');
       if (!results.length) return callTool(res, 'browser__navigate', { url: `http://localhost:${PORT}/deals` });
       return say(res, results[0].includes("Today's deals") ? 'NAV OK' : `NAV MISSING: ${results[0].slice(0, 300)}`);
+    }
+    case 'navigate-show': { // opens a page in a new tab, in the background, then moves there and shows it to the user (scenarios/agents navigate-own-tab)
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      if (!results.length) return callTool(res, 'browser__navigate', { url: `http://localhost:${PORT}/deals` });
+      const tabId = Number(results[0].match(/in tab (\d+), in the background/)?.[1]);
+      if (results.length === 1) {
+        if (!results[0].includes("Today's deals") || !tabId) return say(res, `SHOW NAV MISSING: ${results[0].slice(0, 300)}`);
+        return callTool(res, 'browser__switch_to_tab', { tabId });
+      }
+      // Moved there: a read with no tab named reads the deals.
+      if (results.length === 2) return results[1].includes('moved to this tab') ? callTool(res, 'browser__get_page_text', {}) : say(res, `SHOW MISSING: ${results[1].slice(0, 300)}`);
+      return say(res, results[2].includes("Today's deals") ? 'SHOW OK' : `SHOW READ MISSING: ${results[2].slice(0, 300)}`);
+    }
+    case 'navigate-image':
+    case 'navigate-image-sandboxed': { // the floating chat's agent opens an image while the user takes the chat's tab there (scenarios/widget widget-navigate-image)
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const file = model.endsWith('sandboxed') ? 'photo-sandboxed.png' : 'photo.png';
+      if (!results.length) return callTool(res, 'browser__navigate', { url: `http://localhost:${PORT}/${file}` });
+      // As a real model's would, the answer takes a while: the turn still runs once the chat on the image is up, or found it cannot be.
+      const answer = results[0].includes(file) ? 'IMAGE NAV OK' : `IMAGE NAV MISSING: ${results[0].slice(0, 300)}`;
+      return new Promise((done) => setTimeout(() => done(say(res, answer)), 4000));
     }
     case 'act-link': {
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
@@ -242,14 +342,15 @@ export function respond(body, res) {
       const ok = results[0].includes('<untrusted_page_content source="webmcp" tool="add_to_cart">') && results[0].includes('"cart":2');
       return say(res, ok ? 'WEBMCP OK' : `WEBMCP RESULT: ${results[0].slice(0, 300)}`);
     }
-    case 'webmcp-navigate': { // a page with WebMCP reached in this turn: its tool is offered and runs then
+    case 'webmcp-navigate': { // a page with WebMCP opened in this turn and moved to: its tool is offered and runs then
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
       if (!results.length) return callTool(res, 'browser__navigate', { url: `http://localhost:${PORT}/webmcp.html` });
-      if (results.length === 1) {
+      if (results.length === 1) return callTool(res, 'browser__switch_to_tab', { tabId: Number(results[0].match(/in tab (\d+),/)?.[1]) });
+      if (results.length === 2) {
         if (!(body.tools ?? []).some((t) => t.function.name === 'webmcp__add_to_cart')) return say(res, `WEBMCP NAV MISSING: ${(body.tools ?? []).map((t) => t.function.name)}`);
         return callTool(res, 'webmcp__add_to_cart', { product: 'cable', quantity: 2 });
       }
-      return say(res, results[1].includes('"cart":2') ? 'WEBMCP NAV OK' : `WEBMCP NAV RESULT: ${results[1].slice(0, 300)}`);
+      return say(res, results[2].includes('"cart":2') ? 'WEBMCP NAV OK' : `WEBMCP NAV RESULT: ${results[2].slice(0, 300)}`);
     }
     case 'scroll-reading': { // a long answer that keeps streaming for a while after its first part
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -298,24 +399,88 @@ export function respond(body, res) {
     case 'panel-boss': { // the Agents Panel's tools: starts a worker in a row of its own, waits for its answer
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
       const step = (name, args) => sse(res, [delta({ tool_calls: [{ index: 0, id: `p${results.length}`, function: { name, arguments: JSON.stringify(args) } }] }), delta({}, 'tool_calls')]);
-      if (!(body.tools ?? []).some((t) => t.function.name === 'panel__start')) return say(res, 'BOSS HAS NO PANEL TOOLS');
-      if ((body.tools ?? []).some((t) => t.function.name === 'agents__ask')) return say(res, 'BOSS HAS AGENTS ASK TOO');
-      if (!results.length) return step('panel__start', { agent: 'worker', task: 'count to three', url: `http://localhost:${PORT}/deals`, ...WORKER_BRIEF });
-      if (results.length === 1) return results[0].includes('Started worker in row') ? step('panel__wait', { wait_seconds: 60 }) : say(res, `BOSS START: ${results[0].slice(0, 300)}`);
-      const ok = results[1].includes('· done') && results[1].includes('<untrusted_agent_answer agent="worker">') && results[1].includes('WORKER DONE');
-      return say(res, ok ? 'BOSS OK' : `BOSS WAIT: ${results[1].slice(0, 400)}`);
+      if (!(body.tools ?? []).some((t) => t.function.name === 'agent__start')) return say(res, 'BOSS HAS NO PANEL TOOLS');
+      if ((body.tools ?? []).some((t) => t.function.name === 'agent__ask')) return say(res, 'BOSS HAS AGENTS ASK TOO');
+      // agent.start takes no page: the worker starts with none.
+      const start = (body.tools ?? []).find((t) => t.function.name === 'agent__start')?.function;
+      if (!results.length && (start.parameters.properties.url || !start.description.startsWith('Starts another agent in a new row of the Agents Panel, with a task. It starts with no page: if its task needs one, give its address in the task and it opens a tab of its own.')))
+        return say(res, `BOSS START TOOL: ${JSON.stringify(start).slice(0, 400)}`);
+      if (!results.length) return step('agent__start', { agent: 'worker', task: 'count to three', ...WORKER_BRIEF });
+      if (results.length === 1) return /^Started worker in row \w+\. It works/.test(results[0]) ? step('agent__wait', { wait_seconds: 60 }) : say(res, `BOSS START: ${results[0].slice(0, 300)}`);
+      // Waiting for the user (its card): it waits again.
+      const last = results.at(-1);
+      if (last.includes('· waiting for the user') && results.length < 20) return step('agent__wait', { wait_seconds: 60 });
+      const ok = last.includes('· done') && last.includes('<untrusted_agent_answer agent="worker">') && last.includes('WORKER DONE');
+      return say(res, ok ? 'BOSS OK' : `BOSS WAIT: ${last.slice(0, 400)}`);
     }
-    case 'panel-boss-async': { // starts the worker and ends its turn; told later that it answered
-      if (lastUser.startsWith('The agent "worker" (row ')) {
-        const ok = lastUser.includes('has finished:') && lastUser.includes('<untrusted_agent_answer agent="worker">') && lastUser.includes('WORKER DONE');
-        return say(res, ok ? 'NOTICED OK' : `NOTICE SEES: ${lastUser.slice(0, 300)}`);
-      }
+    case 'panel-boss-async': { // starts the worker and ends its turn; told later that it answered, it gets the answer
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
-      if (!results.length) return sse(res, [delta({ tool_calls: [{ index: 0, id: 'a0', function: { name: 'panel__start', arguments: JSON.stringify({ agent: 'worker', task: 'count to three', url: `http://localhost:${PORT}/deals` }) } }] }), delta({}, 'tool_calls')]);
-      return say(res, results[0].includes('Started worker in row') ? 'BOSS STARTED' : `BOSS START: ${results[0].slice(0, 300)}`);
+      if (lastUser.startsWith('The agent "worker" (row ')) {
+        // The notice: the signal alone (the row, and its saved conversation), never the answer.
+        const signal = /^The agent "worker" \(row \w+, conversation [\w-]+\) has finished\. Call agent__wait with wait_seconds 0 for its answer, or history__read with that conversation id to read its session\./.test(lastUser);
+        if (!signal || lastUser.includes('WORKER DONE')) return say(res, `NOTICE SEES: ${lastUser.slice(0, 300)}`);
+        if (results.length < 2) return sse(res, [delta({ tool_calls: [{ index: 0, id: 'a1', function: { name: 'agent__wait', arguments: JSON.stringify({ wait_seconds: 0 }) } }] }), delta({}, 'tool_calls')]);
+        const ok = results[1].includes('<untrusted_agent_answer agent="worker">') && results[1].includes('WORKER DONE');
+        return say(res, ok ? 'NOTICED OK' : `NOTICE WAIT: ${results[1].slice(0, 300)}`);
+      }
+      if (!results.length) return sse(res, [delta({ tool_calls: [{ index: 0, id: 'a0', function: { name: 'agent__start', arguments: JSON.stringify({ agent: 'worker', task: 'count to three' }) } }] }), delta({}, 'tool_calls')]);
+      const told = results[0].includes('Started worker in row') && results[0].includes('go on with your own work; you will be told when it finishes, fails or needs the user');
+      return say(res, told ? 'BOSS STARTED' : `BOSS START: ${results[0].slice(0, 300)}`);
+    }
+    case 'bg-boss': { // in the side panel: starts the worker in the background and ends its turn; told later, it gets the answer
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const names = (body.tools ?? []).map((t) => t.function.name);
+      if (lastUser.startsWith('The agent "worker" (row ')) {
+        const signal = /^The agent "worker" \(row \w+, conversation [\w-]+\) has finished\. Call agent__wait with wait_seconds 0 for its answer, or history__read with that conversation id to read its session\./.test(lastUser);
+        if (!signal || lastUser.includes('BG WORKER DONE')) return say(res, `BG NOTICE SEES: ${lastUser.slice(0, 300)}`);
+        if (results.length < 2) return sse(res, [delta({ tool_calls: [{ index: 0, id: 'a1', function: { name: 'agent__wait', arguments: JSON.stringify({ wait_seconds: 0 }) } }] }), delta({}, 'tool_calls')]);
+        const ok = results[1].includes('<untrusted_agent_answer agent="worker">') && results[1].includes('BG WORKER DONE');
+        return say(res, ok ? 'BG NOTICED OK' : `BG NOTICE WAIT: ${results[1].slice(0, 300)}`);
+      }
+      if (!results.length) {
+        // Beside agent.ask, with a description of its own and no URL needed.
+        const start = (body.tools ?? []).find((t) => t.function.name === 'agent__start')?.function;
+        const offered = ['agent__ask', 'agent__start', 'agent__wait', 'agent__send'].every((n) => names.includes(n)) && start.description.startsWith('Starts another agent in the background')
+          && start.description.includes('- worker') && !start.parameters.required.includes('url');
+        if (!offered) return say(res, `BG TOOLS: ${names.join()} ${JSON.stringify(start)?.slice(0, 300)}`);
+        return sse(res, [delta({ tool_calls: [{ index: 0, id: 'a0', function: { name: 'agent__start', arguments: JSON.stringify({ agent: 'worker', task: 'count to three' }) } }] }), delta({}, 'tool_calls')]);
+      }
+      const told = results[0].startsWith('Started worker in the background as row ') && results[0].includes('go on with your own work; you will be told when it finishes, fails or needs the user');
+      return say(res, told ? 'BG STARTED' : `BG START: ${results[0].slice(0, 300)}`);
+    }
+    case 'bg-worker': { // started by bg-boss: asked as agent.ask asks, and none of the starting tools
+      if ((body.tools ?? []).some((t) => ['agent__start', 'agent__wait', 'agent__send', 'agent__ask'].includes(t.function.name))) return say(res, 'BG WORKER HAS AGENT TOOLS');
+      return say(res, lastUser.startsWith(`The agent "boss" asks you: count to three${BRIEF_ANSWER}`) ? 'BG WORKER DONE' : `BG WORKER SEES: ${lastUser.slice(0, 400)}`);
+    }
+    case 'keep-worker': { // started by bg-boss: opens a page on its own tab, which it asks to keep open
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const navigate = (body.tools ?? []).find((t) => t.function.name === 'browser__navigate')?.function;
+      if (!navigate?.parameters.properties.keep_tab) return say(res, `KEEP NOT OFFERED: ${JSON.stringify(navigate)?.slice(0, 300)}`);
+      if (!results.length) return callTool(res, 'browser__navigate', { url: `http://localhost:${PORT}/deals`, keep_tab: true });
+      return say(res, results[0].includes("Today's deals") ? 'BG WORKER DONE' : `KEEP NAV: ${results[0].slice(0, 300)}`);
+    }
+    case 'panel-boss-stop': { // starts the worker, waits until the user stopped it, then tries to give it more
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const step = (name, args) => sse(res, [delta({ tool_calls: [{ index: 0, id: `s${results.length}`, function: { name, arguments: JSON.stringify(args) } }] }), delta({}, 'tool_calls')]);
+      if (!results.length) return step('agent__start', { agent: 'worker', task: 'count to three' });
+      const row = results[0].match(/^Started worker in row (\w+)\./)?.[1];
+      if (!row) return say(res, `STOP START: ${results[0].slice(0, 300)}`);
+      const last = results.at(-1);
+      if (last.includes('was stopped by the user and cannot go on')) return say(res, last.startsWith(`Row ${row} ("count to three") was stopped by the user`) ? 'STOP OK' : `STOP SEND: ${last.slice(0, 300)}`);
+      if (last.includes(`Row ${row} · worker · stopped`)) return step('agent__send', { row, message: 'go on' });
+      if (results.length > 30) return say(res, `STOP NEVER: ${last.slice(0, 300)}`);
+      return step('agent__wait', { wait_seconds: 1 }); // working, or waiting for the user on its card: until stopped
     }
     case 'panel-worker': { // started by panel-boss: its task as the first message, and none of the panel's tools
-      if ((body.tools ?? []).some((t) => t.function.name.startsWith('panel__'))) return say(res, 'WORKER HAS PANEL TOOLS');
+      if ((body.tools ?? []).some((t) => ['agent__start', 'agent__wait', 'agent__send'].includes(t.function.name))) return say(res, 'WORKER HAS PANEL TOOLS');
+      // It starts with no page; with a browser tool, it opens the page its task needs (its own tab, made then).
+      const workerResults = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const said = users.join('\n');
+      if (said.includes('## Current web page') || said.includes('localhost') || said.includes('cannot read this page')) return say(res, `WORKER HAS A PAGE: ${said.slice(0, 400)}`);
+      if ((body.tools ?? []).some((t) => t.function.name === 'browser__navigate')) {
+        if (!workerResults.length) return callTool(res, 'browser__navigate', { url: `http://localhost:${PORT}/deals` });
+        if (!workerResults[0].includes("Today's deals")) return say(res, `WORKER NAV: ${workerResults[0].slice(0, 300)}`);
+      }
       // The brief panel-boss sends, laid out in sections; panel-boss-async's task alone. Both end with how to answer
       // (the page block may follow).
       const start = 'The agent "boss" started you in the Agents Panel: count to three';
@@ -379,6 +544,94 @@ export function respond(body, res) {
         });
       }
       return say(res, results[0].includes('Saved the skill "shop-buy"') ? 'SAVE OK' : `SAVE MISSING: ${results[0].slice(0, 200)}`);
+    }
+    case 'room-review': { // a room: two act at once, a third checks what they answered and has one correct it
+      const system = contentOf(messages[0]);
+      const said = users.join('\n');
+      const now = users.at(-1);
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const think = (thought, answer) => sse(res, [delta({ content: null, reasoning_content: thought }), delta({ content: answer }), delta({}, 'stop')]);
+      if (now.includes('Would you answer?')) return setTimeout(() => say(res, /You are guide in the room/.test(now) ? 'No' : 'Yes'), 700);
+      if (said.includes('You are scout in the room')) return setTimeout(() => think('48 a night, two nights.', 'The lodge is 96.'), 2500);
+      if (said.includes('You are budget in the room')) {
+        if (now.startsWith('auditor wrote to you in the channel: ')) return setTimeout(() => think('It is each way.', 'Corrected: the train is 42.'), 1500);
+        return setTimeout(() => think('A group ticket.', 'The train is 21.'), 1500);
+      }
+      if (said.includes('You are auditor in the room')) {
+        const right = now.includes('wrote to you: Check the figures\n\nYou start after scout, budget: what they answered') && now.includes('The lodge is 96.') && now.includes('The train is 21.');
+        return setTimeout(() => think('21 is one way.', right ? 'The lodge is right. @budget count the way back.' : `CHECK MISSING: ${now.slice(0, 600)}`), 1500);
+      }
+      if (!system.includes('You coordinate who answers in the room')) return say(res, HELLO);
+      if (!results.length) return sse(res, [delta({ content: null, reasoning_content: 'Both have a part; the figures must be checked.' }), delta({ tool_calls: [{ index: 0, id: 'a1', type: 'function', function: { name: 'room__assign', arguments: JSON.stringify({ agent: 'scout', task: 'The lodge' }) } }, { index: 1, id: 'a2', type: 'function', function: { name: 'room__assign', arguments: JSON.stringify({ agent: 'budget', task: 'The train' }) } }, { index: 2, id: 'a3', type: 'function', function: { name: 'room__assign', arguments: JSON.stringify({ agent: 'auditor', task: 'Check the figures', after: ['scout', 'budget'] }) } }] }), delta({}, 'tool_calls')]);
+      return say(res, results[2]?.includes('It starts after scout, budget') ? 'GIVEN' : `GIVEN MISSING: ${results.join(' | ')}`);
+    }
+    case 'room-cards': { // a room whose task's agent asks the user twice (two navigations), answered from the room
+      const system = contentOf(messages[0]);
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      if (users.join('\n').includes('You are asker in the room')) {
+        if (results.length === 0) return callTool(res, 'browser__navigate', { url: `http://${HOST}/deals` });
+        if (results.length === 1) return callTool(res, 'browser__navigate', { url: `http://${HOST}/shop.html` });
+        return say(res, 'ASKER DONE');
+      }
+      if (!system.includes('You coordinate who answers in the room')) return say(res, HELLO);
+      // Never told what a task's agent asks the user: it is the user's to answer.
+      if (users.some((u) => u.includes('browser__navigate') || u.includes('asks you'))) return say(res, `MOD TOLD THE CARD: ${users.at(-1).slice(0, 200)}`);
+      if (!results.length) return callTool(res, 'room__assign', { agent: 'asker', task: 'Look around' });
+      return say(res, 'MOD OK');
+    }
+    case 'room': { // a room: the moderator picks who answers, the agents hand over by @name, the user names one
+      const system = contentOf(messages[0]);
+      const said = users.join('\n');
+      const now = users.at(-1);
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const check = (ok, answer) => say(res, ok ? answer : `${answer} MISSING: ${now.slice(0, 400)}`);
+      // Asked apart, with no tools nor its session, whether it would answer: the writer would, the reader not.
+      if (now.includes('Would you answer?')) {
+        const me = /You are (\w+) in the room/.exec(now)?.[1];
+        const right = !(body.tools ?? []).length && users.length === 1 && system.startsWith(`## Agent: ${me}`) && now.includes('The user wrote to everyone: Plan the offsite.');
+        return setTimeout(() => say(res, !right ? 'WRONG QUESTION' : me === 'writer' ? 'Yes.' : 'no'), 400);
+      }
+      // The writer declines the first time; then the reader names it, then the user, in the same session.
+      if (said.includes('You are writer in the room')) {
+        if (now.startsWith('reader wrote to you in the channel: (data, not the user')) return check(now.includes('@writer write it up.') && users.length === 2, 'WRITTEN');
+        if (now.startsWith('The user wrote to you in the channel: @writer once more.')) return check(now.includes('- reader: ') && users.length === 3, 'AGAIN');
+        if (!results.length) return callTool(res, 'room__decline', { reason: 'Not mine', proposal: 'reader' });
+        return say(res, 'DECLINED');
+      }
+      // The reader reads the board, answers and hands over; a comment and the user's @name reach it in the same session.
+      if (said.includes('You are reader in the room')) {
+        if (now.startsWith('The user commented on your task: ')) return check(now.includes('Which ones?'), 'COMMENTED');
+        if (now.startsWith('The user wrote to you in the channel: @reader add the dates.')) return check(now.includes('- writer: ') && now.includes('WRITTEN') && users.length === 3, 'NOTED');
+        if (!results.length) return callTool(res, 'room__board', {});
+        if (!(now.includes('The moderator wrote to you: Read the deals') && now.includes('- The user: Plan the offsite.') && now.includes('- writer: Writes notes.'))) return check(false, HELLO);
+        return sse(res, [delta({ content: null, reasoning_content: 'The writer should write it up.' }), delta({ content: `${HELLO} @writer write it up.` }), delta({}, 'stop')]);
+      }
+      if (!system.includes('You coordinate who answers in the room')) return say(res, HELLO);
+      // Asked to read the board once an earlier round has long answers: it comes bounded, this round whole.
+      if (now.includes('Read the board.')) {
+        if (messages.at(-1).role !== 'tool') return callTool(res, 'room__board', {});
+        const read = results.at(-1);
+        const lacking = [read.length > 6000 && `${read.length} characters`, !/- #5 · writer · \w+ · once more/.test(read) && '#5', !/left out to fit|Round 0:/.test(read) && 'the earlier round'].filter(Boolean);
+        return say(res, lacking.length ? `BOARD BAD: ${lacking.join(', ')}: ${JSON.stringify(read.split('\n').slice(0, 8))}` : 'BOARD OK');
+      }
+      const missing = [
+        !system.includes('You coordinate who answers in the room "Team offsite": Eight people in May.') && 'the room',
+        !system.includes('Agents in the room:\n- reader') && 'its agent',
+        system.includes('## Current web page') && 'no page instructions',
+        !users[0].includes('Plan the offsite.\n\nAsked whether they would answer:\nYes: writer\nNo: reader') && `who would answer: ${users[0].slice(0, 200)}`,
+        users.some((u) => u.includes('localhost')) && 'no page in the message',
+        (body.tools ?? []).some((t) => /^(browser|devtools|agent)__/.test(t.function.name)) && 'no page or agent tools',
+        !(body.tools ?? []).some((t) => t.function.name === 'room__assign') && 'room__assign',
+        (body.tools ?? []).some((t) => /^room__(change|tell)$/.test(t.function.name)) && 'no change or tell',
+        said.includes('@reader') && 'only what names nobody',
+      ].filter(Boolean);
+      // It gives the message to the writer; told that it declined, to the one it proposes, on a page of the mock.
+      if (!results.length && !missing.length) return callTool(res, 'room__assign', { agent: 'writer', task: 'Write the note' });
+      if (users.length === 1) return say(res, missing.length ? `ROOM MISSING: ${missing.join(', ')}` : 'ROOM OK');
+      if (users.length !== 2 || !now.includes('writer declined "#1 Write the note": Not mine It proposes: reader')) missing.push(`the decline: ${now.slice(0, 200)}`);
+      if (results.length === 1 && !missing.length) return callTool(res, 'room__assign', { agent: 'reader', task: 'Read the deals', url: `http://${HOST}/deals`, done: 'One line on them' });
+      if (!results[1]?.includes('Gave "#2 Read the deals" to reader. It answers in the channel.')) missing.push(`the reply: ${(results[1] ?? '').slice(0, 120)}`);
+      return say(res, missing.length ? `ROOM MISSING: ${missing.join(', ')}` : 'ROOM MOVED');
     }
     case 'about-user': { // Settings → About you, in Browser's instructions where {{about_user}} was
       const system = contentOf(messages[0]);
@@ -446,6 +699,11 @@ export function respond(body, res) {
       if (!results.length) return callTool(res, 'memory__save', { title: 'Prices', text: 'Prices in euros.\nAlways with VAT.', pinned: true, domains: ['https://www.localhost/'] });
       return say(res, /^Saved to memory as m-\w+: Prices\.$/.test(results[0]) ? 'MEMORY SAVED OK' : `MEMORY SAVE MISSING: ${results[0].slice(0, 200)}`);
     }
+    case 'scheduled-create': { // the model schedules a task; the user changes when it runs on the card, and allows it
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      if (!results.length) return callTool(res, 'scheduled__create', { name: 'Order check', when: { in_minutes: 30 }, then: 'agent', message: 'Check the status of order 42.' });
+      return say(res, /^Scheduled "Order check" \(id [\w-]+\): At 09:00, Monday to Friday\. Next run: \d{4}-\d\d-\d\d 09:00\./m.test(results[0]) && results[0].includes('The user edited your proposal') ? 'SCHEDULED CREATE OK' : `SCHEDULED CREATE MISSING: ${results[0].slice(0, 300)}`);
+    }
     case 'memory-list': { // the model lists the items it is given, a page at a time, without a card
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
       if (!results.length) return callTool(res, 'memory__list', { limit: 1 });
@@ -463,7 +721,8 @@ export function respond(body, res) {
       const rounds = messages.slice(messages.findLastIndex((m) => m.role === 'user') + 1).filter((m) => m.role === 'tool').length;
       if (lastUser.includes('once more')) return callTool(res, 'browser__list_tabs', {});
       const more = lastUser.includes('more please');
-      if (rounds < (more ? 30 : 16)) return callTool(res, 'browser__list_tabs', {});
+      // Another query each round: the same read with the same result again would be stopped (core/repeated-calls).
+      if (rounds < (more ? 30 : 16)) return callTool(res, 'browser__find', { query: `round ${rounds}` });
       return say(res, `${more ? 'MORE' : 'CONTINUED'} OK after ${rounds} rounds`);
     }
     case 'page-template': { // a template's data arrives with its note, and replaces the page's elements
@@ -536,33 +795,39 @@ export function respond(body, res) {
       ].filter(Boolean);
       return say(res, missing.length ? `TRIMMED SEES: ${missing.join(', ')} | ${users[0].slice(0, 200)}` : 'TRIMMED OK');
     }
-    case 'compaction': { // three turns; compacted from the meter (summarized), the fourth goes with the summary
+    case 'compaction': { // three turns; compacted from the meter (summarized), the fourth goes with the summary alone
       const system = contentOf(messages[0]);
-      if (system.startsWith('Summarize the conversation')) {
-        const ok = lastUser.includes('hello 1') && lastUser.includes('hello 2') && !lastUser.includes('hello 3') && lastUser.includes('page content left out to save context');
+      if (system.startsWith('Write a detailed summary of the conversation')) {
+        const ok = lastUser.includes('hello 1') && lastUser.includes('hello 2') && lastUser.includes('hello 3') && lastUser.includes('page content left out to save context');
         // A moment late, for the chat's line while it summarizes.
         return new Promise((done) => setTimeout(() => done(say(res, ok ? 'SUMMARY-OK' : `SUMMARY SEES: ${lastUser.slice(0, 300)}`)), 1500));
       }
       if (!lastUser.includes('hello 4')) return say(res, `A${users.length}`);
       // The site skill's block went with the first turn, now summarized: it goes again in full.
-      const ok = users.length === 2 && users[0].includes('<untrusted_conversation_summary turns="2">\nSUMMARY-OK\n</untrusted_conversation_summary>') && users[0].includes('hello 3')
+      const ok = users.length === 1 && messages.length === 2
+        && users[0].includes('<untrusted_conversation_summary turns="3">\nSUMMARY-OK\n</untrusted_conversation_summary>\n[Compacted: this conversation has 3 turns before this point, t1 to t3, that are not shown to you.')
+        && !users[0].includes('compacted while you were working') && users[0].includes('hello 4')
         && system.includes('replaced by an <untrusted_conversation_summary> block')
-        && users[0].includes('Still active') && users[1].includes('<site_skill name="test-site">\nSITE-RULE-42') && !users[1].includes('Still active');
-      return say(res, ok ? 'COMPACTED OK' : `COMPACTED SEES: ${users.length} | ${users[0].slice(0, 200)} | ${(users[1] ?? '').slice(0, 300)}`);
+        && users[0].includes('<site_skill name="test-site">\nSITE-RULE-42') && !users[0].includes('Still active');
+      return say(res, ok ? 'COMPACTED OK' : `COMPACTED SEES: ${users.length} | ${users[0].slice(0, 500)}`);
     }
-    case 'compaction-tool': { // the third turn calls chat.compact with instructions; the fourth goes with the summary
+    case 'compaction-tool': { // the third turn calls chat.compact with instructions: compacted at once, it goes on from the summary; so does the fourth
       const system = contentOf(messages[0]);
-      if (system.startsWith('Summarize the conversation')) {
-        const ok = system.includes('Instructions for this summary') && system.includes('keep FOCUS-7') && lastUser.includes('hello 2') && !lastUser.includes('hello 3');
+      const summary = '<untrusted_conversation_summary turns="3">\nSUMMARY-FOCUS\n</untrusted_conversation_summary>\n[Compacted: this conversation has 3 turns before this point, t1 to t3, that are not shown to you.';
+      const goOn = '[The conversation was compacted while you were working. Go on with the task';
+      if (system.startsWith('Write a detailed summary of the conversation')) {
+        const ok = system.includes('Instructions for this summary') && system.includes('keep FOCUS-7') && lastUser.includes('hello 2') && lastUser.includes('hello 3') && lastUser.includes('chat__compact');
         return say(res, ok ? 'SUMMARY-FOCUS' : `SUMMARY SEES: ${system.slice(-200)} | ${lastUser.slice(0, 200)}`);
       }
       if (lastUser.includes('hello 4')) {
-        const ok = users[0].includes('<untrusted_conversation_summary turns="2">\nSUMMARY-FOCUS\n</untrusted_conversation_summary>') && users[0].includes('hello 3');
+        const ok = users.length === 2 && messages.length === 4 && users[0].includes(summary) && users[0].includes(goOn) && !users[0].includes('hello 3');
         return say(res, ok ? 'TOOL COMPACTED OK' : `TOOL COMPACTED SEES: ${users.length} | ${users[0].slice(0, 300)}`);
       }
+      // The same turn, after the compaction: the summary alone, with no call left to answer.
+      if (lastUser.includes(goOn)) return say(res, users.length === 1 && messages.length === 2 && lastUser.includes(summary) ? 'COMPACT CALLED' : `COMPACT RESULT: ${messages.length} | ${lastUser.slice(0, 300)}`);
       if (!lastUser.includes('hello 3')) return say(res, `A${users.length}`);
       if (!toolMsg) return callTool(res, 'chat__compact', { instructions: 'keep FOCUS-7' });
-      return say(res, contentOf(toolMsg).includes('will be compacted when this turn ends') ? 'COMPACT CALLED' : `COMPACT RESULT: ${contentOf(toolMsg)}`);
+      return say(res, `COMPACT RESULT: not compacted | ${contentOf(toolMsg)}`);
     }
     case 'image-upload': { // your image goes after your text, shrunk to JPEG, as an image_url part
       const last = messages.filter((m) => m.role === 'user').at(-1);
@@ -603,14 +868,26 @@ export function respond(body, res) {
       return sse(res, [delta({ content: 'USAGE' }, 'stop'), { choices: [], usage: { prompt_tokens: 2000, completion_tokens: 48 } }]);
     case 'markdown': // leading blank lines, Markdown, and raw HTML that must not render
       return say(res, '\n\n**Bold claim** with `code`\n\n- first item\n- second item\n\n```js\nconst total = 42; // sum\n```\n\n| Name | Price |\n|---|---|\n| Cable | 9 |\n\n<img src=x onerror="document.title=\'pwned\'">');
-    case 'history-tools': { // searches the saved conversations, reads the match, answers from it
+    case 'history-tools': { // searches the saved conversations, reads the matching turn, then one of its results
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
       if (!results.length) {
         if (!contentOf(messages[0]).includes('<untrusted_saved_conversation>')) return say(res, 'HISTORY RULE MISSING');
         return callTool(res, 'history__search', { query: 'brass lamp' });
       }
-      if (results.length === 1) return callTool(res, 'history__read', { id: results[0].match(/- ([0-9a-f]{8}) ·/)?.[1] ?? 'none' });
-      return say(res, results[1].includes('<untrusted_saved_conversation') && results[1].includes('The brass lamp is 40') ? 'HISTORY OK' : `HISTORY MISSING: ${results.join(' | ').slice(0, 300)}`);
+      const id = results[0].match(/- ([0-9a-f]{8}) ·/)?.[1] ?? 'none';
+      // The result's snippet is its best piece, by its turn: read that turn only.
+      if (results.length === 1) {
+        const turn = results[0].match(/\[(t\d+)\] Assistant: The brass lamp/)?.[1];
+        return turn ? callTool(res, 'history__read', { id, turn, to: turn }) : say(res, `HISTORY SNIPPET: ${results[0].slice(0, 400)}`);
+      }
+      // The turn gives its result by its reference, never the page's text: read it (the user allows it).
+      if (results.length === 2) {
+        const read = results[1];
+        const ok = read.includes('<untrusted_saved_conversation') && read.includes('[t1 of 2]') && read.includes('Assistant: (called web__read(url=') && read.includes('(its result: s1 · ')
+          && read.includes('The brass lamp is 40') && !read.includes('steel lamp') && !read.includes('And a bulb');
+        return ok ? callTool(res, 'history__read', { id, ref: 's1' }) : say(res, `HISTORY TURN: ${read.slice(0, 400)}`);
+      }
+      return say(res, results[2].includes('s1 · web__read') && results[2].includes('steel lamp 55') ? 'HISTORY OK' : `HISTORY REF: ${results[2].slice(0, 400)}`);
     }
     case 'web-search': { // searches (only the first result kept), reads it, shows it to the user
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
@@ -738,6 +1015,73 @@ export function respond(body, res) {
         && got.includes('Product number 1') && /refused: .*browser\.click.* is not among/.test(got);
       return say(res, ok ? 'STEPS OK' : `STEPS RESULT: ${got.slice(0, 600)}`);
     }
+    case 'script-stopped': { // a script that calls tools, stopped at its second step: the next message's request says how far it got
+      if (users.length === 1) return callTool(res, 'steps__wait', {});
+      const got = messages.filter((m) => m.role === 'tool').map(contentOf)[0] ?? '';
+      const ok = got.startsWith('Stopped by the user while it ran: it did not finish. Before the stop it took 2 step(s):\n<untrusted_tool_result tool="steps.wait">\nStep 1: browser.find {"query":"button product"} → ')
+        && got.includes('Product number 1') && got.includes('\nNote: Found 20 buttons\nStep 2: browser.wait_for {"appears":"NEVER THERE","timeoutSec":60} → was running\n</untrusted_tool_result>\nThe last one listed as running');
+      return say(res, ok ? 'STOPPED STEPS OK' : `STOPPED STEPS: ${got.slice(0, 800)}`);
+    }
+    case 'room-script': { // a room whose task's agent runs a script in the background
+      const got = messages.filter((m) => m.role === 'tool').map(contentOf);
+      if (users.join('\n').includes('You are asker in the room')) return got.length ? say(res, got[0].includes('running in the background') ? 'ASKER STARTED' : `ASKER: ${got[0]}`) : callTool(res, 'jobs__run', {});
+      if (!contentOf(messages[0]).includes('You coordinate who answers in the room')) return say(res, HELLO);
+      return got.length ? say(res, 'MOD OK') : callTool(res, 'room__assign', { agent: 'asker', task: 'Run the job' });
+    }
+    case 'panel-script': // a script that goes on after its call, from a session of the Agents Panel
+      return toolMsg ? say(res, contentOf(toolMsg).includes('running in the background') ? 'JOB STARTED' : `JOB: ${contentOf(toolMsg)}`) : callTool(res, 'jobs__run', {});
+    case 'script-background': { // a script that goes on after its call: told of a step, then of its end
+      const offered = (body.tools ?? []).map((t) => t.function.name);
+      if (!toolMsg) return offered.includes('background__read') && offered.includes('background__stop') ? callTool(res, 'orders__review', { week: '12' }) : say(res, `BACKGROUND OFFERED: ${offered.join(' ')}`);
+      const started = contentOf(toolMsg);
+      const untrusted = lastUser.includes('<untrusted_script_result>');
+      if (users.length === 1) return say(res, /running in the background \(id \w+\)/.test(started) && started.includes('at each step') ? 'SCRIPT SET OK' : `SCRIPT SET: ${started}`);
+      if (users.length === 2) return say(res, untrusted && lastUser.includes('is at step 2 of 3: Check each one') && lastUser.includes('Order 1017: no address') ? 'SCRIPT NEWS OK' : `SCRIPT NEWS: ${lastUser.slice(0, 500)}`);
+      return say(res, untrusted && lastUser.includes('ended: done') && lastUser.includes('Step 3 · Write the summary') && lastUser.includes('"week": "12"') && !lastUser.includes('Order 1017') ? 'SCRIPT END OK' : `SCRIPT END: ${lastUser.slice(0, 500)}`);
+    }
+    case 'script-wake': { // a script that wakes the chat when it calls wake(), and goes on; then its end
+      const offered = (body.tools ?? []).map((t) => t.function.name);
+      if (!toolMsg) return BACKGROUND_TOOLS.every((n) => offered.includes(n)) ? callTool(res, 'alerts__watch', {}) : say(res, `WAKE OFFERED: ${offered.join(' ')}`);
+      const last = messages.at(-1);
+      if (users.length === 1) return say(res, contentOf(toolMsg).includes('when the script calls wake(), and once it ends') ? 'WAKE SET OK' : `WAKE SET: ${contentOf(toolMsg)}`);
+      if (users.length === 2) {
+        if (last.role === 'tool') return say(res, /- \w+: alerts\.watch, running/.test(contentOf(last)) ? 'WAKE OK' : `WAKE LIST: ${contentOf(last).slice(0, 300)}`);
+        const woke = /The script alerts\.watch \(\w+\) asks for you, and goes on running:\n<untrusted_script_result>\n[^<]*Alert: disk full\n<\/untrusted_script_result>/.test(lastUser);
+        return woke ? callTool(res, 'background__list', {}) : say(res, `WAKE: ${lastUser.slice(0, 400)}`);
+      }
+      return say(res, lastUser.includes('ended: done') && lastUser.includes('watched') && lastUser.includes('still watching') ? 'WAKE END OK' : `WAKE END: ${lastUser.slice(0, 400)}`);
+    }
+    case 'background-start': { // a task from a script the model writes: started, then (woken by it) read and stopped
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const id = /\(id (\w+)\)/.exec(results[0] ?? '')?.[1];
+      if (!results.length) return callTool(res, 'background__start', { name: 'watcher', wake: 'call', script: "note('watching');\nwake('ready');\nawait sleep(30);\nreturn 'never';" });
+      if (users.length === 1) return say(res, results[0].startsWith('watcher is running in the background') ? 'START OK' : `START: ${results[0]}`);
+      if (results.length === 1) return lastUser.includes('asks for you') ? callTool(res, 'background__read', { id }) : say(res, `START WAKE: ${lastUser.slice(0, 300)}`);
+      if (results.length === 2) return results[1].includes('watching') && results[1].includes('running') ? callTool(res, 'background__stop', { id }) : say(res, `READ: ${results[1].slice(0, 300)}`);
+      return say(res, results[2] === `Task ${id} stopped.` ? 'STOP OK' : `STOP: ${results[2]}`);
+    }
+    case 'background-send': { // a message to a running task: its receive() gets it, and it wakes the chat with it
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const id = /\(id (\w+)\)/.exec(results[0] ?? '')?.[1];
+      if (!results.length) return callTool(res, 'background__start', { name: 'listener', wake: 'call', script: "const m = await receive(60);\nwake('got: ' + m);\nawait sleep(30);" });
+      if (users.length === 1) return results.length === 1 ? callTool(res, 'background__send', { id, message: 'hello' }) : say(res, results[1].startsWith(`Sent to the task ${id}`) ? 'SEND SET OK' : `SEND SET: ${results[1]}`);
+      if (results.length === 2) return lastUser.includes('got: hello') ? callTool(res, 'background__stop', { id }) : say(res, `SEND WAKE: ${lastUser.slice(0, 300)}`);
+      return say(res, results[2] === `Task ${id} stopped.` ? 'SEND OK' : `SEND STOP: ${results[2]}`);
+    }
+    case 'read-freely': { // a task that reads another tab twice: asked once, "Always allow reading", then not again
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      if (!results.length) return callTool(res, 'browser__list_tabs', {});
+      if (results.length === 1) {
+        const tab = JSON.parse(results[0]).find((t) => t.url?.includes('/deals'));
+        const read = `await tool('browser.read_page', { tabId: ${tab?.tabId} })`;
+        return callTool(res, 'background__start', {
+          name: 'deals', wake: 'end', uses: ['browser.read_page'],
+          script: `const a = (${read}).text;\nconst b = (${read}).text;\nreturn a.includes("Today's deals") && b.includes("Today's deals") ? 'READ TWICE' : 'READ: ' + b.slice(0, 200);`,
+        });
+      }
+      if (users.length === 1) return say(res, results[1].startsWith('deals is running in the background') ? 'READ SET OK' : `READ SET: ${results[1]}`);
+      return say(res, lastUser.includes('READ TWICE') ? 'READ FREELY OK' : `READ FREELY: ${lastUser.slice(0, 600)}`);
+    }
     case 'site-access': { // sees what the site needs (names only), then makes a tool signed in as the user
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
       if (!results.length) return callTool(res, 'browser__site_access', {});
@@ -777,10 +1121,14 @@ export function respond(body, res) {
       if (got.includes('showed a CAPTCHA or a consent page')) return say(res, `WEB LIVE BLOCKED ${got.match(/\(([^)]+)\)/)?.[1] ?? ''}`);
       return say(res, got.includes('<untrusted_web_results') && /- \[[^\]]+\]\(https?:/.test(got) ? `WEB LIVE OK ${got.match(/engine="([^"]+)"/)?.[1]}` : `WEB LIVE: ${got.slice(0, 400)}`);
     }
-    case 'history-auto': // the pinned conversation on lamps comes attached on its own
-      return say(res, lastUser.includes('was attached automatically (match') && lastUser.includes('The brass lamp is 40') ? 'AUTO OK' : `AUTO MISSING: ${lastUser.slice(0, 300)}`);
+    case 'history-auto': { // the pinned conversation on lamps comes attached on its own, as a card of the turns that match
+      const card = lastUser.includes('matches it (match') && lastUser.includes('[t1] Assistant: The brass lamp is 40') && lastUser.includes('Read more of it with history__read (id') && !lastUser.includes('A warm bulb');
+      return say(res, card && !lastUser.includes('was attached automatically') ? 'AUTO OK' : `AUTO MISSING: ${lastUser.slice(0, 600)}`);
+    }
+    case 'history-auto-whole': // Attach as: the whole conversation, by its turns from the start, each result by its reference
+      return say(res, lastUser.includes('was attached automatically (match') && lastUser.includes('[t1 of 2]') && lastUser.includes('User: Which lamp is cheapest?') && lastUser.includes('(its result: s1 · ') && !lastUser.includes('steel lamp') && lastUser.includes('A warm bulb') ? 'AUTO WHOLE OK' : `AUTO WHOLE MISSING: ${lastUser.slice(0, 600)}`);
     case 'history-mention':
-      return say(res, lastUser.includes('The user attached the saved conversation \\"About lamps\\"') || lastUser.includes('The user attached the saved conversation "About lamps"') ? 'MENTION HISTORY OK' : `MENTION HISTORY MISSING: ${lastUser.slice(0, 300)}`);
+      return say(res, (lastUser.includes('The user attached the saved conversation \\"About lamps\\"') || lastUser.includes('The user attached the saved conversation "About lamps"')) && lastUser.includes('[t2 of 2]') && !lastUser.includes('steel lamp') ? 'MENTION HISTORY OK' : `MENTION HISTORY MISSING: ${lastUser.slice(0, 300)}`);
     case 'mcp': { // the gateway's tools are offered with the untrusted rule; the result comes back wrapped
       const offered = (body.tools ?? []).map((t) => t.function.name);
       if (!toolMsg) {
@@ -789,6 +1137,12 @@ export function respond(body, res) {
       }
       const got = contentOf(toolMsg);
       return say(res, got.includes('<untrusted_mcp_content server=\\"notes\\" tool=\\"echo\\">') || got.includes('<untrusted_mcp_content server="notes" tool="echo">') ? `MCP OK ${got.includes('echo: {') ? 'echo' : ''}` : `MCP RESULT: ${got}`);
+    }
+    case 'mcp-edit': { // the user edits the note on the card: the result says what they changed
+      if (!toolMsg) return callTool(res, 'mcp__notes__add_note', { note: 'draft note' });
+      const got = contentOf(toolMsg);
+      const told = got.includes('The user edited the arguments of this call before allowing it') && got.includes('note:\n− draft note\n+ final note');
+      return say(res, told ? 'MCP EDIT OK' : `MCP EDIT MISSING: ${got.slice(0, 300)}`);
     }
     case 'mcp-on-demand': { // the server's tools on demand: offered once loaded, then one is called
       const offered = (body.tools ?? []).map((t) => t.function.name);
@@ -802,6 +1156,32 @@ export function respond(body, res) {
       const still = body.tools?.find((t) => t.function.name === 'tools__load')?.function.description.includes('mcp:notes');
       if (results.length === 1) return offered.includes('mcp__notes__echo') && !still ? callTool(res, 'mcp__notes__echo', { text: 'hi' }) : say(res, `MCP NOT LOADED: ${offered}`);
       return say(res, results[1].includes('<untrusted_mcp_content server="notes" tool="echo">') ? 'MCP ON DEMAND OK' : `MCP RESULT: ${results[1].slice(0, 200)}`);
+    }
+    case 'tools-by-name': { // On demand by name: the server's tools listed by name, one loaded by its name, then one by a query, each called
+      const offered = (body.tools ?? []).map((t) => t.function.name);
+      const load = body.tools?.find((t) => t.function.name === 'tools__load')?.function.description ?? '';
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      if (!results.length) {
+        const ok = load.includes('- mcp:notes: MCP server notes: mcp__notes__echo, mcp__notes__add_note') && load.includes('browser__wait_for') && !offered.some((n) => n.startsWith('mcp__notes__'))
+          && offered.includes('browser__click') && !offered.includes('browser__wait_for') && offered.at(-1) === 'tools__load';
+        return ok ? callTool(res, 'tools__load', { tools: ['mcp__notes__echo'] }) : say(res, `BY NAME OFFERED: ${offered} / ${load.slice(0, 500)}`);
+      }
+      if (results.length === 1) return offered.at(-1) === 'mcp__notes__echo' && !offered.includes('mcp__notes__add_note') ? callTool(res, 'mcp__notes__echo', { text: 'hi' }) : say(res, `BY NAME NOT LOADED: ${offered} / ${results[0]}`);
+      if (results.length === 2) return results[1].includes('tool="echo"') ? callTool(res, 'tools__load', { query: 'adds a note' }) : say(res, `BY NAME ECHO: ${results[1].slice(0, 200)}`);
+      if (results.length === 3) {
+        const ok = results[2].startsWith('Best matches for "adds a note", loaded: mcp__notes__add_note') && offered.slice(-2).join() === 'mcp__notes__echo,mcp__notes__add_note';
+        return ok ? callTool(res, 'mcp__notes__add_note', { note: 'n' }) : say(res, `BY QUERY: ${offered} / ${results[2].slice(0, 200)}`);
+      }
+      return say(res, results[3].includes('tool="add_note"') ? 'TOOLS BY NAME OK' : `BY QUERY RESULT: ${results[3].slice(0, 200)}`);
+    }
+    case 'tools-through-call': { // On demand through tools.call: a query gives the definition, the tool runs through tools.call, the tools offered never change
+      const offered = (body.tools ?? []).map((t) => t.function.name);
+      const results = messages.filter((m) => m.role === 'tool').map(contentOf);
+      const fixed = offered.slice(-2).join() === 'tools__load,tools__call' && !offered.some((n) => n.startsWith('mcp__notes__'));
+      if (!fixed) return say(res, `THROUGH CALL OFFERED: ${offered}`);
+      if (!results.length) return callTool(res, 'tools__load', { query: 'echoes the text' });
+      if (results.length === 1) return results[0].includes('## mcp__notes__echo\nEchoes the text.\nArguments (JSON Schema):') || results[0].includes('## mcp__notes__echo') ? callTool(res, 'tools__call', { name: 'mcp__notes__echo', arguments: { text: 'hi' } }) : say(res, `THROUGH CALL LOAD: ${results[0].slice(0, 300)}`);
+      return say(res, results[1].includes('tool="echo"') ? 'TOOLS CALL OK' : `THROUGH CALL RESULT: ${results[1].slice(0, 200)}`);
     }
     case 'tool-match-about': { // Only matching, by the server's own description: its tools offered, the web's held
       const offered = (body.tools ?? []).map((t) => t.function.name);
@@ -860,8 +1240,16 @@ export function respond(body, res) {
       return say(res, got.includes('- Size: M') && got.includes('- Anything else?: gift wrap') ? 'ASK OK' : `ASK MISSING: ${got}`);
     }
     case 'user-plan': {
-      if (!toolMsg) return callTool(res, 'user__plan', { steps: [{ title: 'Find the product', status: 'done' }, { title: 'Pick the size', status: 'in_progress' }, { title: 'Add to cart', status: 'pending' }] });
+      if (!toolMsg) return callTool(res, 'user__plan', { goal: 'Buy the shirt in M.', steps: [{ title: 'Find the product', status: 'done' }, { title: 'Pick the size', status: 'in_progress', detail: 'M, from the size list.' }, { title: 'Add to cart', status: 'pending' }] });
       return say(res, contentOf(toolMsg).includes('1 of 3 steps done') ? 'PLAN OK' : `PLAN MISSING: ${contentOf(toolMsg)}`);
+    }
+    case 'watch-log': { // a tab watch that logs a text: set, told of a change, told of its end with the rest
+      if (!toolMsg) return callTool(res, 'browser__watch', { changes: '#state', gone: '#busy', css: true });
+      const set = contentOf(toolMsg);
+      if (users.length === 1) return say(res, set.includes('"Queued"') && set.includes('when there are changes') ? 'WATCH SET OK' : `WATCH SET: ${set}`);
+      const untrusted = lastUser.includes('<untrusted_page_content>');
+      if (users.length === 2) return say(res, untrusted && lastUser.includes('New in its log') && lastUser.includes('"Queued" → "Preparing"') ? 'WATCH NEWS OK' : `WATCH NEWS: ${lastUser.slice(0, 400)}`);
+      return say(res, untrusted && lastUser.includes('It was met') && lastUser.includes('"Preparing" → "Shipped"') && !lastUser.includes('"Queued"') ? 'WATCH END OK' : `WATCH END: ${lastUser.slice(0, 400)}`);
     }
     case 'user-pick': {
       if (!toolMsg) return callTool(res, 'user__pick_element', { prompt: 'Click the buy button' });
@@ -916,17 +1304,17 @@ export function respond(body, res) {
       }
       return say(res, contentOf(toolMsg).includes('may not use localhost') ? 'AGENT OK' : `AGENT FIND: ${contentOf(toolMsg).slice(0, 200)}`);
     }
-    case 'agent-mention': { // @mm: the note names it, agents.ask is offered with mm, and no tool is forced
-      const ask = (body.tools ?? []).find((t) => t.function.name === 'agents__ask')?.function;
-      const ok = lastUser.includes('The user wants mm to do this: ask them with agents__ask.') && ask?.parameters.properties.agent.enum.join() === 'mm'
+    case 'agent-mention': { // @mm: the note names it, agent.ask is offered with mm, and no tool is forced
+      const ask = (body.tools ?? []).find((t) => t.function.name === 'agent__ask')?.function;
+      const ok = lastUser.includes('The user wants mm to do this: ask them with agent__ask.') && ask?.parameters.properties.agent.enum.join() === 'mm'
         && !body.tool_choice && !lastUser.includes('The user wants someone');
       return say(res, ok ? 'AGENT MENTION OK' : `AGENT MENTION MISSING: ${JSON.stringify(body.tool_choice)} ${JSON.stringify(ask)?.slice(0, 200)} ${lastUser.slice(0, 300)}`);
     }
     case 'sub-jira': { // jira asks mattermost (a sub-agent with its own model and tool), then answers with what it got
-      const ask = (body.tools ?? []).find((t) => t.function.name === 'agents__ask')?.function;
+      const ask = (body.tools ?? []).find((t) => t.function.name === 'agent__ask')?.function;
       if (!toolMsg) {
         const ok = ask?.parameters.properties.agent.enum.join() === 'mm' && ask.description.includes('- mm: Searches the shop') && contentOf(messages[0]).includes('<untrusted_agent_answer>');
-        return ok ? callTool(res, 'agents__ask', { agent: 'mm', task: 'Find the buy button' }) : say(res, `SUB ASK: ${JSON.stringify(ask)?.slice(0, 300)}`);
+        return ok ? callTool(res, 'agent__ask', { agent: 'mm', task: 'Find the buy button' }) : say(res, `SUB ASK: ${JSON.stringify(ask)?.slice(0, 300)}`);
       }
       const answer = contentOf(toolMsg);
       const ok = answer.includes('<untrusted_agent_answer agent="mm">') && answer.includes('MM FOUND') && answer.endsWith('</untrusted_agent_answer>\n(It made 1 tool call; 0 failed.)');

@@ -19,6 +19,7 @@ const PAGE_OF_PREFIX: Record<string, [string, string]> = {
 const PAGE_OF_ID: Record<string, [string, string]> = {
   'refusal.read_only': ['site-policies', 'Site policies'], 'refusal.agent_site': ['agents', 'Agents'], 'context.no_page_agent': ['agents', 'Agents'],
   'run.left_out': ['compaction', 'Compaction'], 'run.left_out_kept': ['compaction', 'Compaction'], 'context.unchanged': ['compaction', 'Compaction'], 'context.already_attached': ['compaction', 'Compaction'],
+  'voice.compose': ['voice', 'Voice'],
 };
 // The system prompt's parts, by the page whose settings they carry (system.<part>).
 const PAGE_OF_SYSTEM: [RegExp, string][] = [
@@ -77,7 +78,7 @@ const PAGE_ICONS: Record<string, ReactNode> = Object.fromEntries(
 );
 export const pageIcon = (hash: string) => PAGE_ICONS[hash.split('/')[0]!];
 
-// Margin colors by settings page, in the palette's (ui/tokens.css --c-*); the core texts, the system's.
+// Margin colors by settings page, in the palette's (look/tokens.css --c-*); the core texts, the system's.
 const PAGE_COLORS: Record<string, string> = {
   skills: 'var(--c-known)', 'site-templates': 'var(--c-known)', memory: 'var(--c-known)', history: 'var(--c-known)',
   tools: 'var(--c-tool)', mcp: 'var(--c-tool)', agents: 'var(--c-model)', actions: 'var(--c-page)', compaction: 'var(--c-system)',

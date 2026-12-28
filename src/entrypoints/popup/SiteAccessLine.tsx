@@ -6,8 +6,7 @@ import { pageAccess, type PageAccess } from '../../page/access';
 import { hostOf } from '../../core/util';
 import { Icon } from '../../ui/chat-icons';
 import { onPermissionsChanged } from '../../ui/permissions-changed';
-
-const report = (e: unknown) => console.error('[popup]', e);
+import { report } from './line';
 
 // What the extension may do on the page at `url`, asked again whenever a permission is given or taken
 // (here, or from Settings meanwhile). `fixed`: what it is, without asking (the popup's preview).

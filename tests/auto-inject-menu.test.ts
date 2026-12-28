@@ -13,7 +13,8 @@ vi.mock('wxt/browser', async () => (await import('./fakes/browser')).inertBrowse
 vi.mock('../src/ui/Skills', () => ({ useSkills: () => none }));
 vi.mock('../src/ui/templates/useTemplates', () => ({ useTemplates: () => none }));
 vi.mock('../src/ui/settings-context', () => ({ useSettingsContext: () => ({ settings: state.settings, update: () => {} }) }));
-vi.mock('../src/ui/open-options', () => ({ openOptions: async () => {} }));
+const opened = vi.hoisted(() => [] as (string | undefined)[]);
+vi.mock('../src/ui/open-options', () => ({ openOptions: async (hash?: string) => void opened.push(hash) }));
 vi.mock('../src/ui/Popover', () => ({
   Popover: ({ children, title }: { children: () => unknown; title: string }) => createElement('div', { 'data-title': title }, children() as never),
 }));
@@ -38,7 +39,7 @@ const boxOf = (label: string) => rowOf(label).querySelector('input')!;
 afterEach(() => container?.remove());
 
 describe('the rows', () => {
-  it('go under Memory, Site and Saved, each between-steps row under its own', () => {
+  it('go under Memory, Site, Saved and Context, each between-steps row under its own', () => {
     mount(on);
     expect(lines()).toEqual([
       '# In this conversation',
@@ -54,6 +55,8 @@ describe('the rows', () => {
       'Saved conversations',
       'Bookmarks',
       "Also between the model's steps",
+      '# Context',
+      'Session store',
       '# Every conversation',
       'Page',
     ]);
@@ -73,11 +76,16 @@ describe('Match by meaning', () => {
     expect(boxOf('Match by meaning').checked).toBe(true);
   });
 
-  it('shows off in Settings with the global switch off', () => {
-    mount({ ...on, memory: { ...on.memory, semantic: { enabled: false } } } as Settings);
-    expect(boxOf('Match by meaning').disabled).toBe(true);
-    expect(rowOf('Match by meaning').textContent).toBe('Match by meaning · off in Settings');
-    expect(rowOf('Match by meaning').title).toBe('Off in Settings → Memory');
+  it('off in Settings, has nothing to tick: its row opens the page that switches it on', () => {
+    mount({ ...on, memory: { ...on.memory, semantic: { enabled: false } }, sessionStore: { enabled: false } } as Settings);
+    const row = rowOf('Match by meaning');
+    expect(row.tagName).toBe('BUTTON');
+    expect(row.querySelector('input')).toBeNull();
+    expect(row.textContent).toBe('Match by meaning · off in Settings · Turn on in Memory…');
+    opened.length = 0;
+    act(() => row.click());
+    act(() => rowOf('Session store').click());
+    expect(opened).toEqual(['memory', 'auto-inject']);
   });
 
   it('is left out of this conversation when unchecked, and the button says so', () => {

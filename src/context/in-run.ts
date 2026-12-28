@@ -8,14 +8,13 @@ import { text } from '../core/model-texts';
 import { toWireName, type ToolRegistry } from '../core/tool-registry';
 import type { Message, Part, Tool } from '../core/types';
 import type { InRunSettings } from '../storage/settings-types';
-import { ALL_PARTS, callNames, KEEP_CHARS, resultWhat, splitAttached, trimMessages } from './compaction';
+import { callNames, splitAttached } from '../core/turns';
+import { ALL_PARTS, failedArgsKept, KEEP_CHARS, resultWhat, trimMessages } from './compaction';
+import { numberText, within } from '../core/util';
 
 export const IN_RUN_DEFAULTS = { enabled: true, keepResults: 2, minChars: KEEP_CHARS, lastScreenshot: true, lastElements: true } as const;
 export const IN_RUN_RANGES = { keepResults: [1, 15], minChars: [100, 20000] } as const;
 type InRun = { enabled: boolean; keepResults: number; minChars: number; lastScreenshot: boolean; lastElements: boolean };
-
-const within = (v: number | undefined, [min, max]: readonly [number, number], fallback: number) =>
-  v === undefined || !Number.isFinite(v) ? fallback : Math.min(max, Math.max(min, Math.round(v)));
 
 export const inRunOf = (s: InRunSettings | undefined): InRun => ({
   ...IN_RUN_DEFAULTS,
@@ -24,7 +23,7 @@ export const inRunOf = (s: InRunSettings | undefined): InRun => ({
   minChars: within(s?.minChars, IN_RUN_RANGES.minChars, IN_RUN_DEFAULTS.minChars),
 });
 
-const note = (what: string, chars: number, kept = false) => text(kept ? 'run.left_out_kept' : 'run.left_out', { what, chars: chars.toLocaleString('en-US') });
+const note = (what: string, chars: number, kept = false) => text(kept ? 'run.left_out_kept' : 'run.left_out', { what, chars: numberText(chars) });
 
 type ToolResultPart = Extract<Part, { type: 'tool_result' }>;
 // The tools that read a skill, by their wire names.
@@ -43,14 +42,18 @@ export const repeatableAmong = (tools: (RepeatInfo & Pick<Tool, 'name'>)[]): Rep
 // How a turn is shortened. `elements`: the page elements each action's result carries (by its call's
 // id), as the tool returned them (ToolResult.elements). `repeatable`: none, every result may go as a
 // note. `squeezed`: those that are not go as a note too, one that does not say to call the tool again.
+// `shortens`: which results may go as a note, by their call's tool (none known: undefined); with the
+// session store on, only its own tools' (it sends references of the others, session-store/view).
+// Screenshots and page elements as ever.
 interface ShortenOptions {
   elements?: ReadonlyMap<string, string>;
   repeatable?: Repeatable;
   squeezed?: boolean;
+  shortens?: (name: string | undefined) => boolean;
 }
 
 // The messages as this turn's next request sends them.
-export function shortenRun(messages: Message[], cfg: InRun, { elements = new Map(), repeatable = () => true, squeezed = false }: ShortenOptions = {}): Message[] {
+export function shortenRun(messages: Message[], cfg: InRun, { elements = new Map(), repeatable = () => true, squeezed = false, shortens = () => true }: ShortenOptions = {}): Message[] {
   if (!cfg.enabled) return messages;
   const from = messages.findLastIndex((m) => m.role === 'user') + 1; // the turn's: after your message
   const results: ToolResultPart[] = messages.slice(from).flatMap((m) => m.parts.filter((p): p is ToolResultPart => p.type === 'tool_result'));
@@ -75,7 +78,7 @@ export function shortenRun(messages: Message[], cfg: InRun, { elements = new Map
     let content = p.content;
     const name = names.get(p.toolCallId);
     const again = !name || repeatable(name);
-    if (!whole.has(p) && own.length > cfg.minChars && (again || squeezed)) {
+    if (shortens(name) && !whole.has(p) && own.length > cfg.minChars && (again || squeezed)) {
       content = note(resultWhat(name), own.length, !again) + after;
     } else if (cfg.lastElements && p !== lastList) {
       const list = listOf(p);
@@ -107,9 +110,9 @@ export function shortenRun(messages: Message[], cfg: InRun, { elements = new Map
 export const SQUEEZE_KEEP = 1;
 const SQUEEZED: InRun = { ...IN_RUN_DEFAULTS, keepResults: SQUEEZE_KEEP };
 
-export function squeezeRun(messages: Message[], cfg: InRun, { elements, squeeze = 0, repeatable }: { elements?: ReadonlyMap<string, string>; squeeze?: 0 | 1 | 2; repeatable?: Repeatable } = {}): Message[] {
-  if (!squeeze) return shortenRun(messages, cfg, { elements, repeatable });
-  const run = shortenRun(messages, SQUEEZED, { elements, repeatable, squeezed: squeeze === 2 });
+export function squeezeRun(messages: Message[], cfg: InRun, { elements, squeeze = 0, repeatable, shortens }: { elements?: ReadonlyMap<string, string>; squeeze?: 0 | 1 | 2; repeatable?: Repeatable; shortens?: (name: string | undefined) => boolean } = {}): Message[] {
+  if (!squeeze) return shortenRun(messages, cfg, { elements, repeatable, shortens });
+  const run = shortenRun(messages, SQUEEZED, { elements, repeatable, squeezed: squeeze === 2, shortens });
   const from = run.findLastIndex((m) => m.role === 'user');
-  return squeeze < 2 || from <= 0 ? run : [...trimMessages(run.slice(0, from), ALL_PARTS), ...run.slice(from)];
+  return squeeze < 2 || from <= 0 ? run : [...trimMessages(run.slice(0, from), ALL_PARTS, failedArgsKept(run)), ...run.slice(from)];
 }

@@ -9,13 +9,13 @@ import { onRuntime } from '../core/runtime';
 import { isExtensionPage, senderOf } from '../core/sender';
 import { openSidePanel } from '../core/side-panel';
 import { storageGet } from '../storage/area';
-import { floatingNow } from './floating-tabs';
+import { chatOnPage } from './floating-tabs';
 import { panelFollowsNow } from './panel-mode';
 import { panelShownIn } from './panel-windows';
 import { settingsNow } from './settings';
 import { onShortcut } from './shortcuts';
 
-const deps: CaptureDeps = { floatingNow, panelFollowsNow, panelShownIn, settingsNow };
+const deps: CaptureDeps = { chatOnPage, panelFollowsNow, panelShownIn, settingsNow };
 
 const logged = (p: Promise<unknown>) => void p.catch((e: unknown) => console.error('[capture]', e));
 

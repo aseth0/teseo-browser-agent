@@ -19,6 +19,12 @@ interface SecretPart<T, S> {
   boundTo?: (item: T) => string | undefined;
   // An item brought up to date once joined (agents/builder upgradeBuilder).
   upgrade?: (item: T) => T;
+  // A part kept by an earlier build, which kept less of the item (bound the same way, still matching):
+  // `put` takes the rest as storage.local has it, and the first load kept the part whole (as `pick`
+  // makes it), so that this happens once for that part. The trust this gives storage.local's copy is
+  // the one moveIn gives it, once. An earlier build saving the item again keeps its own part, without
+  // the rest: taken once more.
+  earlier?: (part: S) => boolean;
 }
 
 // The part made of whole fields of the item; `empty`: those of an item without any kept.
@@ -41,9 +47,13 @@ export function withSecretPart<T extends CollectionItem, S extends object>(store
   const kept = async () => (await readSecret<All>(o.secret)) ?? {};
   const { pick } = o;
   const bare = o.strip ?? ((item: T) => item);
-  const join = (item: T, all: All): T => {
+  // Its part, when it is kept for what the item is now.
+  const partOf = (item: T, all: All): Kept<S> | undefined => {
     const own = all[item.id];
-    const mine = own && (!o.boundTo || own.boundTo === o.boundTo(item)) ? own : undefined;
+    return own && (!o.boundTo || own.boundTo === o.boundTo(item)) ? own : undefined;
+  };
+  const join = (item: T, all: All): T => {
+    const mine = partOf(item, all);
     if (!mine) return o.put(item, undefined);
     const { boundTo: _bound, ...part } = mine;
     return o.put(item, part as unknown as S);
@@ -81,9 +91,21 @@ export function withSecretPart<T extends CollectionItem, S extends object>(store
     await stored.saveMany(copied);
   };
   const drop = (ids: string[]) => updateSecret<All>(o.secret, (all = {}) => ({ value: Object.fromEntries(Object.entries(all).filter(([id]) => !ids.includes(id))), notify: true }));
+  const joinAll = (items: T[], all: All) => items.map((i) => (i.builtin ? i : upgrade(join(i, all))));
+  const fromEarlier = (item: T, all: All) => {
+    const mine = !item.builtin && o.earlier ? partOf(item, all) : undefined;
+    return !!mine && o.earlier!(mine);
+  };
   const load = async () => {
     const [items, all] = await Promise.all([stored.load(), kept()]);
-    return items.map((i) => (i.builtin ? i : upgrade(join(i, all))));
+    if (!items.some((i) => fromEarlier(i, all))) return joinAll(items, all);
+    // Parts an earlier build kept: kept whole now, read again inside the turn (o.earlier).
+    return serial(async () => {
+      const [now, before] = await Promise.all([stored.load(), kept()]);
+      const old = now.filter((i) => fromEarlier(i, before));
+      if (old.length) await keep(old.map((i) => join(i, before)));
+      return joinAll(now, await kept());
+    });
   };
   const moveIn = (id: string, from: (items: T[]) => Promise<T[]> | T[] = (items) => items) =>
     once(id, async () => {

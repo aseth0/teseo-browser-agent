@@ -31,13 +31,16 @@ export interface ProviderConfig {
 // How the side panel shows the chat: replies as Markdown, as they came or as Jira wiki markup,
 // everything with the requests sent to the model ("Layers"; stored as "tech"), or each turn's steps
 // drawn above its answer ("Diagrams"; replies as Markdown).
-export type ChatRender = 'markdown' | 'plain' | 'jira' | 'tech' | 'diagrams';
+export type ChatRender = 'markdown' | 'plain' | 'jira' | 'tech' | 'diagrams' | 'json';
 // How the model's text is shown: rendered, as it came, or as Jira wiki markup.
-export type TextFormat = Exclude<ChatRender, 'tech' | 'diagrams'>;
+export type TextFormat = Exclude<ChatRender, 'tech' | 'diagrams' | 'json'>;
 
 // What a turn's diagram draws: its steps as a sequence, a flowchart or a mind map, its model calls on
 // a timeline (gantt), or their tokens (pie).
 export type TurnDiagramKind = 'sequence' | 'flowchart' | 'mindmap' | 'gantt' | 'pie';
+
+// How Layers' phases of the turn are shown once open: as a list of rows, or as a flow diagram.
+export type PhasesView = 'list' | 'flow';
 
 // How the chat shows reasoning, tool calls and the Layers view, and how it scrolls.
 export interface ChatView {
@@ -47,8 +50,11 @@ export interface ChatView {
   toolCalls?: 'collapsed' | 'expanded' | 'compact'; // default: collapsed
   techCallsOpen?: boolean; // the Layers view starts with every message's layers shown (default: no)
   techOrigin?: boolean; // and with the origin colors on (default: yes)
+  phases?: 'collapsed' | 'expanded' | 'hidden'; // Layers' phases of the turn under your message: folded into one line (default), open, or not shown (nor in the waiting line)
+  phasesView?: PhasesView; // how the phases of the turn were last shown once open, for the next ones (default: list)
   autoScroll?: 'always' | 'at-bottom'; // follow new text always, or only when already at the end (default: always)
   textSize?: number; // percent of the default size of the messages and the message box (default: 100)
+  foldTurns?: number; // a long conversation's last turns the chat draws, the ones before behind a mark you open (ui/chat/fold; default: 30; 0: every turn)
   hiddenToolGroups?: string[]; // tool groups not listed in the panel's tools menu (still offered as they are)
   hiddenTools?: string[]; // tools ("browser.find") not listed there either
   seenToolGroups?: string[]; // the groups of tools pages and servers offer (webmcp:<host>, mcp:<server>) seen so far
@@ -117,7 +123,14 @@ export interface SemanticSettings {
 // Saved conversations (history/auto): among which.
 export interface AutoAttach extends MatchAttach {
   scope?: 'pinned' | 'all'; // default: all of them
+  attach?: 'card' | 'whole'; // as a card of the messages that match (history/card, the default) or whole, cut to Settings → Limits
+  meaning?: boolean; // a card's pieces also by meaning, with Memory's Semantic search (history/card-meaning): off unless switched on
 }
+
+// Settings → Tools → On demand (tools/load): none ('off'); the tools that create things ('create', the
+// default); every tool but the core ones, listed by name and loaded by the model ('names'), or given in
+// tools.load's reply and called through tools.call ('proxy': the tools offered never change).
+export type OnDemandMode = 'off' | 'create' | 'names' | 'proxy';
 
 // Settings → Tools → Matching (tools/match): which groups of tools reach the model. 'all' (none: the
 // default): every tool, as before; 'recommend': every tool, and the groups the message matches named
@@ -136,7 +149,7 @@ export interface Mentions {
   templates?: boolean; // ::site/view
   skills?: boolean; // /skill
   tools?: boolean; // $tool
-  agents?: boolean; // @agent: one the chat's agent may ask (agents.ask)
+  agents?: boolean; // @agent: one the chat's agent may ask (agent.ask)
   history?: boolean; // #saved-conversation
   bookmarks?: boolean; // b::bookmark
   forceTool?: boolean; // the first call must use the mentioned tool (tool_choice; default: no)
@@ -180,7 +193,7 @@ export interface Appearance {
   fontScope?: FontScope; // default: all
 }
 
-// The colors a theme sets in light and in dark: #rrggbb by ui/tokens.css variable, without "--"
+// The colors a theme sets in light and in dark: #rrggbb by look/tokens.css variable, without "--"
 // (look/palette PALETTE_KEYS).
 export interface ThemePalette {
   light?: Record<string, string>;
@@ -214,18 +227,35 @@ export interface PopupView {
   noTitles?: boolean; // Open the chat, Into the chat, Agents
 }
 
-// Settings → Compaction: when and how earlier turns are compacted (context/compaction COMPACTION_DEFAULTS).
+// Settings → Compaction: when and how the conversation is compacted (context/compaction COMPACTION_DEFAULTS).
 export interface CompactionSettings {
-  auto?: boolean; // before a message, once the context is at `threshold` % of the model's window
+  auto?: boolean; // before a message or between a turn's steps, once the context is at `threshold` % of the model's window
   threshold?: number;
-  keepTurns?: number; // the latest turns, kept whole
-  trim?: Partial<CompactionParts>; // what is left out of earlier turns
-  summarize?: boolean; // and they are summarized when leaving those out is not enough
+  summarize?: boolean; // the conversation so far goes as a summary a model writes
+  trim?: Partial<CompactionParts>; // what is left out of it when it is not summarized, and of what the summarizing model reads
   providerId?: string; // the model that summarizes; none: the chat's
   model?: string;
   maxWords?: number; // of the summary
   defaultWindow?: number; // tokens: the window auto-compaction counts on when the model's is unknown; 0: none, no auto-compaction then
   inRun?: InRunSettings; // during a turn
+  usageNotice?: UsageNoticeSettings; // the model told how full its context is
+}
+
+// Settings → Compaction → When (context/usage-notice USAGE_NOTICE_DEFAULTS): a line at the end of each
+// request saying how much of the window it takes; 'threshold': only from `threshold` % on.
+export interface UsageNoticeSettings {
+  mode?: 'off' | 'always' | 'threshold';
+  threshold?: number;
+}
+
+// Settings → Auto-inject → Session store: a long text the conversation was given (a tool's result, a file
+// you attached) goes whole for `wholeFor` requests, then as a reference the session tools read it back by.
+export interface SessionStoreSettings {
+  enabled?: boolean;
+  wholeFor?: number; // requests that carry it whole
+  minChars?: number; // shorter than this it always goes whole
+  meaning?: boolean; // also by meaning, with Memory's Semantic search (session-store/meaning): off unless switched on
+  autoAttach?: MatchAttach; // the parts of its references that match, attached on their own (session-store/attach): on unless switched off
 }
 
 // Settings → Compaction → During a turn (context/in-run IN_RUN_DEFAULTS): what the model's later
@@ -258,14 +288,26 @@ export interface DateTimeSettings {
   timeZone?: string;
 }
 
+// What a group of custom tools has of its own (Settings → Custom tools, its panel), by its name (a tool's
+// `group`, tools/custom/types): one with nothing set is not kept.
+// about: what it is for, in your words and language: tool matching compares it with your message along
+//   with its tools (tools/match), and the model reads it only in the group's line of tools.load's description.
+// onDemand: its tools go as that line until the model loads the group (tools/load), as an MCP server's.
+export interface CustomToolGroup {
+  name: string;
+  about?: string;
+  onDemand?: boolean;
+}
+
 export interface Settings {
   providers: ProviderConfig[];
   activeProviderId?: string;
   activeModel?: string;
+  envProviderRemoved?: boolean; // the "Environment" provider of a build with a key, removed in Settings → Providers: not added again
   recentModels?: string[]; // the models last picked in the model picker, latest first, as core/util modelKey (providers/registered-models)
   activeAgentId?: string; // the agent the chat talks to (Settings → Agents); none: Default
   agentOrder?: string[]; // the agents' order (Settings → Agents, dragged), by id: Browser's and EmptyAgent's too
-  defaultCanAsk?: boolean; // Browser may ask the agents that can be asked (agents.ask)
+  defaultCanAsk?: boolean; // Browser may ask the agents that can be asked (agent.ask)
   // Browser's own (Settings → Agents → Browser); its tools, skills and sites are those of Tools, Skills
   // and Website access. icon: none, 🌐; "", no icon.
   browserAgent?: { icon?: string; description?: string; instructions?: string; memory?: 'internal'; canBeAsked?: boolean; voiceProfileId?: string; canSpeak?: boolean }; // voiceProfileId, canSpeak: as an agent's (agents/profiles)
@@ -283,13 +325,19 @@ export interface Settings {
   popup?: PopupView; // Settings → Appearance → Popup
   thinking?: Record<string, ThinkingLevel>; // per provider and model: see thinkingLevel()
   disabledTools?: string[]; // tool names (e.g. "browser.click") not offered to the model
-  tools?: { createOnDemand?: boolean; match?: ToolMatchSettings }; // Settings → Tools: the tools that create things offered once the model loads them (tools/load), on by default; match: which tool groups reach the model (tools/match)
+  // Settings → Tools: onDemand, which tools are offered once the model loads them (tools/load; none: by
+  // createOnDemand, which older builds read and which is still written: on unless 'off'); match: which tool
+  // groups reach the model (tools/match)
+  tools?: { createOnDemand?: boolean; onDemand?: OnDemandMode; match?: ToolMatchSettings };
   promptTexts?: Record<string, string>; // overrides of the fixed texts sent to the model (core/model-texts)
   mentions?: Mentions;
   mcpServers?: McpServerConfig[]; // Settings → MCP servers
+  customToolGroups?: CustomToolGroup[]; // Settings → Custom tools: what its groups have of their own
   history?: HistorySettings; // Settings → History
   // Settings → Auto-inject: what goes with a message on its own (context/auto-inject); on by default.
   autoInject?: { memory?: boolean; memorySiteMatch?: boolean; siteSkills?: boolean; templates?: boolean }; // unset: on
+  // Settings → Auto-inject → Session store (session-store/settings SESSION_DEFAULTS): off by default.
+  sessionStore?: SessionStoreSettings;
   // Settings → Bookmarks: the folder the extension sees (none: all of them), and those attached on
   // their own when a message matches them well enough (bookmarks/auto; off by default).
   bookmarks?: { rootId?: string; autoAttach?: StepAttach };
@@ -321,6 +369,9 @@ export interface Settings {
   // Settings → About: the downloadable build asks GitHub for its latest release when the popup first opens
   // after the browser starts (core/update-check); on unless false.
   updateCheck?: boolean;
+  // Settings → About: the What's new page opens once after an update to a new release (background/whats-new);
+  // on unless false.
+  whatsNew?: boolean;
 }
 
 // A recording's preset (recording/presets): what it keeps of the calls a page makes.
@@ -366,6 +417,10 @@ export interface VoiceSettings {
   // and the seconds without sound that stop a dictation (none: SILENCE_STOP_SECONDS; 0: never).
   silenceLevel?: number;
   silenceStopSeconds?: number;
+  // Experimental, dictation only (voice/compare): each chunk also transcribed by a second model of the
+  // same provider, the chat model composing the sentence where the two differ. None: off.
+  compare?: boolean;
+  compareModel?: string;
 }
 export type TabAudioView = 'pill' | 'transcript' | 'waves';
 

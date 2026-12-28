@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
-import { granting, HELLO, LIVE, PORT, SCENARIOS, T, turnEnded } from './lib.mjs';
+import { granting, HELLO, LIVE, PORT, SCENARIOS, sentCount, T, turnEnded } from './lib.mjs';
 import { seedArgs, seedStorage } from './seed.mjs';
 import { server } from './mock/server.mjs';
 import { resetMock } from './mock/state.mjs';
@@ -53,7 +53,8 @@ const ctx = await chromium.launchPersistentContext(userDataDir, {
   // Chrome match patterns have no port, so a view's fixed URL has none (http://localhost/deals):
   // every localhost port goes to the test server.
   // A fake microphone (a tone), allowed without a prompt: dictation (scenarios/voice).
-  args: [...(headed ? [] : ['--headless=new']), '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, `--host-resolver-rules=MAP localhost 127.0.0.1:${PORT}`],
+  // Headless says it has no mouse: with one, what shows only under the pointer is hidden, as on a desktop.
+  args: [...(headed ? [] : ['--headless=new', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4']), '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`, `--host-resolver-rules=MAP localhost 127.0.0.1:${PORT}`],
 });
 
 let failed = false;
@@ -107,7 +108,7 @@ try {
     await RUN[scenario]?.({ page, errors, ctx, extId, shop, sw, policySelect, action, model });
     for (let turn = 0; turn < (TURNS[model] ?? 1); turn++) {
       if (turn > 0) await BETWEEN[scenario]?.(page, turn).catch((e) => errors.push(`between: ${e.message.split('\n')[0]}`));
-      const sent = await page.locator('.msg.user').count();
+      const sent = await sentCount(page);
       const message = scenario in MESSAGES ? MESSAGES[scenario] : `hello ${turn + 1}`;
       if (message !== null) await page.getByPlaceholder(/Ask something/).fill(message);
       else await page.getByPlaceholder(/Ask something/).focus();
@@ -116,12 +117,19 @@ try {
         await page.getByRole('alertdialog').waitFor({ timeout: T.medium }).catch(() => errors.push('no confirmation card'));
         if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/${scenario}-card.png` });
         await CARD[scenario]?.({ page, errors });
+        // The comment is among what a plain action's card keeps folded.
+        if (action.comment) await page.getByRole('alertdialog').getByRole('button', { name: 'More', exact: true }).click({ timeout: T.short ?? 1000 }).catch(() => undefined);
         if (action.comment) await page.getByRole('alertdialog').getByLabel('Comment for the model').fill(action.comment).catch(() => errors.push('no comment field'));
         // An answer is a button of the card; or steps, each a button of a named card or a menu item
-        // (the card's "Allow on <host> ▾" menu).
+        // (the card's "On this site ▾" menu).
         for (const step of typeof action.answer === 'string' ? [{ button: action.answer }] : action.answer) {
           const where = step.dialog ? page.getByRole('alertdialog', { name: step.dialog }) : page.getByRole('alertdialog');
           const target = step.menuitem ? page.getByRole('menuitem', { name: step.menuitem, exact: true }) : where.getByRole('button', { name: step.button, exact: true });
+          if (step.menuitem) {
+            // The menu opens whole inside the panel, not cut by its edge.
+            const box = await target.boundingBox().catch(() => null);
+            if (box && (box.x < 0 || box.x + box.width > page.viewportSize().width)) errors.push(`menu item cut by the panel's edge: ${step.menuitem}`);
+          }
           await target.click({ timeout: T.medium }).catch(() => errors.push(`could not answer: ${step.menuitem ?? step.button}`));
         }
       }

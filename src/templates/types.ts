@@ -1,5 +1,5 @@
 // A page template: one per website (its URL patterns), with views. On a page, the first view whose
-// paths match the URL is applied: a Liquid template that reads the page (templates/liquid) whose
+// paths match the URL is applied: a Liquid template that reads the page (content/liquid) whose
 // output is attached to every message there, as page content. A view without paths is a block that
 // other views insert with {% render "name" %}.
 export interface PageTemplate {

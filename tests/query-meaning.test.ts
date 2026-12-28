@@ -1,6 +1,7 @@
 // From a message to how close each item is (memory/query-meaning), against a mocked embeddings endpoint.
 // What it must never do: send when off, send unmasked, or let a failure reach the message.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MARKS } from '../src/core/origin-marks';
 import { documentText, textHash } from '../src/memory/semantic';
 import type { MemoryItem } from '../src/memory/store';
 import type { VectorRecord } from '../src/memory/vector-db';
@@ -83,13 +84,9 @@ describe('queryMeaning', () => {
     const { meaning, failed } = await queryMeaning(settings(), 'money back', [a, b]);
     expect(failed).toBeFalsy();
     expect([...meaning!.scores.keys()]).toEqual(['m-b']);
-  });
-
-  it('counts as not indexed a vector of other dimensions than Test found', async () => {
-    state.records = [await record(a, [1, 0, 0]), await record(b, [0, 1])];
-    vi.stubGlobal('fetch', answering([0, 1]));
-    const { meaning } = await queryMeaning(settings({ dimensions: 2 }), 'money back', [a, b]);
-    expect([...meaning!.scores.keys()]).toEqual(['m-b']);
+    // The same with the dimensions Test found in the settings.
+    const found = await queryMeaning(settings({ dimensions: 2 }), 'money back', [a, b]);
+    expect([...found.meaning!.scores.keys()]).toEqual(['m-b']);
   });
 
   it('scores vectors of the length the model gives even when Test found another', async () => {
@@ -140,7 +137,7 @@ describe('queryMeaning', () => {
   it('leaves out the marks of where a value came from', async () => {
     const fetch = answering([1, 0]);
     vi.stubGlobal('fetch', fetch);
-    await queryMeaning(settings(), 'money back', [a]);
+    await queryMeaning(settings(), `money ${MARKS.memory[0]}back${MARKS.memory[1]}`, [a]);
     expect(sent(fetch).input).toEqual(['money back']);
   });
 
@@ -168,7 +165,6 @@ describe('queryMeaning', () => {
       vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))));
       const result = queryMeaning(settings(), 'money back', [a]);
       await vi.advanceTimersByTimeAsync(QUERY_TIMEOUT_MS);
-      expect(QUERY_TIMEOUT_MS).toBe(2000);
       expect(await result).toEqual({ failed: true });
     });
   });
@@ -194,17 +190,17 @@ describe('meaningCandidates', () => {
   const ids = (list: MemoryItem[]) => list.map((m) => m.id);
 
   it('takes what auto-attach and the open site could match, never what is pinned', () => {
-    expect(ids(meaningCandidates(all, host, allOn, true))).toEqual(['m-free', 'm-site']);
+    expect(ids(meaningCandidates(all, `https://${host}/`, allOn, true))).toEqual(['m-free', 'm-site']);
   });
   it('leaves out the auto-attachable with auto-attach off', () => {
-    expect(ids(meaningCandidates(all, host, (k) => k !== 'memoryAuto', true))).toEqual(['m-site']);
+    expect(ids(meaningCandidates(all, `https://${host}/`, (k) => k !== 'memoryAuto', true))).toEqual(['m-site']);
   });
   it('leaves out the site items of an agent that cannot read them, or with site matching off', () => {
-    expect(ids(meaningCandidates(all, host, allOn, false))).toEqual(['m-free']);
-    expect(ids(meaningCandidates(all, host, (k) => k !== 'memorySiteMatch', true))).toEqual(['m-free']);
-    expect(ids(meaningCandidates(all, host, (k) => k !== 'memory', true))).toEqual(['m-free']);
+    expect(ids(meaningCandidates(all, `https://${host}/`, allOn, false))).toEqual(['m-free']);
+    expect(ids(meaningCandidates(all, `https://${host}/`, (k) => k !== 'memorySiteMatch', true))).toEqual(['m-free']);
+    expect(ids(meaningCandidates(all, `https://${host}/`, (k) => k !== 'memory', true))).toEqual(['m-free']);
   });
   it('is empty when nothing could match, so nothing goes', () => {
-    expect(meaningCandidates([pinned], host, allOn, true)).toEqual([]);
+    expect(meaningCandidates([pinned], `https://${host}/`, allOn, true)).toEqual([]);
   });
 });

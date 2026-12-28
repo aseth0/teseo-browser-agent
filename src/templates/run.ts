@@ -4,7 +4,7 @@ import { errorText } from '../core/errors';
 import { limit } from '../core/limits';
 import { text } from '../core/model-texts';
 import { callPage } from '../page/bridge';
-import type { TemplateRun } from './liquid';
+import type { TemplateRun } from '../content/liquid';
 import { NOT_RUN, pickView, urlPath, viewBodies, type TemplateResult } from './render';
 import type { PageTemplate } from './types';
 

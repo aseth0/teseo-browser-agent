@@ -11,14 +11,18 @@ import { docVersion, type SearchDoc } from './search-doc';
 import type { Message, Part } from '../core/types';
 import { pdfNotKept } from '../context/attached-file';
 import { pdfOf } from '../core/sources';
+import { bestEffort } from '../core/errors';
+import { dropSessionFiles } from '../session-files/store';
 import { serialized } from '../storage/serial';
 import type { HistorySettings } from '../storage/settings-types';
 import { watchKey } from '../storage/watch';
 import { finiteOr } from '../storage/import';
-import { isObject } from '../core/util';
+import { collapseSpaces, ellipsis, isObject } from '../core/util';
+import { currentCalls } from '../core/renamed-tools';
 import { storageGet, storageList } from '../storage/area';
 import { retentionLimit } from '../storage/retention';
 import { heldConversations } from './held';
+import { listProjects } from '../projects/store';
 
 export interface ConversationMeta {
   id: string;
@@ -36,6 +40,8 @@ export interface ConversationMeta {
   tokens?: number; // how much context it took at its last model call (to go on with it)
   pinned?: boolean; // listed first, never deleted by the retention, and searched in full (search/bm25)
   origin?: ConversationOrigin; // where it started, when not in the side panel or on a page (never changes)
+  projectId?: string; // the Agents Panel's project it is of (projects/store); none, or one no longer there: no project
+  startedBy?: string; // the conversation whose agent started it in the background (agent.start in a chat; never changes)
   revision?: number; // one more on each save (none: saved by a build before it, as 0)
 }
 
@@ -63,8 +69,8 @@ const TITLE_MAX = 60;
 // What you typed in your first message, shortened.
 export function titleOf(history: Message[]): string {
   const first = history.find((m) => m.role === 'user');
-  const typed = (first?.parts ?? []).map((p) => (p.type === 'text' && !p.context ? shownText(p) : '')).join(' ').replace(/\s+/g, ' ').trim();
-  return typed.length > TITLE_MAX ? `${typed.slice(0, TITLE_MAX - 1)}…` : typed || 'New conversation';
+  const typed = collapseSpaces((first?.parts ?? []).map((p) => (p.type === 'text' && !p.context ? shownText(p) : '')).join(' '));
+  return ellipsis(typed, TITLE_MAX, { total: true }) || 'New conversation';
 }
 
 // The history as it is kept: screenshots replaced by a note, the images you attached kept without
@@ -117,7 +123,14 @@ export function onConversationsDeleted(cb: (ids: string[]) => void): () => void 
 }
 
 // One stored otherwise than as a conversation (no history list): as if there were none.
-const asConversation = (v: unknown): Conversation | undefined => (isObject(v) && Array.isArray(v.history) ? (v as unknown as Conversation) : undefined);
+// Its calls to tools renamed since go under their names of now (core/renamed-tools): the chat draws them,
+// and the model reads them, as the tools are named.
+function asConversation(v: unknown): Conversation | undefined {
+  if (!isObject(v) || !Array.isArray(v.history)) return undefined;
+  const conv = v as unknown as Conversation;
+  const history = currentCalls(conv.history);
+  return history === conv.history ? conv : { ...conv, history };
+}
 
 export async function loadConversation(id: string): Promise<Conversation | undefined> {
   return asConversation(await storageGet<unknown>('local', key(id)));
@@ -156,20 +169,29 @@ const remove = async (ids: string[]) => {
   if (!ids.length) return;
   await browser.storage.local.remove([...ids.map(key), ...ids.map(searchDocKey)]);
   await writeIndex((index) => index.filter((c) => !ids.includes(c.id)));
+  await bestEffort(dropSessionFiles(ids), 'session files');
 };
 
 // Settings → History: older than the days kept, or past the number kept (the latest are kept).
 // Pinned ones are never deleted, nor counted. Those open in a chat now (history/held: another
 // panel, an Agents Panel row, maybe running) are counted but not deleted: once let go, a later save does.
+// A project's conversations are apart: neither counted nor deleted by those two, each project keeps its
+// own latest ones (its keepCount).
 const beyond = async (retention: HistorySettings): Promise<string[]> => {
   const keepDays = retentionLimit(retention.keepDays);
   const keepCount = retentionLimit(retention.keepCount);
-  if (!keepDays && !keepCount) return [];
-  const list = (await listConversations()).filter((c) => !c.pinned);
-  const held = await heldConversations();
+  const projects = await listProjects();
+  if (!keepDays && !keepCount && !projects.length) return [];
+  const all = (await listConversations()).filter((c) => !c.pinned);
+  const kept = new Map(projects.map((p) => [p.id, p.keepCount]));
+  const own = (c: ConversationMeta) => c.projectId !== undefined && kept.has(c.projectId);
+  const list = all.filter((c) => !own(c));
   const tooOld = keepDays ? list.filter((c) => c.updatedAt < Date.now() - keepDays * 86_400_000) : [];
   const tooMany = keepCount ? list.slice(keepCount) : [];
-  return [...new Set([...tooOld, ...tooMany].map((c) => c.id))].filter((id) => !held.has(id));
+  const ofProjects = [...kept].flatMap(([id, keep]) => all.filter((c) => c.projectId === id).slice(keep));
+  if (!tooOld.length && !tooMany.length && !ofProjects.length) return [];
+  const held = await heldConversations();
+  return [...new Set([...tooOld, ...tooMany, ...ofProjects].map((c) => c.id))].filter((id) => !held.has(id));
 };
 const retain = async (retention: HistorySettings) => remove(await beyond(retention));
 
@@ -203,7 +225,9 @@ export const savedSince = (id: string, saved: Pick<ConversationMeta, 'revision'>
 // `talkedTo`: the agent of the turn saved, added to its agents. `checked`: only over the revision this
 // page last loaded or saved (noteRevision), else not saved: false (another chat saved it since, or it
 // was deleted). Every save counts one more revision, and a checked one is noted.
-export const saveConversation = (conv: Omit<Conversation, 'title' | 'turns' | 'agents'> & { title?: string; talkedTo?: ConversationAgent }, retention: HistorySettings = {}, { checked = false } = {}): Promise<boolean> =>
+// `quiet`: only what the chat alone shows changed (a chapter: sidepanel/useHistory): when it was last
+// talked to, and with which model and agent, stay as they were, and the retention does not run.
+export const saveConversation = (conv: Omit<Conversation, 'title' | 'turns' | 'agents'> & { title?: string; talkedTo?: ConversationAgent }, retention: HistorySettings = {}, { checked = false, quiet = false, midTurn = false } = {}): Promise<boolean> =>
   serial(async () => {
     const { talkedTo, ...rest } = conv;
     const previous = (await listConversations()).find((c) => c.id === conv.id);
@@ -226,6 +250,9 @@ export const saveConversation = (conv: Omit<Conversation, 'title' | 'turns' | 'a
         createdAt: previous?.createdAt ?? conv.createdAt,
         site: previous?.site ?? conv.site,
         origin: previous ? previous.origin : conv.origin,
+        // Its project: the one it has (the panel moves it: setProject), else the one its first save gives.
+        projectId: previous ? previous.projectId : conv.projectId,
+        startedBy: previous ? previous.startedBy : conv.startedBy,
         title: previous?.titleSetByUser ? previous.title : titleOf(conv.history),
         titleSetByUser: previous?.titleSetByUser,
         pinned: previous?.pinned,
@@ -233,6 +260,7 @@ export const saveConversation = (conv: Omit<Conversation, 'title' | 'turns' | 'a
         tokens: tokensOf(conv.history),
         history: keptHistory(conv.history),
         revision,
+        ...(quiet && previous && { updatedAt: previous.updatedAt, model: previous.model, providerId: previous.providerId, agentId: previous.agentId, agent: previous.agent }),
       });
     } catch (e) {
       if (checked) {
@@ -241,7 +269,7 @@ export const saveConversation = (conv: Omit<Conversation, 'title' | 'turns' | 'a
       }
       throw e;
     }
-    await retain(retention);
+    if (!quiet && !midTurn) await retain(retention);
     return true;
   });
 
@@ -265,6 +293,13 @@ export const renameConversation = (id: string, title: string) =>
   change(id, (conv) => ({ title: title.trim() || titleOf(conv.history), titleSetByUser: Boolean(title.trim()) }));
 
 export const setPinned = (id: string, pinned: boolean) => change(id, () => ({ pinned }));
+
+// Moved to a project of the Agents Panel, or (none) out of any, with the conversations its agent started in
+// the background of its chat (`startedBy`).
+export async function setProject(id: string, projectId: string | undefined): Promise<void> {
+  const started = (await listConversations()).filter((c) => c.startedBy === id).map((c) => c.id);
+  for (const one of [id, ...started]) await change(one, () => ({ projectId }));
+}
 
 export const deleteConversations = (ids: string[]): Promise<void> => serial(() => remove(ids));
 

@@ -18,7 +18,7 @@ import { runTemplate } from '../src/content/template-run';
 import { formatPageContext } from '../src/context/page-context';
 import { buildSystemPrompt } from '../src/context/request';
 import { MARKS, originRuns, stripMarks } from '../src/core/model-texts';
-import type { TemplateRun } from '../src/templates/liquid';
+import type { TemplateRun } from '../src/content/liquid';
 import { diagnosisSummary, pickView, templateDiagnosis, templateFound, templateItems, templateOutput, templatesFor, type TemplateResult } from '../src/templates/render';
 import { parseTemplateMarkdown, upgradeTemplate } from '../src/templates/store';
 import type { PageTemplate, TemplateView } from '../src/templates/types';

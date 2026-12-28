@@ -5,11 +5,10 @@ import { browser } from 'wxt/browser';
 import { CLOSE_WINDOW_PANEL, OPEN_WINDOW_PANEL } from '../core/protocol';
 import { onRuntime } from '../core/runtime';
 import { isExtensionPage } from '../core/sender';
-import { PANEL_COMMAND, applyPanelMode, closeWindowPanel, openSidePanel, openWindowPanel } from '../core/side-panel';
+import { applyPanelMode, closeWindowPanel, openWindowPanel } from '../core/side-panel';
 import { loadSettings, onSettingsChanged, type Settings } from '../storage/settings';
 import { panelFollowsOn } from '../storage/settings-select';
 import { tracePanel } from './panel-trace';
-import { onShortcut } from './shortcuts';
 
 // The pin as last read, for the clicks that open the panel and cannot wait to read it (widget-host,
 // watches). Before the first read (a click that woke the worker): undefined, not known. The panel
@@ -46,10 +45,7 @@ export function listenPanelMode() {
   };
   loadSettings().then(take, (e: unknown) => console.error('[side panel]', e));
   onSettingsChanged(take);
-  // Its shortcut (the toolbar button opens a popup): right away, while the key's gesture lasts.
-  onShortcut((command, tab) => {
-    if (command === PANEL_COMMAND && tab) void openSidePanel(tab, follows, false, 'shortcut').catch((e: unknown) => console.error('[side panel]', e));
-  });
+  // Its shortcut: background/open-chat (listenPanelShortcut).
   // The pin turned on in a tab's panel: right away, inside the listener, while the click's gesture lasts.
   onRuntime(OPEN_WINDOW_PANEL, ({ tabId, windowId }, sender) => {
     if (!isExtensionPage(sender)) return;

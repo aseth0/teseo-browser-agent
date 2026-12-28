@@ -1,4 +1,4 @@
-// Where real input (browser.* on the DevTools engine) lands for an element: the center of its first
+// Where real input (the devtools.* tools) lands for an element: the center of its first
 // visible box, in CSS pixels of the top frame's viewport, as long as the element is what is there.
 import { assertEnabled, bringIntoView, fire, holds as holdsElement, selectEditable, setNativeValue, textField } from './actions';
 import { describeElement } from './a11y-names';
@@ -22,7 +22,7 @@ function deepestAt(x: number, y: number): Element | null {
   return hit;
 }
 
-// The focused element, for a key on it (browser.press_key without a ref, on the engine): only in this frame,
+// The focused element, for a key on it (devtools.press_key without a ref): only in this frame,
 // and never in our own floating chat or card (a ba-widget host, whose closed shadow root the page sees as
 // the host): keys there would write and send a message as the user.
 export type Focused = { ok: true } | { ok: false; problem: 'in-frame' };

@@ -1,5 +1,5 @@
 // What the chat shows while a turn streams: the main agent's text and reasoning, and the sub-agents'
-// runs (agents.ask). Shared by the side panel's state (useAgent) and the messages that show it (ui/).
+// runs (agent.ask). Shared by the side panel's state (useAgent) and the messages that show it (ui/).
 import type { Message } from './types';
 
 // What is being streamed right now, in arrival order (reasoning, then text, ...).
@@ -11,10 +11,11 @@ export function appendLive(segments: LiveSegment[], kind: LiveSegment['kind'], t
   return [...segments, { kind, text }];
 }
 
-// A sub-agent's run while it goes (agents.ask), by the call it answers: its messages so far and what
+// A sub-agent's run while it goes (agent.ask), by the call it answers: its messages so far and what
 // it is streaming. Once it answers, the call's result keeps the whole run (trace).
 export interface SubRun {
   agent: string;
   messages: Message[];
   live: LiveSegment[];
+  steps?: true; // a script tool's steps, not an agent's run (as SubTrace)
 }

@@ -110,7 +110,7 @@ export function SitePoliciesSection() {
   return (
     <section className="site-policies-settings">
       <SectionHead title="Site policies" about={<>
-        What the model may do on each site: ask before clicking, typing or navigating (every site but these), act without asking, or only read.
+        What the model may do on each site: ask before clicking, typing or navigating (every site but these), read freely (reads without asking, asks before acting), act without asking, or only read.
         A server of MCP tools has its policy here too, as <code>mcp:&lt;server&gt;</code>.
       </>} />
       {AGENTS.map((a) => <AgentPolicies key={a.id} agent={a} />)}
@@ -134,6 +134,7 @@ function AgentPolicies({ agent }: { agent: AgentInfo }) {
       {AGENTS.length > 1 && <div className="section-subhead"><h4>{agent.name}</h4></div>}
       <StatStrip stats={[
         { label: 'Exceptions', value: hosts.length, sub: 'Sites that do not ask first' },
+        { label: 'Read freely', value: count('read-freely'), sub: 'Reads without asking, asks before acting' },
         { label: 'Act without asking', value: count('auto'), sub: POLICY_LABELS.auto },
         { label: 'Read only', value: count('read-only'), sub: 'Never click, type or navigate' },
       ]} />
@@ -141,6 +142,7 @@ function AgentPolicies({ agent }: { agent: AgentInfo }) {
         <div className="row policies-toolbar">
           <FilterBox label="Filter sites" value={filter} onChange={setFilter} />
           <FilterChips<PolicyFilter> label="Show" value={shown} onChange={setShown} total={hosts.length} filters={[
+            { id: 'read-freely', label: 'Read freely', tone: 'title', count: count('read-freely') },
             { id: 'auto', label: 'Act without asking', tone: 'match', count: count('auto') },
             { id: 'read-only', label: 'Read only', tone: 'site', count: count('read-only') },
           ]} />

@@ -5,6 +5,7 @@ import { textIds, type TextDef, type TextId } from '../core/model-texts';
 import { ModelTextEditor } from './EditableText';
 import { pageOf } from './text-pages';
 import { ToModel } from './ToModel';
+import { plural } from '../core/util';
 
 export function PageModelTexts({ page, skip = [] }: { page: string; skip?: TextId[] }) {
   const ids = textIds((d: TextDef) => !d.tool).filter((id) => pageOf(id)?.hash === page && !skip.includes(id));
@@ -19,7 +20,7 @@ export function ModelTextsFold({ ids, when, hint, id, open }: { ids: readonly Te
   if (!ids.length) return null;
   return (
     <details id={id} className="settings-fold model-texts-fold" open={open}>
-      <summary>Sent to the model <ToModel when={when} /> <span className="muted">{ids.length} {ids.length === 1 ? 'text' : 'texts'}</span></summary>
+      <summary>Sent to the model <ToModel when={when} /> <span className="muted">{plural(ids.length, 'text')}</span></summary>
       <p className="hint">{hint}</p>
       {ids.map((textId) => <ModelTextEditor key={textId} id={textId} />)}
     </details>

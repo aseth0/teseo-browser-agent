@@ -33,7 +33,7 @@ describe('phaseRecorder', () => {
 
   it('puts the phases of a recorder under its parent, and a known id stays as given', () => {
     const { rec, list } = recorded();
-    const call = rec.start({ kind: 'tool', label: 'agents.ask', id: 'tool:c1' });
+    const call = rec.start({ kind: 'tool', label: 'agent.ask', id: 'tool:c1' });
     rec.under(call.id).add({ kind: 'call', label: 'Model call 1', ms: 5 });
     call.end();
     expect(list().map((p) => [p.id.startsWith('tool:') ? p.id : 'made', p.parent])).toEqual([['tool:c1', undefined], ['made', 'tool:c1']]);

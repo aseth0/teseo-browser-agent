@@ -5,7 +5,7 @@ import TurndownService from 'turndown';
 import { gfm } from '@joplin/turndown-plugin-gfm';
 import { LIMIT_DEFS } from '../core/limits';
 import { clip, type Clipped } from '../core/clip';
-import { parseVariable, type ItemsValue, type ItemsVariable, type PageValue } from '../skills/variables';
+import { parseVariable, type ItemsValue, type ItemsVariable, type PageValue } from './variables';
 import { all, readField, resolveVariable, structuredData } from './page-values';
 export { structuredData, type StructuredData } from './page-values'; // the page script's
 
@@ -57,7 +57,7 @@ function shownText(doc: Document): string {
   return body.textContent ?? '';
 }
 
-// Values for site skill variables (skills/variables), resolved on this page. Each value is cut to
+// Values for site skill variables (content/variables), resolved on this page. Each value is cut to
 // maxChars, a list to maxItems records; a variable that matches nothing gets an empty string (items:
 // no records). The page script has no Settings → Limits of its own: the defaults, but for what the
 // background sends.

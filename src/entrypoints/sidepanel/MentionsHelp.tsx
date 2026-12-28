@@ -1,57 +1,80 @@
-// The background of an empty chat: what can be mentioned in a message, as a faded table of groups
-// (site templates with ::, skills with /, tools with $ by group, the agents it may ask with @, and each MCP
-// server's tools apart).
-// A group opens to its mentions, each one a button that writes it in the message box.
+// The background of an empty chat: what can be mentioned to the chat's agent (sidepanel/mention-map), faded until
+// pointed at. As a diagram (sidepanel/MentionTree), the agent and a branch per kind, a click writing the start of
+// its mentions in the message box; or as the list it was before, a table of groups (site templates with ::, skills
+// with /, tools with $ by group, the agents it may ask with @, and each MCP server's tools apart), a group opening
+// to its mentions, each a button that writes it in the box. This browser remembers which.
 import { Fragment, useState } from 'react';
 import type { ToolInfo } from '../../core/protocol';
 import type { Mentions } from '../../storage/settings-types';
 import { slugOf } from '../../context/sources';
 import { agentSlug } from '../../context/inline-mentions';
 import type { AskableAgent } from './composer/suggestions';
-import { mcpServerOf } from '../../core/mcp-keys';
 import { useConversations } from '../../ui/useConversations';
 import { useTemplates } from '../../ui/templates/useTemplates';
 import { useSkills } from '../../ui/Skills';
 import { toolGroupLabel } from '../../ui/Tools';
-import { toolGroup } from '../../core/tool-groups';
-import { mentionsOn, type MentionKind } from '../../storage/settings-select';
+import { mentionsOn } from '../../storage/settings-select';
+import { mentionMap, type MapKind } from './mention-map';
+import { MentionTree } from './MentionTree';
 
 interface Props {
-  tools: ToolInfo[];
+  tools: ToolInfo[]; // those the chat's agent is offered
   disabledTools: string[];
+  agent: string; // the chat's agent, its label
+  model?: string;
   agents?: AskableAgent[]; // those the chat's agent may ask
   mentions?: Mentions;
   onInsert: (token: string) => void;
 }
 
-interface Item {
-  token: string;
-  title: string;
-  off?: boolean;
-}
-
-interface Group {
-  id: string;
-  trigger: string;
-  name: string;
-  items: Item[];
-}
-
 const RECENT = 8; // saved conversations listed
+const VIEW_KEY = 'mentionsView'; // 'list', or the diagram
 
-// Tools by their group, in catalog order; an MCP server's group goes by the server's name.
-const toolGroups = (tools: ToolInfo[], disabled: string[]): Group[] =>
-  Object.entries(Object.groupBy(tools, toolGroup)).map(([group, list]) => ({
-    id: group,
-    trigger: '$',
-    name: mcpServerOf(group) ?? toolGroupLabel(group),
-    items: list!.map((t) => ({ token: `$${t.name}`, title: t.description, off: disabled.includes(t.name) })),
-  }));
+const keptView = () => {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'diagram';
+  } catch {
+    return 'diagram'; // this browser may refuse it
+  }
+};
 
-export function MentionsHelp({ tools, disabledTools, agents = [], mentions = {}, onInsert }: Props) {
+export function MentionsHelp({ tools, disabledTools, agent, model, agents = [], mentions = {}, onInsert }: Props) {
   const templates = useTemplates().filter((t) => t.enabled);
   const skills = useSkills().filter((s) => s.enabled);
   const conversations = useConversations();
+  const [view, setView] = useState<'diagram' | 'list'>(keptView);
+  const show = (v: 'diagram' | 'list') => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // kept for this page only
+    }
+  };
+  const kinds = mentionMap({
+    templates, skills, tools, disabledTools,
+    agents: agents.filter((a) => agentSlug(a.name)).map((a) => ({ slug: agentSlug(a.name), title: a.description.trim() || a.name })),
+    conversations: conversations.slice(0, RECENT).map((c) => ({ slug: slugOf(c.title), title: c.title })),
+    on: { templates: mentionsOn({ mentions }, 'templates'), skills: mentionsOn({ mentions }, 'skills'), tools: mentionsOn({ mentions }, 'tools'), agents: mentionsOn({ mentions }, 'agents'), history: mentionsOn({ mentions }, 'history') },
+    toolLabel: toolGroupLabel,
+  });
+  if (!kinds.length) return null;
+  return (
+    <div className="mentions-help" role="region" aria-label="What you can mention">
+      <div className="mentions-help-head">
+        What you can mention
+        <span className="mentions-help-views" role="group" aria-label="Shown as">
+          <button aria-pressed={view === 'diagram'} onClick={() => show('diagram')}>Diagram</button>
+          <button aria-pressed={view === 'list'} onClick={() => show('list')}>List</button>
+        </span>
+      </div>
+      {view === 'diagram' ? <MentionTree kinds={kinds} agent={agent} model={model} onWrite={onInsert} /> : <MentionList kinds={kinds} onInsert={onInsert} />}
+    </div>
+  );
+}
+
+// The list: a table of the groups, a click opening one to its mentions.
+function MentionList({ kinds, onInsert }: { kinds: MapKind[]; onInsert: (token: string) => void }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (id: string) =>
     setOpen((o) => {
@@ -59,55 +82,18 @@ export function MentionsHelp({ tools, disabledTools, agents = [], mentions = {},
       if (!next.delete(id)) next.add(id);
       return next;
     });
-
-  const on = (kind: MentionKind) => mentionsOn({ mentions }, kind);
-  const mentionable = agents.filter((a) => agentSlug(a.name));
-  const sections: { title: string; how: string; groups: Group[] }[] = [
-    {
-      title: 'Site templates',
-      how: '::site/view reads it from a tab of that site',
-      groups:
-        on('templates') && templates.length
-          ? [{ id: 'templates', trigger: '::', name: 'Site templates', items: templates.map((t) => ({ token: `::${t.name}/`, title: `${t.description || t.name}\nViews: ${t.views.map((v) => v.name).join(', ')}` })) }]
-          : [],
-    },
-    {
-      title: 'Skills',
-      how: '/skill loads it for that message',
-      groups: on('skills') && skills.length ? [{ id: 'skills', trigger: '/', name: 'Skills', items: skills.map((s) => ({ token: `/${s.name}`, title: s.description })) }] : [],
-    },
-    { title: 'Tools', how: '$tool asks the model to use it (offered even if off)', groups: on('tools') ? toolGroups(tools.filter((t) => t.source !== 'mcp'), disabledTools) : [] },
-    {
-      title: 'Agents',
-      how: '@agent asks the model to ask that agent (agents.ask)',
-      groups: on('agents') && mentionable.length
-        ? [{ id: 'agents', trigger: '@', name: 'Agents it may ask', items: mentionable.map((a) => ({ token: `@${agentSlug(a.name)}`, title: a.description.trim() || a.name })) }]
-        : [],
-    },
-    {
-      title: 'Saved conversations',
-      how: '#title attaches that conversation to your message',
-      groups:
-        on('history') && conversations.length
-          ? [{ id: 'history', trigger: '#', name: 'Latest', items: conversations.slice(0, RECENT).map((c) => ({ token: `#${slugOf(c.title)}`, title: c.title })) }]
-          : [],
-    },
-    { title: 'MCP', how: "$tool asks the model to use one of the server's tools", groups: on('tools') ? toolGroups(tools.filter((t) => t.source === 'mcp'), disabledTools) : [] },
-  ].filter((s) => s.groups.length);
-  if (!sections.length) return null;
-
   return (
-    <table className="mentions-help" aria-label="What you can mention">
+    <table className="mentions-help-list" aria-label="Mentions by group">
       <tbody>
-        {sections.map((section) => (
-          <Fragment key={section.title}>
+        {kinds.map((section) => (
+          <Fragment key={section.id}>
             <tr className="mentions-help-section">
               <td colSpan={3} title={section.how}>{section.title}</td>
             </tr>
             {section.groups.map((g) => (
               <Fragment key={g.id}>
                 <tr className="mentions-help-group" aria-expanded={open.has(g.id)} onClick={() => toggle(g.id)}>
-                  <td className="mentions-help-trigger">{g.trigger}</td>
+                  <td className="mentions-help-trigger">{section.trigger}</td>
                   <td>{open.has(g.id) ? '▾' : '▸'} {g.name}</td>
                   <td className="mentions-help-count">{g.items.length}</td>
                 </tr>

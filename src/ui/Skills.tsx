@@ -3,7 +3,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { skillStore } from '../skills/store';
 import { isSiteSkill, newSkill, type Skill } from '../skills/types';
 import { skillProblems } from '../skills/validate';
-import { findVariables } from '../skills/variables';
+import { findVariables } from '../content/variables';
 import { ModelTextEditor } from './EditableText';
 import { CopyIconButton, IconButton, TECH_ICON } from './icons';
 import { AsSentList, type AsSentPart } from './AsSent';
@@ -25,6 +25,7 @@ import { PageModelTexts } from './PageModelTexts';
 import { MarkdownToggle } from './MarkdownToggle';
 import { SectionTop } from './SectionTop';
 import { FilterChips, SectionHead, SectionTabs, StatStrip, ToneChip, type ChipTone } from './SectionParts';
+import { linesOf } from '../core/util';
 
 export const useSkills = () => useCollection(skillStore);
 
@@ -205,7 +206,7 @@ function SkillEditor({ skill, skills, onClose }: { skill: Skill; skills: Skill[]
   const readOnly = !!skill.builtin;
   const isNew = !skills.some((s) => s.id === skill.id);
   const patch = (change: Partial<Skill>) => setDraft((d) => ({ ...d, ...change }));
-  const matches = matchesText.split('\n').map((l) => l.trim()).filter(Boolean);
+  const matches = linesOf(matchesText);
 
   const problems = skillProblems({ ...draft, matches }, skills);
 

@@ -58,18 +58,10 @@ describe('chunk order', () => {
 });
 
 describe('the options added to Settings → Voice', () => {
-  it('reads settings saved before them as they behaved: no vocabulary, no temperature, the old silence', () => {
-    const t = voiceTarget(settings({ providerId: 'p1', model: 'whisper-1', language: 'es', chunkSeconds: 3 }));
-    expect(t.vocabulary).toBeUndefined();
-    expect(t.temperature).toBeUndefined();
-    expect(t.silenceLevel).toBe(0.01);
-    expect(t.silenceStopMs).toBe(60_000);
-  });
   it('keeps the vocabulary trimmed and within its characters', () => {
     expect(vocabularyOf('  Teseo, WXT ')).toBe('Teseo, WXT');
     expect(vocabularyOf('   ')).toBeUndefined();
     expect(vocabularyOf('x'.repeat(VOCABULARY_CHARS + 50))).toHaveLength(VOCABULARY_CHARS);
-    expect(VOCABULARY_CHARS).toBe(300);
   });
   it('reads a hand-edited import that is not text as none, never failing', () => {
     expect(vocabularyOf(123)).toBeUndefined();

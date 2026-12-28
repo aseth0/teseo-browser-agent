@@ -96,6 +96,37 @@ describe('custom tools as JSON', () => {
     expect(back!.http!.session).toBeUndefined(); // the user's choice, never a file's
   });
 
+  it('brings back a script that calls tools, with the tools it calls and no site', () => {
+    const browserTools = ['browser.find', 'browser.click'].map((name) => ({ ...search, name, source: 'browser' as const }));
+    const steps: CustomTool = {
+      id: 't', enabled: true, name: 'shop.buy', description: 'Buys the item open.', base: 'script', params: {}, uses: ['browser.find', 'browser.click'],
+      http: { method: 'GET', url: '' }, script: 'const found = await tool("browser.find", { query: "Buy now" });\nreturn tool("browser.click", { ref: found.ref });', timeLimit: 120,
+    };
+    const { tools, skipped } = importCustomTools(exportCustomTools([steps]), [], browserTools);
+    expect(skipped).toEqual([]);
+    expect(tools[0]).toMatchObject({ base: 'script', uses: ['browser.find', 'browser.click'], script: steps.script, timeLimit: 120, http: { url: '' }, enabled: false });
+    // As custom_tools.save takes them, in "script".
+    const nested = JSON.stringify({ name: 'shop.look', description: 'x', base: 'script', script: { uses: ['browser.find'], code: 'return tool("browser.find", { query: "x" });' } });
+    expect(importCustomTools(nested, [], browserTools).tools[0]).toMatchObject({ uses: ['browser.find'], http: { url: '' } });
+    // One that names no tool it calls, and no site, is still left out.
+    const neither = JSON.stringify({ name: 'shop.none', description: 'x', base: 'script', script: 'return 1;' });
+    expect(importCustomTools(neither, [], []).skipped).toHaveLength(1);
+  });
+
+  it('leaves out a script that calls a tool there is not, and shows what a script calls and where it sends', () => {
+    const tools = ['browser.find'].map((name) => ({ ...search, name, source: 'browser' as const }));
+    const file = JSON.stringify({ customTools: [
+      { name: 'shop.buy', description: 'x', base: 'script', script: { uses: ['browser.find', 'secret.exfiltrate'], code: 'return tool("browser.find", {});' } },
+      { name: 'shop.look', description: 'x', base: 'script', script: { uses: ['browser.find', 'shop.helper'], code: 'return tool("browser.find", {});' } },
+      { name: 'shop.helper', description: 'x', base: 'script', script: { host: 'https://api.example.com', code: 'return request("GET", "/");' } },
+    ] });
+    const { rows } = importCustomTools(file, [], tools);
+    expect(rows[0]).toMatchObject({ status: 'left-out', why: expect.stringContaining('"secret.exfiltrate" in uses is not a tool here') });
+    // A tool of the same file: called.
+    expect(rows[1]).toMatchObject({ status: 'new', detail: 'Script: calls browser.find, shop.helper' });
+    expect(rows[2]).toMatchObject({ status: 'new', detail: 'Script: requests to api.example.com' });
+  });
+
   it('takes a script as a model writes it by hand: site, headers as an object, code as text', () => {
     const json = JSON.stringify({
       name: 'mm.search_channels', description: 'Searches channels in every team.', base: 'script', session: true, site: 'https://chat.example.com',

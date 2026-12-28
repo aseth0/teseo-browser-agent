@@ -1,4 +1,4 @@
-// An agent asked by another (agents.ask): on its own model or its caller's, its answer back to the
+// An agent asked by another (agent.ask): on its own model or its caller's, its answer back to the
 // caller with notes for a step limit or a reply cut, and a failure with the whole run as its trace.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { noPhases } from '../src/core/phases';
@@ -10,7 +10,7 @@ const secrets = fakeSecretDb();
 vi.mock('../src/storage/secret-db', () => secrets);
 // The user's tab 5 is on a shop page; 6 on a browser page.
 const userTabs: Record<number, string> = { 5: 'https://shop.example.com/item', 6: 'chrome://settings/' };
-vi.mock('wxt/browser', () => ({ browser: fakeBrowser(storage, { tabs: { get: async (id: number) => ({ id, url: userTabs[id] }) } }) }));
+vi.mock('wxt/browser', () => ({ browser: fakeBrowser(storage, { tabs: { get: async (id: number) => ({ id, url: userTabs[id] }), update: async () => undefined } }) }));
 const loaded: number[] = [];
 vi.mock('../src/page/bridge', async (original) => ({ ...(await original<typeof import('../src/page/bridge')>()), waitForLoad: async (id: number) => void loaded.push(id) }));
 let reachable = true;
@@ -19,6 +19,7 @@ vi.mock('../src/providers/provider-access', () => ({ reachOrAsk: async () => rea
 const used: string[] = [];
 const conversations: (string | undefined)[] = []; // each request's conversation id
 const offered: string[][] = []; // the tools each request offered
+const schemas: string[] = []; // and their parameters, as sent
 let script: ChatEvent[] | Error = [];
 const queued: ChatEvent[][] = []; // replies before `script`, one per request
 vi.mock('../src/providers/registry', () => ({
@@ -28,8 +29,11 @@ vi.mock('../src/providers/registry', () => ({
       used.push(`${cfg.id}/${req.model}`);
       conversations.push(req.conversationId);
       offered.push((req.tools ?? []).map((t) => t.name));
+      schemas.push(JSON.stringify((req.tools ?? []).map((t) => t.inputSchema)));
+      const next = queued.shift();
+      if (next) return yield* next;
       if (script instanceof Error) throw script;
-      yield* queued.shift() ?? script;
+      yield* script;
     },
   }),
 }));
@@ -44,6 +48,9 @@ vi.mock('../src/page/background-tab', () => ({
   closeBackgroundTab: async (id: number) => void tabs.closed.push(id),
 }));
 const { runSubAgent, toolsNote } = await import('../src/background/sub-agent');
+const { navigateTool } = await import('../src/tools/browser/write-tools');
+const { prepareAgent } = await import('../src/background/run-setup');
+const { tabHolds, RUN_TABS } = await import('../src/watches/tab-holds');
 const { ToolRegistry } = await import('../src/core/tool-registry');
 const { newAgentProfile } = await import('../src/agents/profiles');
 type RunScope = import('../src/background/run-setup').RunScope;
@@ -69,7 +76,7 @@ const answer = (s: string): ChatEvent[] => [{ type: 'text-delta', text: s }, { t
 beforeEach(() => {
   storage.reset();
   secrets.data.clear();
-  used.length = offered.length = queued.length = 0;
+  used.length = offered.length = schemas.length = queued.length = 0;
   tabs.opened.length = tabs.closed.length = loaded.length = 0;
   reachable = true;
   asks.length = 0;
@@ -184,16 +191,126 @@ describe('an agent asked by another', () => {
     expect(tabs.closed).toEqual([77]);
   });
 
-  it('opens no tab without browser tools; starts blank where the user is not on a web page; closes its tab when it fails', async () => {
+  it('keeps its tab open when it asks to (keep_tab), out of those a worker that starts again closes; a later false undoes it', async () => {
+    await tabHolds.recover();
+    const all = new ToolRegistry();
+    all.register(navigateTool());
+    const scope = { ...run(all), inConversation: { load: async () => ({ 'shop.example.com': 'auto' }), set: async () => undefined } } as unknown as RunScope;
+    const go = (keep?: boolean): ChatEvent[] => [{ type: 'tool-call', id: 'n', name: 'browser__navigate', args: { url: 'https://shop.example.com/cart', ...(keep !== undefined && { keep_tab: keep }) } }, { type: 'done', stopReason: 'tool_calls' }];
+    const navigates = () => runSubAgent(scope, { asked: { ...asked, tools: ['browser.navigate'] }, caller: undefined, task: 't', callId: undefined, depth: 2, callerTarget: caller });
+    const left = () => (storage.session.data[RUN_TABS] as { opened: number[] } | undefined)?.opened;
+    script = answer('Done');
+    queued.push(go(true), go()); // left out later: as it was
+    await navigates();
+    expect(schemas[0]).toContain('keep_tab');
+    expect(tabs.opened).toHaveLength(1);
+    expect(tabs.closed).toEqual([]);
+    await vi.waitFor(() => expect(left()).toEqual([]));
+    queued.push(go(true), go(false));
+    await navigates();
+    expect(tabs.closed).toEqual([77]);
+    await vi.waitFor(() => expect(left()).toEqual([]));
+    queued.push(go());
+    await navigates();
+    expect(tabs.closed).toEqual([77, 77]);
+  });
+
+  it("offers keep_tab only to an agent on a tab of its own: not to the chat's, nor browser.navigate to one without it", () => {
+    const all = new ToolRegistry();
+    all.register(navigateTool());
+    const params = (depth: number, registry = all) => Object.keys((prepareAgent(run(registry), undefined, depth, caller as never).registry.get('browser__navigate')?.inputSchema.properties ?? {}) as object);
+    expect(params(1)).toEqual(['url', 'tabId']);
+    expect(params(2)).toEqual(['url', 'keep_tab']);
+    expect(params(3)).toEqual(['url', 'keep_tab']);
+    expect(params(2, new ToolRegistry())).toEqual([]);
+  });
+
+  it('a question, a plan or speech opens no tab; picking an element of the page, a browser or a bookmarks tool does', async () => {
+    const { opensTab } = await import('../src/background/sub-agent');
+    expect(['user.ask', 'user.plan', 'chat.compact'].map((name) => opensTab({ name, source: 'user' }))).toEqual([false, false, false]);
+    expect(opensTab({ name: 'speech.say', source: 'speech' })).toBe(false);
+    expect(opensTab({ name: 'user.pick_element', source: 'user' })).toBe(true);
+    expect(opensTab({ name: 'browser.navigate', source: 'browser' })).toBe(true);
+    // Listed with the browser's, but they work on no page: reading on a cut result, the session's references, the tabs there are.
+    expect(['tools.read_more', 'session.search', 'session.read', 'session.count', 'browser.list_tabs', 'browser.switch_to_tab'].map((name) => opensTab({ name, source: 'browser' }))).toEqual([false, false, false, false, false, false]);
+    expect(['browser.read_page', 'browser.screenshot', 'browser.site_access', 'browser.watch'].map((name) => opensTab({ name, source: 'browser' }))).toEqual([true, true, true, true]);
+    expect(opensTab({ name: 'bookmarks.save', source: 'bookmarks' })).toBe(true);
+  });
+
+  it('a navigation opens the run\'s tab only once it is allowed; any other page tool, with its call, where the tab starts on a page', async () => {
+    const { ownTabOf, tabForOwn } = await import('../src/background/sub-agent');
+    const tool = (name: string, more: object = {}) => ({ name, description: '', inputSchema: { type: 'object' as const }, source: 'browser' as const, effect: 'write' as const, run: async () => ({ type: 'text' as const, text: '' }), ...more });
+    let opened = 0;
+    const tabFor = tabForOwn(ownTabOf(async () => (opened++, 41), () => false));
+    const navigate = tool('browser.navigate', { tabOnceAllowed: true });
+    // Asked about: no tab yet (denied, none is ever opened).
+    expect(await tabFor(navigate)).toBeUndefined();
+    expect(opened).toBe(0);
+    // Allowed: its tab, opened then; the same one from then on.
+    expect(await tabFor(navigate, true)).toBe(41);
+    expect(await tabFor(navigate)).toBe(41);
+    expect(opened).toBe(1);
+    opened = 0;
+    expect(await tabForOwn(ownTabOf(async () => (opened++, 42), () => false))(tool('browser.click'))).toBe(42);
+    expect(opened).toBe(1);
+  });
+
+  it('where its tab would start blank, only a navigation opens it: a read or an action gets no tab, not an empty page', async () => {
+    const { ownTabOf, tabForOwn } = await import('../src/background/sub-agent');
+    const tool = (name: string, more: object = {}) => ({ name, description: '', inputSchema: { type: 'object' as const }, source: 'browser' as const, effect: 'read' as const, run: async () => ({ type: 'text' as const, text: '' }), ...more });
+    let opened = 0;
+    const tabFor = tabForOwn(ownTabOf(async () => (opened++, 43), () => true));
+    expect(await tabFor(tool('browser.get_page_text'))).toBeUndefined();
+    expect(await tabFor(tool('browser.click'))).toBeUndefined();
+    expect(opened).toBe(0);
+    // Once it went somewhere, they work on that tab.
+    expect(await tabFor(tool('browser.navigate', { tabOnceAllowed: true }), true)).toBe(43);
+    expect(await tabFor(tool('browser.get_page_text'))).toBe(43);
+    expect(opened).toBe(1);
+  });
+
+  it('opens no tab without browser tools, nor with them until a call needs it; starts blank where the user is not on a web page; closes its tab when it fails', async () => {
     script = answer('Done');
     await ask();
     expect(tabs.opened).toEqual([]);
     const all = new ToolRegistry();
-    all.register({ name: 'browser.get_page_text', description: '', inputSchema: { type: 'object' }, source: 'browser', effect: 'read', run: async () => ({ type: 'text', text: '' }) });
+    all.register({ name: 'browser.get_page_text', description: '', inputSchema: { type: 'object' }, source: 'browser', effect: 'read', siteless: true, run: async () => ({ type: 'text', text: '' }) });
+    all.register({ name: 'browser.go', description: '', inputSchema: { type: 'object' }, source: 'browser', effect: 'read', siteless: true, tabOnceAllowed: true, run: async () => ({ type: 'text', text: '' }) });
+    const ranOn: (number | undefined)[] = [];
+    all.register({ name: 'notes.read', description: '', inputSchema: { type: 'object' }, source: 'mcp', effect: 'read', siteless: true, run: async (_a, ctx) => (ranOn.push(ctx.tabId), { type: 'text', text: '' }) });
+    const agent = { ...asked, tools: ['browser.get_page_text', 'browser.go', 'notes.read'] };
+    const given = { asked: agent, caller: undefined, task: 't', callId: undefined, depth: 2, callerTarget: caller };
+    // It answers, calling only a tool that works on no page: no tab.
+    queued.push([{ type: 'tool-call', id: 'c1', name: 'notes__read', args: {} }, { type: 'done', stopReason: 'tool_calls' }]);
+    script = answer('Done');
+    await runSubAgent(run(all, 6), given);
+    expect(tabs.opened).toEqual([]);
+    expect(ranOn).toEqual([undefined]);
+    expect(tabs.closed).toEqual([]);
+    // The user is not on a web page, so its tab would start blank: a read opens none.
+    queued.push([{ type: 'tool-call', id: 'c2', name: 'browser__get_page_text', args: {} }, { type: 'done', stopReason: 'tool_calls' }]);
+    script = answer('Done');
+    await runSubAgent(run(all, 6), given);
+    expect(tabs.opened).toEqual([]);
+    // Going somewhere opens it; the server then fails.
+    queued.push([{ type: 'tool-call', id: 'c3', name: 'browser__go', args: {} }, { type: 'done', stopReason: 'tool_calls' }]);
     script = new Error('chat 500: down');
-    await runSubAgent(run(all, 6), { asked: { ...asked, tools: ['browser.get_page_text'] }, caller: undefined, task: 't', callId: undefined, depth: 2, callerTarget: caller });
+    await runSubAgent(run(all, 6), given);
     expect(tabs.opened).toEqual([{ url: 'about:blank', options: { web: undefined, agentTab: 6 } }]); // not a web page: blank
     expect(tabs.closed).toEqual([77]);
+  });
+
+  it('gives its tools the result limit of the window of the model it runs on; the limit set where the window is a guess', async () => {
+    const all = new ToolRegistry();
+    const limits: (number | undefined)[] = [];
+    all.register({ name: 'notes.read', description: '', inputSchema: { type: 'object' }, source: 'mcp', effect: 'read', siteless: true, run: async (_a, ctx) => (limits.push(ctx.resultMax), { type: 'text', text: '' }) });
+    const agent = { ...asked, tools: ['notes.read'] };
+    for (const callerTarget of [{ ...caller, window: 200_000, windowSource: 'server' as const }, { ...caller, window: 72_000, windowSource: 'default' as const }, caller]) {
+      queued.push([{ type: 'tool-call', id: `w${limits.length}`, name: 'notes__read', args: {} }, { type: 'done', stopReason: 'tool_calls' }]);
+      script = answer('Done');
+      await runSubAgent(run(all, 6), { asked: agent, caller: undefined, task: 't', callId: undefined, depth: 2, callerTarget });
+    }
+    expect(limits).toEqual([80_000, 8_000, 8_000]);
   });
 
   it('says its reply was cut when it kept repeating itself', async () => {

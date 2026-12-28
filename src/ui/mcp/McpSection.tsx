@@ -131,7 +131,7 @@ export function McpSection({ settings, onChange }: Props) {
                 : <span className="badge">{accessLabel(s, settings.providers)}</span>}
             </span>
             <span onClick={(e) => e.stopPropagation()}>
-              <PolicySelect label={`${s.name} policy`} value={policies[serverPolicyHost(s.name)]} onChange={(p) => setPolicy(serverPolicyHost(s.name), p)} />
+              <PolicySelect server label={`${s.name} policy`} value={policies[serverPolicyHost(s.name)]} onChange={(p) => setPolicy(serverPolicyHost(s.name), p)} />
             </span>
             <span className="tool-line-open" aria-hidden="true">›</span>
           </div>
@@ -236,7 +236,7 @@ function ServerPanel(props: {
       )}
       <ul className="switch-rows" aria-label={`${s.name}: on, policy and when offered`}>
         <li><div><strong>On</strong><span className="hint">Its tools offered to the model</span></div><Switch checked={s.enabled} label={`${s.name}: on`} onChange={props.onEnable} /></li>
-        <li><div><strong>Policy</strong><span className="hint">As a website's actions</span></div><PolicySelect label={`${s.name} policy`} value={props.policy} onChange={props.onPolicy} /></li>
+        <li><div><strong>Policy</strong><span className="hint">As a website's actions</span></div><PolicySelect server label={`${s.name} policy`} value={props.policy} onChange={props.onPolicy} /></li>
         <li>
           <div><strong>Offered</strong><span className="hint">{offerChoices(props.matchMode).find((o) => o.id === offerOf(s))!.hint}</span></div>
           <select aria-label={`${s.name}: when its tools are offered`} value={offerOf(s)} onChange={(e) => props.onOffer(e.target.value as Offer)}>
@@ -246,7 +246,7 @@ function ServerPanel(props: {
         <li className="mcp-about">
           <div>
             <strong>What it is for</strong>
-            <span className="hint">Optional, in your words and language (tasks, reminders, projects…). Tool matching compares it with your message along with its tools, by words and by meaning; it is never sent to the model.</span>
+            <span className="hint">Optional, in your words and language (tasks, reminders, projects…). Tool matching compares it with your message along with its tools, by words and by meaning; the model reads it only where the server's tools are listed for it to load (on demand, or by name).</span>
           </div>
           <AboutField key={s.id} label={`${s.name}: what it is for`} value={s.about} onCommit={props.onAbout} />
         </li>

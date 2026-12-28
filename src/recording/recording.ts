@@ -2,6 +2,11 @@
 // (fetch and XHR), with the answers the page got, for the model to build a tool that makes the same calls. The
 // user reviews it before it goes: calls left out, values hidden. Header values and cookies are never
 // kept; values under a secret-looking key are hidden as they come in.
+
+// What a secret looks like, shared with the page script (content/secret-shapes): from there, as the page script
+// may import nothing of recording/ (eslint.config.mjs, layers).
+import { HIDDEN, SECRET_KEY } from '../content/secret-shapes';
+export { HIDDEN, NAMED_PARTS, SECRET_FIELDS, SECRET_KEY, namedLike } from '../content/secret-shapes';
 import type { RecordedStep } from './step-types';
 import type { VariableEdit } from './variables';
 
@@ -15,7 +20,6 @@ export const MAX_READ = 1_000_000;
 export const MAX_RELAY = 200_000;
 export const MAX_HEAD = 10_000;
 export const MAX_MS = 5 * 60_000; // and after this long
-export const HIDDEN = '••••';
 // The message "Make a tool…" leaves in the message box, for the user to send or change.
 export const MAKE_TOOL_MESSAGE =
   'Create a script tool that makes the calls of this recording: the variables marked as parameters are its inputs, the rest as the recording says. Show me the tool before saving it.';
@@ -55,14 +59,6 @@ export interface Recording {
   preset?: string; // the name of the preset it recorded with (recording/presets)
   leftOut?: number; // the calls that preset left out: only counted, never kept
 }
-
-// A key whose value is a secret: never kept.
-export const SECRET_KEY = /pass(word|wd)?|token|secret|authori[sz]ation|csrf|xsrf|session|api[-_]?key|cookie|credential/i;
-
-// A page's fields that hold secrets, as screenshots mask them (content/mask) and recorded steps leave
-// out their text (content/steps): passwords, card and one-time-code fields, and fields named like secrets.
-export const SECRET_FIELDS = 'input[type=password], [autocomplete=current-password], [autocomplete=new-password], [autocomplete=one-time-code], [autocomplete^=cc-]';
-export const namedLike = (el: Element, re: RegExp) => ['name', 'id', 'autocomplete'].some((a) => re.test(el.getAttribute(a) ?? ''));
 
 // A hidden value as the model sees it: ••••, or ••••[name] for a tool's {{secret:name}}.
 export const hiddenLabel = (name?: string) => (name ? `${HIDDEN}[${name}]` : HIDDEN);
@@ -142,8 +138,6 @@ export function multipartPairs(body: string, type?: string): [string, string][] 
   mapMultipart(body, boundary, (name, value) => (out.push([name, value]), value));
   return out;
 }
-// Text with named parts (name="…") that is none of the bodies read above: the review cannot check it.
-export const NAMED_PARTS = /\bname="[^"]+"/;
 
 const hideInJson = (v: unknown): unknown => {
   if (Array.isArray(v)) return v.map(hideInJson);

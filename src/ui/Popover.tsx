@@ -8,10 +8,11 @@ interface Props {
   label: ReactNode;
   title: string;
   className?: string;
+  menu?: boolean; // its panel is a menu: said by its button
   children: (close: () => void) => ReactNode;
 }
 
-export function Popover({ label, title, className, children }: Props) {
+export function Popover({ label, title, className, menu, children }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -33,7 +34,7 @@ export function Popover({ label, title, className, children }: Props) {
 
   return (
     <div className="popover" ref={ref}>
-      <button ref={button} className={`icon-button ${className ?? ''}`} title={title} aria-label={title} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button ref={button} className={`icon-button ${className ?? ''}`} title={title} aria-label={title} aria-haspopup={menu ? 'menu' : undefined} aria-expanded={open} onClick={() => setOpen(!open)}>
         {label}
       </button>
       {open && <div className="popover-panel" ref={panel} onKeyDown={onKeyDown}>{children(() => close('choice'))}</div>}

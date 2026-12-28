@@ -65,20 +65,39 @@ Element.prototype.attachShadow = function (init: ShadowRootInit) {
   return root;
 };
 
-const { FRAME_TICKET, WIDGET_ACTIONS, WIDGET_FLOAT, WIDGET_FLOATING, WIDGET_FOLDED, WIDGET_OPEN_CHAT, WIDGET_PLACE, WIDGET_PLACES, WIDGET_RUN, WIDGET_TOGGLE } = await import('../src/widget/protocol');
+const { FRAME_STARTED, FRAME_TICKET, WIDGET_ACTIONS, WIDGET_FLOAT, WIDGET_FLOATING, WIDGET_FOLDED, WIDGET_OPEN_CHAT, WIDGET_PLACE, WIDGET_PLACE_NOW, WIDGET_PLACES, WIDGET_RUN, WIDGET_TOGGLE } = await import('../src/widget/protocol');
 const { changePlace } = await import('../src/widget/places');
+const { pageValueHandlers, placesChangedOn } = await import('../src/background/page-values');
+const { PAGE_VALUES_CHANGED } = await import('../src/core/protocol');
+const { WIDGET_SETTINGS_KEY } = await import('../src/storage/keys');
+const { FRAME_START_MS } = await import('../src/widget/ui/floating-chat');
 const { default: widget } = (await import('../src/entrypoints/page-widget')) as unknown as { default: () => void };
 
 const summarize: WidgetActionInfo = { id: 'a1', name: 'Summarize', icon: '📝', input: 'none' };
 let actions: WidgetActionInfo[] = [];
 let ticket: string | undefined = 'b'.repeat(64);
-// The background: the page's actions, the places it keeps per site, and a ticket for the chat's frame.
+let frameStarted = true; // whether the chat's frame redeemed its ticket (not in a page its server sandboxed)
+// The background: the page's actions, the widget's settings and its place on the site (as the background
+// answers them: background/page-values), and a ticket for the chat's frame.
+const fromThisPage = { tab: { id: 1, url: location.href }, frameId: 0, url: location.href };
 fake.sendMessage.mockImplementation(async (msg: unknown) => {
-  const m = msg as { type: string; site?: string; patch?: object };
+  const m = msg as { type: string };
   if (m.type === WIDGET_ACTIONS) return { actions };
   if (m.type === FRAME_TICKET) return ticket ? { ticket } : undefined;
-  if (m.type === WIDGET_PLACE) return changePlace(m.site!, m.patch!);
+  if (m.type === FRAME_STARTED) return { started: frameStarted };
+  if (Object.hasOwn(pageValueHandlers, m.type)) return pageValueHandlers[m.type as keyof typeof pageValueHandlers](msg as never, fromThisPage as never);
   return undefined;
+});
+// And what it tells the page's tab when those change (background/page-values tellPagesOfChanges), heard
+// by the storage itself here: not one of the widget's listeners, which are all removed after each test.
+addStorage((changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, area: string) => {
+  if (area !== 'local') return;
+  const changed = [
+    ...(WIDGET_SETTINGS_KEY in changes ? ['widgetSettings'] : []),
+    ...('pageActions' in changes ? ['widgetActions'] : []),
+    ...(WIDGET_PLACES in changes && placesChangedOn(changes[WIDGET_PLACES]!).includes(location.host) ? ['widgetPlace'] : []),
+  ];
+  if (changed.length) void fake.runtime.onMessage.emit({ type: PAGE_VALUES_CHANGED, changed }, {}, () => undefined);
 });
 const site = location.host;
 const host = () => document.querySelector<HTMLElement>('html > :not(head):not(body)');
@@ -201,7 +220,8 @@ describe('the page widget', () => {
 describe('the page widget hidden on the site', () => {
   const counter: WidgetActionInfo = { id: 'w1', name: 'Comments', input: 'none', load: true, reads: { n: '{{selector:.count}}' } };
   const runs = () => fake.ports.filter((p) => p.name === WIDGET_RUN);
-  const asked = () => fake.sendMessage.mock.calls.map(([m]) => (m as { type: string }).type).filter((t) => t !== WIDGET_PLACE);
+  // Besides its place: a page loaded there asks for it, and nothing else.
+  const asked = () => fake.sendMessage.mock.calls.map(([m]) => (m as { type: string }).type).filter((t) => t !== WIDGET_PLACE && t !== WIDGET_PLACE_NOW);
   const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
   beforeEach(() => {
     fake.ports.length = 0;
@@ -356,10 +376,56 @@ describe('the page widget hidden on the site', () => {
     await settle();
     await tellWidget({ type: WIDGET_TOGGLE }); // hidden, the chat stays
     await settle();
-    expect(await tellWidget({ type: WIDGET_FLOAT })).toBeDefined();
+    await tellWidget({ type: WIDGET_FLOAT });
     await settle();
     expect((storage.local.data[WIDGET_PLACES] as Record<string, { hidden?: boolean }>)[site]!.hidden).toBe(false);
     expect(hosts()).toHaveLength(2); // the bubble back beside the chat
+  });
+});
+
+// A page its server sandboxed (an API's answer shown as a page) sandboxes its frames too: the chat's
+// page runs nothing in its frame, so its ticket is never redeemed. The widget finds out a moment after
+// the frame loaded, says so in its place, and from then on opens the chat in the side panel.
+describe('the page widget on a page whose frames run nothing', () => {
+  const frames = () => roots.filter((r) => r.host.isConnected).flatMap((r) => [...r.querySelectorAll('iframe')]);
+  const sent = (type: string) => fake.sendMessage.mock.calls.map(([m]) => m as { type: string; open?: boolean; floating?: boolean }).filter((m) => m.type === type);
+  const floatHere = async () => {
+    await load();
+    asUser(root().querySelector('.menu button[aria-label="Open the chat here"]')!, new MouseEvent('click', { bubbles: true }));
+    await settle();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    frames()[0]!.dispatchEvent(new Event('load'));
+    await vi.advanceTimersByTimeAsync(FRAME_START_MS);
+    vi.useRealTimers();
+    await settle();
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    frameStarted = true;
+  });
+
+  it('leaves a frame that started as it is', async () => {
+    await floatHere();
+    expect(frames()).toHaveLength(1);
+    expect(root().querySelector('.blocked')).toBeNull();
+  });
+
+  it('says so in the place of a frame that did not start, and the bubble opens the chat in the side panel', async () => {
+    frameStarted = false;
+    await floatHere();
+    expect(frames()).toEqual([]);
+    const chat = roots.findLast((r) => r.host.isConnected && r.querySelector('.floating-bar'))!;
+    expect(chat.querySelector('.blocked p')!.textContent).toContain('does not let the chat float');
+    expect(sent(WIDGET_FLOATING).at(-1)).toEqual({ type: WIDGET_FLOATING, open: false, blocked: true }); // not opened again after a reload; nor floated there: what opens the chat goes elsewhere
+    expect(chat.querySelector<HTMLButtonElement>('button[aria-label="Open in the side panel"]')!.disabled).toBe(true); // nothing to move
+    const menu = roots.find((r) => r.host.isConnected && r.querySelector('.menu'))!;
+    expect(menu.querySelector('.menu button[aria-label="Open the chat here"]')).toBeNull();
+    expect(menu.querySelector<HTMLButtonElement>('.menu button[aria-label="Open the chat"]')!.title).toContain('in the side panel');
+    fake.sendMessage.mockClear();
+    asUser(chat.querySelector('.blocked-open')!, new MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(hosts()).toHaveLength(1); // the frame's box went
+    expect(sent(WIDGET_OPEN_CHAT)).toEqual([{ type: WIDGET_OPEN_CHAT }]); // not floating: the background opens the side panel
   });
 });
 

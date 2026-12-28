@@ -21,23 +21,23 @@ import * as tables from './tables.mjs';
 
 export const ALL = [
   'stop', 'no-provider', 'scroll-reading', 'expand-mid-turn', 'agent', 'sub-agent', 'agent-mention', 'web-search', 'web-blocked', 'custom-tool',
-  'custom-http', 'custom-session', 'custom-csrf', 'custom-sources', 'script-tool', 'script-steps', 'page-widget',
+  'custom-http', 'custom-session', 'custom-csrf', 'custom-sources', 'script-tool', 'script-steps', 'script-stopped', 'script-background', 'script-wake', 'background-start', 'background-send', 'read-freely', 'page-widget',
   'widget-agent', 'widget-prompt', 'widget-fold', 'widget-write', 'widget-load', 'widget-chat', 'widget-move',
-  'widget-float-default', 'widget-sticky', 'history', 'temporary', 'history-tools', 'history-mention', 'history-auto', 'mentions-help',
-  'user-ask', 'user-plan', 'user-pick', 'inline-mentions', 'limit-cut', 'message-actions', 'tool-groups',
-  'view-grouped-steps', 'view-turn-diagrams', 'view-compact-tools', 'view-hidden-reasoning', 'mention-open', 'mention-background',
+  'widget-float-default', 'widget-sandboxed', 'widget-navigate-image', 'widget-navigate-image-sandboxed', 'widget-sticky', 'widget-storage-closed', 'history', 'temporary', 'history-tools', 'history-mention', 'history-auto', 'history-auto-whole', 'mentions-help', 'chat-fold',
+  'user-ask', 'user-plan', 'user-pick', 'watch-log', 'inline-mentions', 'limit-cut', 'message-actions', 'tool-groups',
+  'view-grouped-steps', 'session-attach', 'session-meaning', 'view-turn-diagrams', 'view-compact-tools', 'view-hidden-reasoning', 'mention-open', 'mention-background',
   'mention-failed', 'step-limit', 'page-template', 'agent-site', 'recording', 'recording-tool', 'recording-background', 'template-editor', 'skill-values', 'long-reply',
   'thinking', 'thinking-rejected', 'repetition-loop', 'chat-view', 'skill-catalog', 'site-skill', 'skill-editor', 'options-sync', 'about-user', 'date-time', 'collections-io',
   'markdown', 'fold-headings', 'context-usage', 'context-learned', 'context-retry', 'compaction', 'compaction-trim', 'compaction-tool', 'image-upload', 'pdf-attach', 'model-picker',
-  'tools-offered', 'basic', 'error500', 'reasoning-field', 'page-context', 'context-persist', 'context-unchanged', 'tool-find',
+  'tools-offered', 'basic', 'error500', 'reasoning-field', 'page-context', 'context-persist', 'context-unchanged', 'tool-find', 'repeat-same',
   'tool-text', 'tool-structured', 'selection-chip', 'selection-skip', 'web-read', 'web-sign-in',
   'memory-prompt', 'memory-stable', 'memory-list', 'memory-settings', 'click-deny', 'click-allow-comment', 'click-deny-comment',
-  'click-always', 'click-session', 'narrow-panel', 'type-submit', 'word-blacklist', 'word-blacklist-manual', 'dom-type', 'select-option', 'navigate', 'link-click', 'webmcp-allow', 'webmcp-navigate',
-  'mcp', 'mcp-on-demand', 'tool-match', 'tool-match-unsure', 'tool-match-about', 'tool-match-always', 'tool-match-server', 'tool-meaning', 'tool-recommend', 'site-access', 'mcp-oauth', 'access-deny', 'find-other-tab', 'tech-view', 'skill-save', 'skill-edit',
+  'click-always', 'click-session', 'narrow-panel', 'type-submit', 'word-blacklist', 'word-blacklist-manual', 'dom-type', 'select-option', 'navigate', 'navigate-own-tab', 'link-click', 'webmcp-allow', 'webmcp-navigate',
+  'mcp', 'mcp-on-demand', 'tools-by-name', 'tools-through-call', 'mcp-edit', 'tool-match', 'tool-match-unsure', 'tool-match-about', 'tool-match-always', 'tool-match-server', 'tool-meaning', 'tool-recommend', 'site-access', 'mcp-oauth', 'access-deny', 'find-other-tab', 'tech-view', 'skill-save', 'skill-edit',
   'template-save', 'template-edit', 'custom-save', 'custom-try', 'custom-edit', 'action-save', 'action-save-prompt', 'custom-http-post', 'agent-save',
-  'memory-save', 'memory-delete', 'widget-turn-reload', 'widget-floating', 'agent-manager', 'panel-tools', 'panel-notice', 'fullscreen-chat', 'skill-edit-full', 'voice-dictate', 'voice-send', 'voice-floating', 'speak-command', 'speak-stop', 'speak-settings', 'speak-offscreen', 'action-popup', 'page-keys', 'secrets-isolated',
-  'devtools-settings', 'engine-click', 'engine-type', 'engine-tab', 'engine-hover', 'engine-editor', 'engine-unfocused', 'engine-ignored', 'synthetic-editor', 'engine-rail', 'act-rail', 'engine-rail-still', 'act-rail-still', 'engine-rail-look', 'act-rail-look', 'rec-worker', 'rec-tabs', 'rec-hide-secret',
-  'rec-gzip', 'conversation-id'
+  'memory-save', 'memory-delete', 'widget-turn-reload', 'widget-floating', 'agent-manager', 'panel-script', 'session-calendar', 'room', 'room-review', 'room-cards', 'room-script', 'rail-menu', 'page-none', 'scheduled', 'scheduled-create', 'panel-tools', 'panel-notice', 'panel-stop', 'agent-background', 'agent-keep-tab', 'fullscreen-chat', 'skill-edit-full', 'voice-dictate', 'voice-send', 'voice-floating', 'speak-command', 'speak-stop', 'speak-settings', 'speak-offscreen', 'action-popup', 'popup-waiting', 'page-keys', 'secrets-isolated',
+  'devtools-settings', 'engine-click', 'engine-type', 'engine-tab', 'engine-hover', 'engine-editor', 'engine-unfocused', 'engine-ignored', 'synthetic-editor', 'code-editor', 'engine-code-editor', 'engine-rail', 'act-rail', 'engine-rail-still', 'act-rail-still', 'engine-rail-look', 'act-rail-look', 'rec-worker', 'rec-tabs', 'rec-hide-secret',
+  'rec-gzip', 'conversation-id', 'whats-new', 'attach-file'
 ];
 
 // Run only by name, with E2E_LIVE=1.

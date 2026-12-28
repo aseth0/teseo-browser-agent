@@ -93,7 +93,7 @@ describe('the side panel', () => {
     await send('Add it to the cart');
     await emit({ type: 'confirm', id: 'k1', summary: 'Click "Add to cart"', host: 'shop.example.com' });
     const card = box.querySelector('[role="alertdialog"][aria-label="Confirm action"]')!;
-    expect(card.textContent).toContain('Allow this action on shop.example.com?');
+    expect(card.querySelector('.confirm-what')!.textContent).toContain('· shop.example.com');
     expect(card.textContent).toContain('Click "Add to cart"');
     await act(async () => [...card.querySelectorAll('button')].find((b) => b.textContent === 'Deny')!.click());
     expect(agentPort().posted.at(-1)).toMatchObject({ type: 'confirm-reply', id: 'k1', decision: 'deny' });
@@ -128,6 +128,20 @@ describe('the side panel', () => {
     expect(saved.history.map((m) => m.role)).toEqual(['user', 'assistant']);
     expect(saved.history.at(-1)).not.toHaveProperty('stopped');
     expect((storage.local.data.convIndex as { id: string; title: string }[] | undefined)?.[0]).toBeDefined();
+  });
+
+  it('the history says which project of the Agents Panel a conversation is of', async () => {
+    const { saveProject } = await import('../src/projects/store');
+    const project = await saveProject({ name: 'Socks shop' });
+    await saveConversation({ id: 'in', createdAt: 1, updatedAt: 2, projectId: project.id, history: [{ role: 'user', parts: [{ type: 'text', text: 'Any socks?' }] }] });
+    await saveConversation({ id: 'out', createdAt: 1, updatedAt: 1, history: [{ role: 'user', parts: [{ type: 'text', text: 'Any hats?' }] }] });
+    await open();
+    await act(async () => button('More: top bar')!.click());
+    await act(async () => button('Conversation history')!.click());
+    await flush();
+    const meta = (text: string) => [...box.querySelectorAll('.history-open')].find((b) => b.textContent?.includes(text))!.querySelector('.history-meta')!;
+    expect(meta('Any socks?').querySelector('.history-project')?.textContent).toContain('Socks shop');
+    expect(meta('Any hats?').querySelector('.history-project')).toBeNull();
   });
 
   it('opening a conversation from the history replaces the chat', async () => {

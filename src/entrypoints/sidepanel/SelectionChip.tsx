@@ -14,6 +14,7 @@ import type { PageTarget } from './usePageTarget';
 import type { SpeakButtons } from '../../ui/chat/contexts';
 import { SpeakButton } from '../../ui/chat/SpeakButton';
 import { SELECTION_KEY } from './useSpeakButtons';
+import { ellipsis, numberText } from '../../core/util';
 
 // The selected text on the page while `on` (the page, readable, goes with the next message); none
 // otherwise. `refresh`: changes when the page may have changed (e.g. after each turn).
@@ -52,11 +53,11 @@ export function useSelection(page: PageTarget, on: boolean, refresh: unknown): C
 // With Speak on, a speaker beside it reads the selection aloud with the active agent's voice.
 export function SelectionChip({ selection, off, onToggle, speak, agentId }: { selection: Clipped; off: boolean; onToggle: () => void; speak?: SpeakButtons; agentId?: string }) {
   const shown = stripMarks(withMarker(selection, 'selection'));
-  const chars = (selection.total ?? stripMarks(selection.text).length).toLocaleString('en-US');
+  const chars = numberText(selection.total ?? stripMarks(selection.text).length);
   const head = off ? 'Selected text, left out of your next message. Click to send it.' : 'Selected text, sent with your next message. Click to leave it out.';
   const chip = (
     <button type="button" className={`selection-chip${off ? ' off' : ''}`} aria-pressed={!off} aria-label={`Selected text: ${chars} characters`}
-      title={`${head}\n\n${shown.length > PREVIEW ? `${shown.slice(0, PREVIEW)}…` : shown}`} onClick={onToggle}>
+      title={`${head}\n\n${ellipsis(shown, PREVIEW)}`} onClick={onToggle}>
       <Icon name="selection" size={12} /> {chars}
     </button>
   );

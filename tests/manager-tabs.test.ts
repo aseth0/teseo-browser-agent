@@ -58,6 +58,6 @@ describe('opening the chat in a tab', () => {
 
 describe('the divider', () => {
   it('keeps both sides wide enough', () => {
-    expect([clampSplit(100, 1000), clampSplit(900, 1000), clampSplit(400, 1000)]).toEqual([380, 680, 400]);
+    expect([clampSplit(100, 1000), clampSplit(900, 1000), clampSplit(400, 1000)]).toEqual([260, 680, 400]);
   });
 });

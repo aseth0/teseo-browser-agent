@@ -20,9 +20,9 @@ import { tabAudioTarget, tabAudioView } from '../voice/settings';
 import { setBadgePart } from './badge';
 import { keepAwake } from './keep-awake';
 import { notify } from './notify';
-import { openChat } from './open-chat';
+import { chatRoute, openChat } from './open-chat';
 import { unreachable } from '../providers/provider-access';
-import { chatRoute, hostSession, type SessionHost } from './session-host';
+import { hostSession, type SessionHost } from './session-host';
 import { settingsNow } from './settings';
 import { whyNot } from './tab-access';
 
@@ -98,7 +98,7 @@ export function hostAudio() {
   };
   // `inGesture`: inside a click's message or a key, where the chat may open now.
   const stop = ({ inGesture }: { inGesture: boolean }) => {
-    const stopping = session.stop(inGesture ? openChat : undefined);
+    const stopping = session.stop(inGesture ? (tab) => openChat(tab).to : undefined);
     return ready.then(() => stopping);
   };
   // The offscreen document transcribed more: the pill gets the last lines, where it shows text.
@@ -122,8 +122,9 @@ export function hostAudio() {
   // page's own once that closed) opens now.
   onRuntime(AUDIO_TO_CHAT, (msg, sender) => {
     if (!isExtensionPage(sender)) return;
-    const to = openChat({ id: msg.tabId, windowId: msg.windowId });
-    return ready.then(() => session.toChat(to)).catch((e: unknown) => ({ error: errorText(e) }));
+    const tab = { id: msg.tabId, windowId: msg.windowId };
+    const { to } = openChat(tab);
+    return ready.then(async () => session.toChat(await to)).catch((e: unknown) => ({ error: errorText(e) }));
   });
   onRuntime(AUDIO_CHANGED, (msg, sender) => {
     if (isExtensionPage(sender)) logged(progressed(msg.progress));

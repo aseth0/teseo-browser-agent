@@ -8,6 +8,7 @@
 // create-script-tool), reviewed by the user.
 import { usedSecrets } from './secrets';
 import type { JSONSchema, Tool } from '../../core/types';
+import { customGroupId } from '../../core/tool-groups';
 import { fields } from '../define';
 import { fillTemplate, inputValues, wholePlaceholder } from './values';
 import { SCRIPT_BASE, scriptTool, type ScriptRunner } from './script-tool';
@@ -75,7 +76,7 @@ export function customArgs(custom: CustomTool, args: unknown, base?: Pick<Tool, 
 }
 
 // Whatever of the base reads the arguments gets them as the base takes them: its tab (the policy judges
-// that tab's site) and whether it always asks (history.read in full) as much as what it runs.
+// that tab's site) and whether it always asks (history.read with ref) as much as what it runs.
 function customTool(custom: CustomTool, base: Tool): Tool {
   const { describe, run, tabOf, alwaysAsk } = base;
   const own = (args: unknown) => customArgs(custom, args, base);
@@ -86,7 +87,12 @@ function customTool(custom: CustomTool, base: Tool): Tool {
     inputSchema: customSchema(custom, base),
     source: 'custom',
     group: undefined,
-    describe: describe && ((args, ctx) => describe.call(base, own(args), ctx)),
+    // The card shows the base's arguments, the fixed ones too: not edited there (the tool's own differ).
+    describe: describe && (async (args, ctx) => {
+      const card = await describe.call(base, own(args), ctx);
+      return base.editsArguments && card.details ? { ...card, details: card.details.map(({ edit: _edit, ...d }) => d) } : card;
+    }),
+    ...(base.editsArguments && { withEdits: undefined, editsArguments: undefined }),
     run: (args, ctx) => run.call(base, own(args), ctx),
     tabOf: tabOf && ((args) => tabOf.call(base, own(args))),
     alwaysAsk: typeof alwaysAsk === 'function' ? (args) => alwaysAsk.call(base, own(args)) : alwaysAsk,
@@ -108,4 +114,4 @@ export function runtimeCustomTools(customs: CustomTool[], catalog: Tool[], runne
 }
 
 // The group a custom tool is listed under: its own section, or the custom tools'.
-const customGroup = (c: Pick<CustomTool, 'group'>) => (c.group?.trim() ? `custom:${c.group.trim()}` : undefined);
+const customGroup = (c: Pick<CustomTool, 'group'>) => (c.group?.trim() ? customGroupId(c.group.trim()) : undefined);

@@ -23,5 +23,7 @@ async function openOrFocus(page: string, query = ''): Promise<void> {
 export const openManager = () => openOrFocus(browser.runtime.getURL('/manager.html'));
 // The chat full-screen in a tab (sidepanel.html?full).
 export const openFullChat = () => openOrFocus(browser.runtime.getURL('/sidepanel.html'), '?full');
+// What's new in each version (entrypoints/whats-new; background/whats-new opens it after an update).
+export const openWhatsNew = () => openOrFocus(browser.runtime.getURL('/whats-new.html'));
 // The review of a tab's audio, transcribed (entrypoints/audio).
 export const openAudioReview = () => openOrFocus(browser.runtime.getURL('/audio.html'));

@@ -1,5 +1,6 @@
 import { text } from './model-texts';
-import type { LiveSegment } from './live';
+import type { LiveSegment, SubRun } from './live';
+import { stoppedResult } from './stopped-steps';
 import type { ContextKind, Message, Part, SystemMemory } from './types';
 
 export interface ContextItem {
@@ -47,8 +48,9 @@ export function keepSystemMemory(history: Message[], memory: SystemMemory): Mess
 // running may have taken effect, so it does not say it did not run), and the last message is
 // marked so the model is told on the next turn (context/compaction, modelView). `interrupted`: by a
 // message sent at once, not by Stop. `ended`: the results of the calls that ended before it (core/agent-loop
-// onResult), kept for their calls instead.
-export function markStopped(history: Message[], streamed: LiveSegment[], interrupted = false, ended: Part[] = []): Message[] {
+// onResult), kept for their calls instead. `subs`: what the calls still running did inside them, by call: their
+// results say how far they got (core/stopped-steps).
+export function markStopped(history: Message[], streamed: LiveSegment[], interrupted = false, ended: Part[] = [], subs: Record<string, SubRun> = {}): Message[] {
   const out = [...history];
   const last = out.at(-1);
   const answered = new Set(out.flatMap((m) => m.parts.flatMap((p) => (p.type === 'tool_result' ? [p.toolCallId] : []))));
@@ -57,7 +59,7 @@ export function markStopped(history: Message[], streamed: LiveSegment[], interru
     const result = (id: string) => ended.find((p) => p.type === 'tool_result' && p.toolCallId === id);
     out.push({
       role: 'tool',
-      parts: unanswered.map((c): Part => result(c.id) ?? { type: 'tool_result', toolCallId: c.id, content: text('result.stopped'), isError: true }),
+      parts: unanswered.map((c): Part => result(c.id) ?? stoppedResult(c, subs[c.id])),
     });
   }
   const parts = streamed.filter((s) => s.text).map((s): Part => ({ type: s.kind, text: s.text }));
@@ -86,4 +88,11 @@ export function answerToolCalls(history: Message[]): Message[] {
   }
   flush();
   return out;
+}
+
+// The title of the chapter `m` starts in the chat (ui/chat/chapters), if any. Only a string counts: a
+// conversation saved by another build, or a backup edited by hand, may hold anything there.
+export function chapterOf(m: Message): string | undefined {
+  const title = typeof m.chapter === 'string' ? m.chapter.trim() : '';
+  return title || undefined;
 }

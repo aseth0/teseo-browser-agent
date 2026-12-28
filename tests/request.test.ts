@@ -39,6 +39,10 @@ describe('request assembly', () => {
     expect(excludedTools({ ...settings, memory: {} }, [general])).toEqual(['browser.find', 'history.search', 'history.read']);
     // Tools and mentions off: no text either.
     expect(buildSystemPrompt({ settings: { ...withHistory, disabledTools: ['history.search', 'history.read'], mentions: { history: false } }, skills: [], templates: [] })).not.toContain('saved_conversation');
+    // Attached only (# mentions, auto-attach) with the history tools off or not the agent's: no tool is named.
+    const attachedOnly = buildSystemPrompt({ settings: { ...withHistory, disabledTools: ['history.search', 'history.read'], history: { ...withHistory.history, autoAttach: { enabled: true } } }, skills: [], templates: [] });
+    expect(attachedOnly).toContain('You have no tool to search or read the saved conversations');
+    expect(attachedOnly).not.toContain('history__');
   });
 
   it('skills tools are only offered when there is a general skill', () => {
@@ -84,11 +88,11 @@ describe('editable texts', () => {
       'count', 'items', 'n', 'fields', 'field', 'more',
       'template_name', 'template_output', 'diagnosis', 'found', 'chars', 'url_patterns', 'replace_page', 'template_body', 'comment',
       'line', 'filter', 'argument', 'calls', 'error', 'lines', 'left_out', 'tool_names', 'agent_names', 'answers', 'answer', 'question', 'element', 'ref', 'done', 'total', 'server', 'score', 'count', 'results', 'turns', 'snippet', 'date', 'site', 'transcript', 'text', 'tools', 'id', 'view_name', 'path', 'views', 'view_paths', 'view_body', 'tab_source', 'tab_id', 'mention', 'engine', 'name', 'base', 'status', 'body', 'sample', 'agent', 'instructions', 'caller', 'task', 'agent_name', 'keys', 'cookies', 'requests', 'seconds',
-      'memory_index', 'memory_id', 'memory_text', 'memory_title', 'memory_items', 'memory_domains', 'memory_agents', 'pinned', 'from', 'to', 'offset',
+      'memory_index', 'memory_id', 'memory_text', 'memory_title', 'memory_items', 'memory_domains', 'memory_agents', 'project', 'pinned', 'from', 'to', 'offset',
       'summary', 'max_words', 'what', 'pending', 'definition', 'custom_tool_list', 'action_name', 'action_list', 'agent_list',
       'condition', 'minutes', 'after', 'end', 'steps', 'selector', 'attr', 'group', 'fragment', 'groups', 'ms', 'names', 'given', 'agents', 'shown', 'part', 'page', 'pages', 'other', 'kind', 'message', 'problems', 'changes',
       'template_catalog', 'template_list', 'template_description', 'view_description', 'rounds', 'plan_steps', 'duration',
-      'row', 'rows', 'state', 'step', 'max_steps', 'when', 'skills', 'feature', 'context', 'constraints', 'report', 'failed', 'label', 'message_time']);
+      'row', 'rows', 'state', 'step', 'max_steps', 'conversation', 'when', 'skills', 'feature', 'context', 'constraints', 'report', 'failed', 'label', 'message_time', 'parts', 'ids', 'used', 'excerpt', 'turn', 'call', 'window', 'percent', 'max', 'about', 'query', 'description', 'schema', 'definitions', 'args', 'files', 'how', 'room', 'brief', 'user_message', 'board', 'proposal', 'length', 'by', 'numbers', 'diff', 'channel', 'yes', 'no', 'where', 'source', 'tasks', 'does', 'next', 'last', 'runs', 'at', 'outcome', 'changed', 'scripts', 'news']);
     for (const def of Object.values(TEXT_DEFS)) for (const p of placeholdersOf(def.text)) expect(known).toContain(p);
   });
 

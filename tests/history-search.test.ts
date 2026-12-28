@@ -69,6 +69,20 @@ describe('history search from the search documents', () => {
     expect(list.map((c) => [c.id, 'history' in c])).toEqual([['c3', true], ['c2', true], ['c1', false], ['c0', false]]);
   });
 
+  it("a project's name finds its conversations too, before the others", async () => {
+    const { saveProject } = await import('../src/projects/store');
+    const shop = await saveProject({ name: 'Lamp shop' });
+    await saveConversation({ id: 'in-old', history: [user('walnut desk')], createdAt: 1, updatedAt: 1000, projectId: shop.id });
+    await saveConversation({ id: 'in-new', history: [user('brass hinge')], createdAt: 1, updatedAt: 2000, projectId: shop.id });
+    await saveConversation({ id: 'in-lamp', history: [user('a lamp for the hall')], createdAt: 1, updatedAt: 500, projectId: shop.id });
+    await save('out', [user('lamp lamp lamp')], 3000);
+    const ids = async (q: string) => (await searchList(q, { prefix: true, whole: 2 })).map((c) => c.id);
+    expect(await ids('lamp')).toEqual(['in-lamp', 'in-new', 'in-old', 'out']);
+    expect(await ids('LAMP SHOP')).toEqual(['in-lamp', 'in-new', 'in-old', 'out']); // any of its words still matches
+    expect(await ids('sho')).toEqual(['in-new', 'in-old', 'in-lamp']);
+    expect(await ids('hinge')).toEqual(['in-new']);
+  });
+
   it('indexes a conversation an older build saved, stale or new, and stores its document after', async () => {
     await save('a', [user('brass lamp')], 1000);
     olderSave('a', 'brass lamp', [user('brass lamp'), answer('the walnut desk')], 2000); // its document is stale

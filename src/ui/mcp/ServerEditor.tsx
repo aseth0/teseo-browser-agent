@@ -15,6 +15,7 @@ import { allowSite } from '../ask-permission';
 import { BackToList, EditorFooter, Switch } from '../Collection';
 import { NumberedStep } from '../SectionParts';
 import { Segmented } from '../Segmented';
+import { numberText } from '../../core/util';
 
 type Access = 'headers' | 'provider' | 'signin';
 const ACCESS: { value: Access; label: string }[] = [
@@ -189,7 +190,7 @@ export function ServerEditor(props: { server: McpServerConfig; servers: McpServe
               <>
                 <span className="mono small mcp-wire-names">{tried.tools.map((t) => toWireName(`mcp.${draft.name || 'name'}.${t.name}`)).join(', ') || 'No tools'}</span>
                 <span className="hint">
-                  {draft.onDemand ? 'Loaded on demand: ' : 'In every request: '}~{(Math.round(JSON.stringify(tried.tools).length / CHARS_PER_TOKEN / 100) * 100).toLocaleString('en-US')} tokens
+                  {draft.onDemand ? 'Loaded on demand: ' : 'In every request: '}~{numberText(Math.round(JSON.stringify(tried.tools).length / CHARS_PER_TOKEN / 100) * 100)} tokens
                 </span>
               </>
             ) : <span className="hint">Test it to list them: <code>{toWireName(`mcp.${draft.name || 'name'}.tool`)}</code></span>}

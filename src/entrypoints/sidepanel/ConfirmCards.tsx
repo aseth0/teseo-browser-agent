@@ -8,11 +8,14 @@ import { useSeen } from '../../ui/useSeen';
 import type { Agent, Confirmation } from './useAgent';
 import { UserCard } from './UserCards';
 import { askOrigins } from '../../ui/ask-permission';
-import { isEnter } from '../../ui/enter';
+import { isEnter } from '../../look/enter';
 import { ADDED, REMOVED } from '../../tools/line-diff';
+import { editProblem } from '../../core/argument-details';
+import { plural } from '../../core/util';
 
 // The questions waiting for you, each as its card.
-export function ConfirmationCards({ agent }: { agent: Pick<Agent, 'confirmations' | 'respond' | 'respondAccess' | 'respondUser' | 'respondMore'> }) {
+export type Asked = Pick<Agent, 'confirmations' | 'respond' | 'respondAccess' | 'respondUser' | 'respondMore'>;
+export function ConfirmationCards({ agent }: { agent: Asked }) {
   const { confirmations, respond, respondAccess, respondUser, respondMore } = agent;
   return (
     <>
@@ -33,72 +36,132 @@ export function ConfirmationCards({ agent }: { agent: Pick<Agent, 'confirmations
 
 // A field longer than this goes in a box of its own, under its label: where it starts and ends shows.
 const BOXED_FROM = 20;
+// The card of a plain action on a site (a click, a key) is one line (the tool, what it does, where) over
+// its buttons: More unfolds its fields, the comment and the editing. One with something to read before
+// allowing shows unfolded: code, a diff, a long or many-line value, a field you can edit, a call that
+// is not a site's (confirmed every time), or one asked again after your edits.
+const READ_FROM = 80;
+export const opensUnfolded = (c: Pick<Extract<Confirmation, { kind: 'action' }>, 'details' | 'host' | 'problem' | 'edited'>): boolean =>
+  !c.host || Boolean(c.problem || c.edited) || (c.details ?? []).some((d) => !d.editOnly && (d.code || d.diff || d.edit || d.value.length > READ_FROM || d.value.includes('\n')));
 
 // The comment, if any, goes to the model with whichever answer: why it was denied, or what to do next.
 // A save's main fields can be edited first (ActionDetail.edit): Allow sends the values changed. Asked
 // again because they could not be saved, it opens editing them, saying why.
-function ConfirmCard({ confirmation, onDecide }: { confirmation: Extract<Confirmation, { kind: 'action' }>; onDecide: (d: Decision, comment: string, edits?: Record<string, string>) => void }) {
-  const { summary, details = [], host, agent, problem, edited } = confirmation;
+// A call's own arguments (edit.kind) are each edited on their own, opened by their pencil: a text, a
+// choice, a yes/no, a number, or JSON for an object. One that is not its kind keeps Allow off.
+// `bare`: unfolded, without its first line, which the line it unfolds from already shows (a started agent's
+// request, StartedAgents).
+export function ConfirmCard({ confirmation, onDecide, bare }: { confirmation: Extract<Confirmation, { kind: 'action' }>; onDecide: (d: Decision, comment: string, edits?: Record<string, string>) => void; bare?: boolean }) {
+  const { summary, details = [], host, once, reads, agent, problem, edited, tool } = confirmation;
+  const [more, setMore] = useState(() => bare || opensUnfolded(confirmation));
   const [comment, setComment] = useState('');
-  const editable = details.some((d) => d.edit);
+  const editable = details.some((d) => d.edit && !d.edit.kind);
   const [editing, setEditing] = useState(Boolean(edited));
+  const [opened, setOpened] = useState<string[]>(Object.keys(edited ?? {})); // the arguments being edited, by field
   const [values, setValues] = useState<Record<string, string>>(edited ?? {});
   const seen = useSeen();
+  const isOpen = (edit: ActionDetail['edit']) => Boolean(edit && (edit.kind ? opened.includes(edit.field) : editing));
+  const isChanged = (edit: NonNullable<ActionDetail['edit']>) => isOpen(edit) && values[edit.field] !== undefined && values[edit.field] !== edit.value;
   const changed = () => {
-    const edits = Object.fromEntries(details.flatMap(({ edit }) => (edit && values[edit.field] !== undefined && values[edit.field] !== edit.value ? [[edit.field, values[edit.field]!]] : [])));
+    const edits = Object.fromEntries(details.flatMap(({ edit }) => (edit && isChanged(edit) ? [[edit.field, values[edit.field]!]] : [])));
     return Object.keys(edits).length ? edits : undefined;
   };
-  const decide = (d: Decision) => (seen || d === 'deny') && onDecide(d, comment.trim(), editing && d !== 'deny' ? changed() : undefined);
+  const problemOf = (edit: NonNullable<ActionDetail['edit']>) => (edit.kind && isChanged(edit) ? editProblem(edit, values[edit.field]!) : undefined);
+  const invalid = details.some((d) => d.edit && problemOf(d.edit));
+  const argumentEdits = details.filter((d) => d.edit?.kind && isChanged(d.edit)).length;
+  const decide = (d: Decision) => (d === 'deny' || (seen && !invalid)) && onDecide(d, comment.trim(), d !== 'deny' ? changed() : undefined);
   const cancelEditing = () => {
-    setValues({});
+    setValues(Object.fromEntries(Object.entries(values).filter(([field]) => opened.includes(field))));
     setEditing(false);
   };
+  // An argument back to the model's value, closed.
+  const undo = (field: string) => {
+    setOpened(opened.filter((f) => f !== field));
+    setValues(Object.fromEntries(Object.entries(values).filter(([f]) => f !== field)));
+  };
   const shown = editing ? details : details.filter((d) => !d.editOnly);
+  const allowLabel = argumentEdits ? `Allow with ${plural(argumentEdits, 'edit')}` : 'Allow';
   return (
-    <div className="confirm" role="alertdialog" aria-label="Confirm action">
-      <div className="confirm-title">{agent && <span className="confirm-agent">{agent}: </span>}Allow this action{host ? ` on ${host}` : ''}?</div>
-      {/* One field per row, the action first; code (a text, a template) and long values in a block of their own. */}
-      <dl className="confirm-details">
-        <div className="confirm-action">
-          <dt>Action</dt>
-          <dd>{summary}</dd>
+    <div className={`confirm slim${bare ? ' bare' : ''}`} role="alertdialog" aria-label="Confirm action">
+      {!bare && (
+        <div className="confirm-head">
+          {tool && <code className="confirm-tool">{tool.replaceAll('__', '.')}</code>}
+          <span className="confirm-what">{agent && <span className="confirm-agent">{agent}: </span>}<strong>{summary}</strong>{host && <span className="confirm-where"> · {host}</span>}</span>
+          <button type="button" className="link-button" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Less' : 'More'}</button>
         </div>
+      )}
+      {/* One field per row; code (a text, a template) and long values in a block of their own. */}
+      {more && shown.length > 0 && (
+      <dl className="confirm-details">
         {shown.map((d, i) => {
-          const edit = editing && d.edit;
+          const edit = isOpen(d.edit) && d.edit;
           const boxed = edit ? Boolean(edit.lines) : d.code || d.diff || d.value.length > BOXED_FROM;
+          const own = d.edit?.kind ? d.edit : undefined; // an argument, edited on its own
+          const problem = edit ? problemOf(edit) : undefined;
+          const state = edit && own ? (problem ? ' invalid' : isChanged(edit) ? ' changed' : '') : '';
           return (
             <div key={i} className={boxed ? 'code' : undefined}>
-              <dt>{d.label}</dt>
-              <dd>
+              <dt>
+                {d.label}
+                {own && !edit && <button type="button" className="confirm-pencil" aria-label={`Edit ${d.label}`} title="Edit" onClick={() => setOpened([...opened, own.field])}>✎</button>}
+                {own && edit && isChanged(edit) && <span className="confirm-edited">edited</span>}
+                {own && edit && <button type="button" className="link-button confirm-undo" onClick={() => undo(own.field)}>{isChanged(edit) ? 'Undo' : 'Close'}</button>}
+              </dt>
+              <dd className={state.trim() || undefined}>
                 {edit ? (
-                  <FieldInput label={d.label} edit={edit} code={d.code} value={values[edit.field] ?? edit.value} onChange={(v) => setValues({ ...values, [edit.field]: v })} />
+                  <FieldInput label={d.label} edit={edit} code={d.code || edit.kind === 'json'} value={values[edit.field] ?? edit.value} onChange={(v) => setValues({ ...values, [edit.field]: v })} />
                 ) : boxed ? <FieldBox value={d.value} code={d.code} diff={d.diff} /> : d.value}
+                {edit && own && isChanged(edit) && !edit.lines && <div className="confirm-was">{edit.value}</div>}
+                {problem && <div className="confirm-problem" role="alert">{problem}</div>}
               </dd>
             </div>
           );
         })}
       </dl>
+      )}
       {problem && <div className="confirm-problem" role="alert">{problem}</div>}
-      <input className="confirm-comment" value={comment} placeholder="Comment for the model (optional)…" aria-label="Comment for the model"
-        onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => isEnter(e) && e.preventDefault()} />
+      {more && (
+        <input className="confirm-comment" value={comment} placeholder="Comment for the model (optional)…" aria-label="Comment for the model"
+          onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => isEnter(e) && e.preventDefault()} />
+      )}
       <div className="row">
-        <button className="primary" disabled={!seen} onClick={() => decide('allow')}>Allow</button>
-        {host && (
-          <MenuButton label={`Allow on ${host}`} disabled={!seen} items={[
+        <button className="primary" disabled={!seen || invalid} onClick={() => decide('allow')}>{allowLabel}</button>
+        {/* A read on another tab, or a call confirmed every time (asksEachTime), is allowed for that call alone: no site policy to choose here. */}
+        {host && !once && (
+          <MenuButton label="On this site" title={`Allow on ${host}`} disabled={!seen || invalid} items={[
             { label: 'In this conversation', onSelect: () => decide('session') },
             { label: 'Always (site policy)', onSelect: () => decide('always') },
           ]} />
         )}
-        {editable && (editing ? <button onClick={cancelEditing}>Cancel editing</button> : <button onClick={() => setEditing(true)}>Edit</button>)}
-        <button className="danger" onClick={() => decide('deny')}>Deny</button>
+        {/* A read on another tab: the site can be let read freely (its policy "read-freely"), acting still asks. */}
+        {host && reads && (
+          <button disabled={!seen || invalid} title={`Read ${host} without asking, in any tab; acting there still asks`} onClick={() => decide('reads')}>Always allow reading</button>
+        )}
+        {editable && (editing ? <button onClick={cancelEditing}>Cancel editing</button> : <button onClick={() => (setMore(true), setEditing(true))}>Edit</button>)}
+        <button className="danger confirm-deny" onClick={() => decide('deny')}>Deny</button>
       </div>
       {!seen && <NotSeen />}
     </div>
   );
 }
 
-// A field being edited: one line in an input, a list (one per line) or a long text in a box that grows with it.
+// A field being edited: one line in an input, a list (one per line) or a long text in a box that grows with it;
+// an argument that is a choice in a select, a yes/no in a checkbox.
 function FieldInput({ label, edit, code, value, onChange }: { label: string; edit: NonNullable<ActionDetail['edit']>; code?: boolean; value: string; onChange: (v: string) => void }) {
+  if (edit.kind === 'choice') {
+    return (
+      <select className="confirm-input" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+        {(edit.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
+    );
+  }
+  if (edit.kind === 'flag') {
+    return (
+      <label className="confirm-flag">
+        <input type="checkbox" aria-label={label} checked={value === 'true'} onChange={(e) => onChange(String(e.target.checked))} /> {value === 'true' ? 'Yes' : 'No'}
+      </label>
+    );
+  }
   if (!edit.lines) return <input className="confirm-input" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => isEnter(e) && e.preventDefault()} />;
   return (
     <textarea className={`confirm-input${code ? ' code' : ''}`} aria-label={label} value={value} spellCheck={!code}

@@ -11,13 +11,14 @@ const storage = fakeStorage();
 vi.mock('wxt/browser', () => ({ browser: fakeBrowser(storage) }));
 vi.mock('../src/memory/vector-db', () => ({
   readVectors: async () => [...state.vectors.values()],
+  vectorIds: async () => [...state.vectors.keys()],
   writeVectors: async (records: { itemId: string }[]) => records.forEach((r) => state.vectors.set(r.itemId, r)),
   deleteVectors: async (ids: string[]) => ids.forEach((id) => state.vectors.delete(id)),
 }));
 vi.mock('../src/page/access', async (original) => ({ ...(await original<object>()), hasAccess: async () => state.access }));
 vi.mock('../src/word-blacklist/store', () => ({ loadBlacklist: async () => state.blacklist }));
 
-const { indexInputsChanged, indexRunner, MEMORY_INDEX_BATCH, MEMORY_INDEX_STATUS_KEY, MEMORY_INDEX_TIMEOUT_MS, syncMemoryIndex } = await import('../src/memory/indexer');
+const { indexInputsChanged, indexRunner, MEMORY_INDEX_STATUS_KEY, MEMORY_INDEX_TIMEOUT_MS, syncMemoryIndex } = await import('../src/memory/indexer');
 
 const provider = { id: 'p1', name: 'Local', baseURL: 'https://llm.example.com/v1', apiKey: '', defaultModel: 'chat' };
 const settings = (over: object = {}) => ({ providers: [provider], memory: { semantic: { enabled: true, providerId: 'p1', model: 'embed', ...over } } }) as unknown as Settings;
@@ -46,7 +47,6 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('syncMemoryIndex', () => {
   it('embeds in batches of 32, saving each', async () => {
-    expect(MEMORY_INDEX_BATCH).toBe(32);
     const status = await syncMemoryIndex(settings(), many(70));
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(status).toEqual({ indexed: 70, total: 70 });
@@ -91,19 +91,29 @@ describe('syncMemoryIndex', () => {
   });
 
   describe('while off', () => {
-    it('sends nothing, and keeps the vectors', async () => {
+    it('sends nothing, and keeps the vectors of the items still there', async () => {
       await syncMemoryIndex(settings(), many(2));
       fetch.mockClear();
-      await syncMemoryIndex(settings({ enabled: false }), []);
+      await syncMemoryIndex(settings({ enabled: false }), many(2));
       expect(fetch).not.toHaveBeenCalled();
       expect(state.vectors.size).toBe(2);
     });
 
-    it('stops before the next batch when told to', async () => {
-      let batches = 0;
-      await syncMemoryIndex(settings(), many(70), () => batches++ < 1);
-      expect(fetch).toHaveBeenCalledTimes(1);
+    it('drops the vectors of deleted items', async () => {
+      await syncMemoryIndex(settings(), many(3));
+      fetch.mockClear();
+      await syncMemoryIndex(settings({ enabled: false }), [item('m-1')]);
+      expect(fetch).not.toHaveBeenCalled();
+      expect([...state.vectors.keys()]).toEqual(['m-1']);
+      await syncMemoryIndex(settings({ enabled: false }), []);
+      expect(state.vectors.size).toBe(0);
     });
+  });
+
+  it('stops before the next batch when told to', async () => {
+    let batches = 0;
+    await syncMemoryIndex(settings(), many(70), () => batches++ < 1);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('embeds again with another model, or another document prefix', async () => {
@@ -164,7 +174,7 @@ describe('syncMemoryIndex', () => {
     timeout.mockRestore();
   });
 
-  it('does not with another query prefix', async () => {
+  it('does not embed again with another query prefix', async () => {
     await syncMemoryIndex(settings(), many(1));
     fetch.mockClear();
     await syncMemoryIndex(settings({ queryPrefix: 'query: ' }), many(1));

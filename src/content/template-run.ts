@@ -1,12 +1,12 @@
-// Runs a view of a page template (templates/liquid) over this page, with the other views of its
+// Runs a view of a page template (content/liquid) over this page, with the other views of its
 // template available to render: the read filters query the DOM, and each call is counted for the
 // diagnosis.
 import { Drop } from 'liquidjs';
 import { LIMIT_DEFS } from '../core/limits';
 import { MARKS, stripMarks } from '../core/origin-marks';
-import { parseVariable } from '../skills/variables';
+import { parseVariable } from './variables';
 import { errorText } from '../core/errors';
-import { createEngine, markAsTemplateData, type FilterCall, type ReadFilter, type TemplateRun } from '../templates/liquid';
+import { createEngine, markAsTemplateData, type FilterCall, type ReadFilter, type TemplateRun } from './liquid';
 import { all, attribute, elementText, metaContent, schemaValue, structuredData } from './page-values';
 
 // An element of the page as a template value: prints as its text.

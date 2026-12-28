@@ -104,3 +104,11 @@ const isCombo = (v: unknown): v is KeyCombo =>
 
 // The keys read back from storage, which another version of the extension may have written.
 export const isPageKeys = (v: unknown): v is PageKeys => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(isCombo);
+export const asPageKeys = (v: unknown): PageKeys => (isPageKeys(v) ? v : {});
+
+// Where the keys are read and heard changing (shortcuts/listen): storage in the extension's own pages
+// (shortcuts/store), the background in a web page's (shortcuts/asked). `watch` returns the unsubscribe.
+export interface KeysSource {
+  load: () => Promise<PageKeys>;
+  watch: (cb: (keys: PageKeys) => void) => () => void;
+}

@@ -18,6 +18,13 @@ const envApiKey = () => process.env.EXTERNAL_MODEL_API_KEY || null;
 const STORE = process.env.STORE === '1';
 if (STORE && envApiKey()) throw new Error('STORE=1: build without EXTERNAL_MODEL_API_KEY in the environment.');
 
+// No zip of a build with a key from the environment, whichever (`pnpm zip`, `zip:store`, `zip:firefox`): a zip
+// is what is released, uploaded or handed on, and the key in it would be anyone's who opens it. WXT builds
+// before it zips: the build stays in dist/ to load unpacked, as `pnpm build` leaves it, and nothing is zipped.
+function refuseKeyedZip() {
+  if (envApiKey()) throw new Error('A build with EXTERNAL_MODEL_API_KEY from the environment is never zipped: zip from a shell without it.');
+}
+
 // The project's repository, where every link out of the extension points (core/links): package.json's,
 // or TESEO_REPO_URL's for a fork. A release's build (release.yml, from its tag vX.Y.Z, in that same
 // repository) links the docs at that tag; any other build, at the default branch.
@@ -83,11 +90,14 @@ export default defineConfig({
     },
     'build:manifestGenerated': (wxt, manifest) => {
       if (wxt.config.browser === 'firefox') return firefoxManifest(manifest);
-      const source = buildSource();
-      if (!source || STORE) return;
-      manifest.version_name = `${manifest.version} (${source})`;
-      if (manifest.action) manifest.action.default_title = `Teseo · ${source}`;
+      if (STORE) return;
+      // A build with a key from the environment says so beside its version, to tell it from one to hand on.
+      const shown = [buildSource(), envApiKey() && 'with a key'].filter(Boolean).join(', ');
+      if (!shown) return;
+      manifest.version_name = `${manifest.version} (${shown})`;
+      if (manifest.action) manifest.action.default_title = `Teseo · ${shown}`;
     },
+    'zip:start': refuseKeyedZip,
   },
   // `pnpm dev` never opens a browser: load dist/chrome-mv3-dev in yours once, and it updates live.
   webExt: { disabled: true },

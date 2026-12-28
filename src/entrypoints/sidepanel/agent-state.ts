@@ -4,17 +4,23 @@ import { withPlansDismissed } from '../../tools/user/shapes';
 import { appendContext, keepSystemMemory, markStopped } from '../../core/messages';
 import { appendLive, type LiveSegment, type SubRun } from '../../core/live';
 import type { BackgroundToPanel } from '../../core/protocol';
+import type { StartedAgent } from '../../manager/protocol';
 import type { AccessRequest, ActionDetail, CallUsage, Compaction, Message, Part, TurnPhase, UserRequest } from '../../core/types';
 import { unknownCase } from '../../core/util';
 import { keepPhases, withPhase } from '../../core/phases';
+import { carriedChapter, carryChapters } from '../../ui/chat/chapters';
+import { keepKeys } from '../../ui/keys';
 import { callTokens, contextUsed, estimateOutput, estimateReasoning } from '../../context/usage';
 
 // What the agent is waiting for: approval of an action, or access to a site.
-export type Confirmation =
-  | { kind: 'action'; id: string; summary: string; details?: ActionDetail[]; host: string; agent?: string; problem?: string; edited?: Record<string, string> } // problem, edited: asked again after the user's edits
+// row: asked by an agent started in the background of this chat (`started`), not by the turn: it waits
+// whatever the turn does, until answered, that agent leaves, or another conversation is opened.
+export type Confirmation = { row?: string } & (
+  | { kind: 'action'; id: string; tool?: string; summary: string; details?: ActionDetail[]; host: string; once?: true; reads?: true; agent?: string; problem?: string; edited?: Record<string, string> } // problem, edited: asked again after the user's edits
   | ({ kind: 'access'; id: string } & AccessRequest)
   | { kind: 'user'; id: string; request: UserRequest } // a tool asks the user (tools/user)
-  | { kind: 'more-steps'; id: string; agent: string; steps: number }; // a sub-agent ran out of steps: go on?
+  | { kind: 'more-steps'; id: string; agent: string; steps: number } // a sub-agent ran out of steps: go on?
+);
 
 // Context accounting for the current conversation.
 export interface SessionUsage {
@@ -40,16 +46,21 @@ export interface AgentState {
   history: Message[];
   live: LiveSegment[];
   subs: Record<string, SubRun>; // the sub-agents running, by the call they answer
+  started: StartedAgent[]; // the agents started in the background (agent.start), as the background last told
   busy: boolean;
   compacting: boolean; // the earlier turns are being compacted (useCompaction): no other conversation meanwhile
   status: string; // what the agent does before the model answers
   error: string;
   notices: string[];
   stepLimit: number | null; // the turn stopped there, unanswered
+  ownTab?: number; // the tab its agent moved to (own-tab: browser.switch_to_tab's, or the one a run with no page opened): the chat works on it
   confirmations: Confirmation[];
   usage: SessionUsage;
   results: Part[]; // the step's results as its calls ended, until its results message: kept on a Stop
   phases: TurnPhase[]; // the turn's phases as they go (core/phases): kept in your message once it ends
+  // The history this chat showed when a run going on away came back ('resume'): the chapters pinned
+  // there go on with the messages the run sends again (ui/chat/chapters carryChapters). Until it ends.
+  chaptersFrom?: Message[];
 }
 
 export type AgentAction =
@@ -71,6 +82,7 @@ export const initialAgentState = (conversationId: string): AgentState => ({
   history: [],
   live: [],
   subs: {},
+  started: [],
   busy: false,
   compacting: false,
   status: '',
@@ -86,13 +98,14 @@ export const initialAgentState = (conversationId: string): AgentState => ({
 // What a turn leaves behind while it goes, cleared when it ends.
 const endTurn = (s: AgentState, error = ''): AgentState => ({
   ...s,
+  chaptersFrom: undefined,
   history: keepPhases(s.history, s.phases),
   phases: [],
   busy: false,
   status: '',
   live: [],
   subs: {},
-  confirmations: [],
+  confirmations: s.confirmations.filter((c) => c.row !== undefined), // those of the agents started in the background wait on
   results: [],
   ...(error && { error }),
 });
@@ -106,12 +119,21 @@ const resetTurn = (s: AgentState): AgentState => ({ ...endTurn(s), error: '', no
 function cutShort(s: AgentState): AgentState {
   const last = s.history.at(-1);
   const halfDone = s.live.some((l) => l.text) || (last?.role === 'assistant' && last.parts.some((p) => p.type === 'tool_call'));
-  return halfDone ? { ...s, history: markStopped(s.history, s.live, false, s.results) } : s;
+  return halfDone ? { ...s, history: markStopped(s.history, s.live, false, s.results, s.subs) } : s;
 }
 
 export const LOST_CONNECTION = 'Lost the connection to the agent. Send the message again.';
 
+// A message the turn changed in place (its context added, its phases kept, marked as stopped) keeps
+// its key (ui/keys): its view stays as it was, a chapter's title being typed there included.
 export function agentReducer(s: AgentState, action: AgentAction): AgentState {
+  const next = reduce(s, action);
+  if (next.history !== s.history && changesInPlace(action)) keepKeys(s.history, next.history, (was, now) => was.role === now.role);
+  return next;
+}
+const changesInPlace = (a: AgentAction) => a.type === 'finish' || a.type === 'stop' || a.type === 'lost' || a.type === 'plan-dismissed' || (a.type === 'event' && a.event.type !== 'resume');
+
+function reduce(s: AgentState, action: AgentAction): AgentState {
   switch (action.type) {
     case 'event':
       return onEvent(s, action.event);
@@ -121,11 +143,15 @@ export function agentReducer(s: AgentState, action: AgentAction): AgentState {
     case 'finish':
       return endTurn(s, action.error);
     case 'stop':
-      return endTurn({ ...s, history: markStopped(s.history, s.live, action.interrupted, s.results) });
-    case 'lost':
-      return s.busy ? endTurn(cutShort(s), LOST_CONNECTION) : s;
+      return endTurn({ ...s, history: markStopped(s.history, s.live, action.interrupted, s.results, s.subs) });
+    case 'lost': {
+      // The agents started in the background went with the connection, and their questions.
+      const left = s.started.length || s.confirmations.length ? { ...s, started: [], confirmations: s.confirmations.filter((c) => c.row === undefined) } : s;
+      return left.busy ? endTurn(cutShort(left), LOST_CONNECTION) : left;
+    }
     case 'load':
-      return { ...resetTurn(s), conversationId: action.conversationId, history: action.history, usage: usageOf(action.history) };
+      // Another conversation: those agents are the one before's (the background stops them, agent-actions).
+      return { ...resetTurn(s), conversationId: action.conversationId, history: action.history, usage: usageOf(action.history), ...(action.conversationId !== s.conversationId && { started: [], confirmations: [] }) };
     case 'answered':
       return { ...s, confirmations: s.confirmations.filter((c) => c.id !== action.id) };
     case 'compacting':
@@ -139,6 +165,10 @@ export function agentReducer(s: AgentState, action: AgentAction): AgentState {
   }
 }
 
+const rowOf = (evt: { row?: string }) => (evt.row === undefined ? {} : { row: evt.row });
+// A question added; one sent again (a chat that took its session over) is not asked twice.
+const asked = (s: AgentState, c: Confirmation): Confirmation[] => (s.confirmations.some((x) => x.id === c.id) ? s.confirmations : [...s.confirmations, c]);
+
 const planDismissed = (s: AgentState, id: string): AgentState => ({ ...s, history: withPlansDismissed(s.history, new Set([id])) });
 
 function onEvent(s: AgentState, evt: BackgroundToPanel): AgentState {
@@ -146,7 +176,7 @@ function onEvent(s: AgentState, evt: BackgroundToPanel): AgentState {
     case 'plan-dismissed':
       return planDismissed(s, evt.id);
     case 'resume': // a run of this conversation that went on while this chat was away: the rest follows
-      return { ...resetTurn(s), history: evt.history, usage: usageOf(evt.history), busy: true };
+      return { ...resetTurn(s), history: carryChapters(s.history, evt.history), usage: usageOf(evt.history), busy: true, chaptersFrom: s.history };
     case 'status':
       return { ...s, status: evt.text };
     case 'phase':
@@ -160,8 +190,10 @@ function onEvent(s: AgentState, evt: BackgroundToPanel): AgentState {
       return { ...s, status: '', history: appendContext(s.history, evt.items) };
     case 'system-memory':
       return { ...s, history: keepSystemMemory(s.history, evt.memory) };
+    case 'own-tab': // the chat binds to it (Chat)
+      return { ...s, ownTab: evt.tabId };
     case 'message':
-      return { ...s, live: [], results: [], history: [...s.history, evt.message] };
+      return { ...s, live: [], results: [], history: [...s.history, s.chaptersFrom ? carriedChapter(s.chaptersFrom, s.history.length, evt.message) : evt.message] };
     case 'tool-result':
       return { ...s, results: [...s.results, evt.result] };
     case 'usage':
@@ -171,10 +203,10 @@ function onEvent(s: AgentState, evt: BackgroundToPanel): AgentState {
     case 'step-limit':
       return { ...s, stepLimit: evt.steps };
     case 'confirm':
-      return { ...s, confirmations: [...s.confirmations, { kind: 'action', id: evt.id, summary: evt.summary, details: evt.details, host: evt.host, agent: evt.agent, problem: evt.problem, edited: evt.edited }] };
+      return { ...s, confirmations: asked(s, { kind: 'action', id: evt.id, tool: evt.tool, summary: evt.summary, details: evt.details, host: evt.host, ...(evt.once && { once: evt.once }), ...(evt.reads && { reads: evt.reads }), agent: evt.agent, problem: evt.problem, edited: evt.edited, ...rowOf(evt) }) };
     case 'access': {
       const { type: _type, ...access } = evt;
-      return { ...s, confirmations: [...s.confirmations, { kind: 'access', ...access }] };
+      return { ...s, confirmations: asked(s, { kind: 'access', ...access }) };
     }
     case 'tool-match': {
       // Kept in your message, for the views and the next turns (tools/match).
@@ -187,16 +219,29 @@ function onEvent(s: AgentState, evt: BackgroundToPanel): AgentState {
       return last?.role === 'user' ? { ...s, history: [...s.history.slice(0, -1), { ...last, autoAttach: evt.check }] } : s;
     }
     case 'user-request':
-      return { ...s, confirmations: [...s.confirmations, { kind: 'user', id: evt.id, request: evt.request }] };
+      return { ...s, confirmations: asked(s, { kind: 'user', id: evt.id, request: evt.request, ...rowOf(evt) }) };
     case 'more-steps':
-      return { ...s, confirmations: [...s.confirmations, { kind: 'more-steps', id: evt.id, agent: evt.agent, steps: evt.steps }] };
+      return { ...s, confirmations: asked(s, { kind: 'more-steps', id: evt.id, agent: evt.agent, steps: evt.steps, ...rowOf(evt) }) };
+    case 'agents': {
+      // As they are now; the questions of one that left go with it.
+      const rows = new Set(evt.agents.map((a) => a.row));
+      const confirmations = s.confirmations.some((c) => c.row !== undefined && !rows.has(c.row)) ? s.confirmations.filter((c) => c.row === undefined || rows.has(c.row)) : s.confirmations;
+      return { ...s, started: evt.agents, confirmations };
+    }
+    case 'agent-usage': // counted in the session's totals, as a sub-agent's
+      return { ...s, usage: addSubCall(s.usage, evt.usage) };
+    case 'agent-session': // its session's own state (started-stores), not the chat's
+    case 'agent-event':
+    case 'agent-end':
+    case 'agent-notice': // given to the chat's queue (useAgentPort), not kept here
+      return s;
     case 'user-closed':
       return { ...s, confirmations: s.confirmations.filter((c) => c.id !== evt.id) };
     case 'sub': {
       // Its model calls count in the session's totals, not in how full this conversation is.
-      const { callId, agent, event } = evt;
+      const { callId, agent, steps, event } = evt;
       if (event.type === 'usage') return { ...s, usage: addSubCall(s.usage, event.usage) };
-      const run = s.subs[callId] ?? { agent, messages: [], live: [] };
+      const run = s.subs[callId] ?? { agent, messages: [], live: [], ...(steps && { steps }) };
       const next =
         event.type === 'text-delta' ? { ...run, live: appendLive(run.live, 'text', event.text) }
         : event.type === 'reasoning-delta' ? { ...run, live: appendLive(run.live, 'reasoning', event.text) }

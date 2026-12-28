@@ -1,6 +1,6 @@
 // What makes a skill valid, for the options editor and for skills.save (the model).
 import type { Skill } from './types';
-import { findVariables, parseVariable } from './variables';
+import { findVariables, parseVariable } from '../content/variables';
 
 export const NAME = /^[a-z0-9][a-z0-9-]*$/;
 export const PATTERN = /^(<all_urls>|(\*|https?):\/\/[^/]+\/.*)$/;

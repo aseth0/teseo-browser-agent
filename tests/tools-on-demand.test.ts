@@ -53,6 +53,9 @@ describe('the tools that create things on demand', () => {
     const failed = loadCall('l3', ['create']);
     (failed[1]!.parts[0] as { isError?: boolean }).isError = true;
     expect(loadedGroups([ask, ...failed])).toEqual(new Set());
+  });
+
+  it('are on demand unless Settings → Tools says otherwise', () => {
     expect(createOnDemand({ providers: [], systemPrompt: '' })).toBe(true);
     expect(createOnDemand({ providers: [], systemPrompt: '', tools: { createOnDemand: false } })).toBe(false);
   });
@@ -84,7 +87,10 @@ describe('the tools that create things on demand', () => {
     const sent = withOnDemand({ ...opts, tools: { ...opts.tools, registry: withLoad } }, [ask], [], groups);
     const load = sent.tools.registry.get(toWireName(LOAD_TOOL))!;
     const line = text('tools.load_skills', { skills: 'create-skill' });
-    expect(load.description).toContain(stripMarks(line));
+    // In the description: the skills at the end of the group's line, and once how to use them.
+    expect(load.description).toContain(stripMarks(`(skills.save, skills.delete)${text('tools.load_group_skills', { skills: 'create-skill' })}`));
+    expect(load.description).toContain(stripMarks(text('tools.load_skills_note')));
+    expect(load.description).not.toContain(stripMarks(line));
     const reply = await load.run({ groups: ['create-skills'] }, { settings: TOOL_SETTINGS, signal: new AbortController().signal });
     expect(reply).toMatchObject({ text: `${text('result.tools_loaded', { group: 'create-skills', tools: 'skills__save, skills__delete' })} ${line}` });
     // Each group with its own: none of the agents' while create-agent is off.
@@ -171,6 +177,15 @@ describe('an MCP server\'s tools on demand', () => {
     expect(sent.tools.registry.list().at(-1)!.description).toContain('- mcp:jira: the 8 tools');
     // Another agent: only the server's; one server not on demand, or without tools here: none.
     expect(onDemandGroups(jira, r.list(), { create: false }).map((g) => g.id)).toEqual(['mcp:jira']);
+    // A group of custom tools set on demand (Settings → Custom tools): its line, with what it is for when it has one.
+    const chat = [{ ...tool('chat.send'), source: 'custom' as const, group: 'custom:Chat' }, { ...tool('chat.read'), source: 'custom' as const, group: 'custom:Chat' }];
+    const grouped = (own: object) => onDemandGroups({ providers: [], systemPrompt: '', customToolGroups: [{ name: 'Chat', ...own }] }, [...r.list(), ...chat], { create: false });
+    expect(grouped({ about: 'the team chat' })).toEqual([]);
+    expect(grouped({ onDemand: true }).map((g) => [g.id, g.tools, g.what()])).toEqual([['custom:Chat', ['chat.send', 'chat.read'], 'Chat (chat__send, chat__read)']]);
+    expect(grouped({ onDemand: true, about: 'the team chat' })[0]!.what()).toBe('Chat (the team chat): chat__send, chat__read');
+    // With its "What it is for" (Settings → MCP servers), its line says so.
+    const about = onDemandGroups({ ...jira, mcpServers: [{ ...jira.mcpServers[0]!, about: ' issues and sprints ' }] }, r.list(), { create: false });
+    expect(about[0]!.what()).toMatch(/^the 8 tools of the MCP server jira \(issues and sprints\): t1, t2, t3, t4, t5, t6, … and 2 more$/);
     expect(onDemandGroups({ ...jira, mcpServers: [{ ...jira.mcpServers[0]!, onDemand: undefined }] }, r.list(), { create: false })).toEqual([]);
     expect(onDemandGroups(jira, [tool('browser.find')], { create: false })).toEqual([]);
   });

@@ -1,6 +1,8 @@
 // A watch in the page (browser.watch): runs on its own until an element is gone or appears
 // (matched like browser.find, or by a CSS selector) and/or the page stops changing, then calls
-// back once. Nobody waits on it: the background is told by a message (WATCH_FIRED).
+// back once. Nobody waits on it: the background is told by a message (WATCH_FIRED). With `changes` it also
+// tells each new text of that element (WATCH_CHANGED), until then or, with nothing else to wait for, for
+// as long as it runs.
 //
 // Hidden tabs slow their timers down (to once a minute after a while), but not the
 // MutationObserver: the conditions are checked from its callback, at most every CHECK_MS, and a
@@ -9,13 +11,18 @@
 // it goes is the page searched again (browser.find reads the whole accessibility tree).
 import { type RefStore, type Tracked, tracker } from './a11y';
 import { ANY_CHANGE } from './actions';
+import { textReader } from './watch-text';
 
 const CHECK_MS = 1000;
+const GONE_MS = 5000; // an element away for less was being drawn again
 
 export interface WatchSpec {
   gone?: string;
   appears?: string;
-  css?: boolean; // gone/appears are CSS selectors, not browser.find queries
+  changes?: string; // the element whose text is logged each time it changes (content/watch-text)
+  path?: string; // where that element was when the watch was set
+  last?: string | null; // its text as last logged; null: it was not on the page
+  css?: boolean; // gone/appears/changes are CSS selectors, not browser.find queries
   stableMs?: number; // and the page has not changed for this long
 }
 
@@ -28,7 +35,7 @@ export interface WatchFired {
   met: Condition[];
 }
 
-export function startWatch(doc: Document, refs: RefStore, spec: WatchSpec, onFire: (fired: WatchFired) => void): () => void {
+export function startWatch(doc: Document, refs: RefStore, spec: WatchSpec, onFire: (fired: WatchFired) => void, onChange?: (text: string | null) => void): () => void {
   const w = doc.defaultView!;
   const start = Date.now();
   let lastChange = start;
@@ -60,6 +67,24 @@ export function startWatch(doc: Document, refs: RefStore, spec: WatchSpec, onFir
     return !r.found && !r.truncated; // not found in a search that was cut is not gone
   };
 
+  // The text logged: told when it is not the last one told; gone, once it has been for GONE_MS.
+  const textNow = spec.changes ? textReader(doc, { changes: spec.changes, css: spec.css, path: spec.path }) : undefined;
+  let last = spec.last;
+  let goneSince: number | undefined;
+  const log = () => {
+    if (!textNow || (!dirty && goneSince === undefined)) return;
+    const now = textNow();
+    if (now === null) {
+      goneSince ??= Date.now();
+      if (last === null) return;
+      if (Date.now() - goneSince < GONE_MS) return later(GONE_MS - (Date.now() - goneSince));
+    } else goneSince = undefined;
+    if (now === last) return;
+    last = now;
+    onChange?.(now);
+  };
+  const waits = !!(spec.gone || spec.appears || spec.stableMs !== undefined);
+
   // The element conditions are read again only after a change (or when a search was still due); the
   // page staying unchanged is not a reason to search it again.
   let elements: [boolean, Condition][] = [];
@@ -82,6 +107,11 @@ export function startWatch(doc: Document, refs: RefStore, spec: WatchSpec, onFir
     w.clearTimeout(trailing);
     trailing = undefined;
     lastCheck = Date.now();
+    log();
+    if (!waits) {
+      dirty = false;
+      return;
+    }
     if (!dirty && spec.stableMs === undefined) return;
     const all = conditions();
     if (!all.every(([ok]) => ok)) {

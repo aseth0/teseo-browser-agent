@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { isStartedEvent, keepStarted, startedEvent } from './started-stores';
 import { browser } from 'wxt/browser';
 import { errorText } from '../../core/errors';
-import { PORT_NAME, type PanelToBackground, type RunTagged } from '../../core/protocol';
+import { PORT_NAME, type BackgroundToPanel, type PanelToBackground, type RunTagged } from '../../core/protocol';
+import { givenNotice } from './given';
 import type { AgentAction } from './agent-state';
 import { chatViewNow, watchChatView } from './chat-view';
 
@@ -18,6 +20,9 @@ const ACK_MS = 8_000;
 export const NO_ANSWER = 'The agent did not answer. Send the message again.';
 
 export type AgentPort = ReturnType<typeof useAgentPort>;
+
+// An event of the agents started in the background (background/started-agents), or a question of one.
+const isAside = (event: BackgroundToPanel) => event.type === 'agents' || event.type === 'agent-usage' || ('row' in event && event.row !== undefined);
 
 // The chat's port to the background agent (sidepanel/useAgent): its events go to `dispatch`, and
 // while a turn runs (`busy`) it keeps the service worker awake.
@@ -53,6 +58,12 @@ export function useAgentPort(dispatch: (action: AgentAction) => void, busy: bool
         runRef.current = runId;
         if (runId !== undefined) lastRunRef.current = Math.max(lastRunRef.current, runId);
       }
+      // What the agents started in the background say is no run's: taken whatever the turn does. A
+      // notice of one goes to the chat's queue, to be sent once no turn runs (manager-chat).
+      if (event.type === 'agent-notice') return givenNotice({ text: event.text, shown: event.shown, state: event.state, ...(event.conversation && { conversation: event.conversation }) });
+      if (isStartedEvent(event)) return startedEvent(event);
+      if (event.type === 'agents') keepStarted(event.agents.map((a) => a.row));
+      if (isAside(event)) return dispatch({ type: 'event', event });
       const otherRun = runId !== undefined && runRef.current !== undefined && runId !== runRef.current;
       if (!stoppedRef.current && !otherRun) dispatch({ type: 'event', event });
     });

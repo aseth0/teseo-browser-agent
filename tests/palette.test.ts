@@ -114,8 +114,8 @@ describe('theme files with a palette', () => {
 });
 
 describe('PALETTE_KEYS', () => {
-  it('are variables of ui/tokens.css in both modes', () => {
-    const css = readFileSync(new URL('../src/ui/tokens.css', import.meta.url), 'utf8');
+  it('are variables of look/tokens.css in both modes', () => {
+    const css = readFileSync(new URL('../src/look/tokens.css', import.meta.url), 'utf8');
     const dark = css.slice(css.indexOf(':root[data-theme="dark"] {'));
     for (const key of PALETTE_KEYS) {
       expect(css.slice(0, css.indexOf(':root[data-theme="dark"] {')), `light --${key}`).toMatch(new RegExp(`--${key}:`));
@@ -125,8 +125,8 @@ describe('PALETTE_KEYS', () => {
 });
 
 describe('TOKEN_ACCENT and TOKEN_BASE', () => {
-  it('are the colors of ui/tokens.css in each mode', () => {
-    const css = readFileSync(new URL('../src/ui/tokens.css', import.meta.url), 'utf8');
+  it('are the colors of look/tokens.css in each mode', () => {
+    const css = readFileSync(new URL('../src/look/tokens.css', import.meta.url), 'utf8');
     const colorIn = (selector: string, name: string) => css.slice(css.indexOf(`${selector} {`)).match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1]?.trim();
     for (const [mode, selector] of [['light', ':root'], ['dark', ':root[data-theme="dark"]']] as const) {
       expect(colorIn(selector, 'accent')).toBe(TOKEN_ACCENT[mode]);

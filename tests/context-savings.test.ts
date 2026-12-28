@@ -77,9 +77,9 @@ describe('during a turn', () => {
       tools.register({ name, description: '', inputSchema: {}, source, effect, run: async () => ({ type: 'text', text: '' }) });
     tool('browser.get_page_text', 'browser', 'read');
     tool('shop.buy', 'custom', 'write');
-    tool('agents.ask', 'agent', 'read');
+    tool('agent.ask', 'agent', 'read');
     tool('user.ask', 'user', 'interact');
-    const names = ['shop.buy', 'agents.ask', 'user.ask', 'browser.get_page_text'];
+    const names = ['shop.buy', 'agent.ask', 'user.ask', 'browser.get_page_text'];
     const mixed: Message[] = [ask, ...names.flatMap((name, n) => [call(`m${n}`, name), result(`m${n}`, long(String(n)))]), ...[5, 6, 7].flatMap((n) => [call(`m${n}`), result(`m${n}`, 'short')])];
     const sent = shortenRun(mixed, inRunOf(undefined), { repeatable: repeatableIn(tools) });
     for (const id of ['m0', 'm1', 'm2']) expect(contentOf(sent, id)).toBe(contentOf(mixed, id));
@@ -297,10 +297,10 @@ describe('the limits that save context', () => {
 
   it('site memory items: at most 20 per message by default', () => {
     const items = Array.from({ length: 25 }, (_, i) => item(`s${i}`, { domains: ['shop.test'], updatedAt: i }));
-    const [block] = memorySiteItems(items, 'shop.test', []);
+    const [block] = memorySiteItems(items, 'https://shop.test/', []);
     expect(stripMarks(block!.text).match(/- \[s/g)).toHaveLength(20);
     setLimitOverrides({ siteMemoryItems: 3 });
-    expect(stripMarks(memorySiteItems(items, 'shop.test', [])[0]!.text).match(/- \[s/g)).toHaveLength(3);
+    expect(stripMarks(memorySiteItems(items, 'https://shop.test/', [])[0]!.text).match(/- \[s/g)).toHaveLength(3);
   });
 });
 

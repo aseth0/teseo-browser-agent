@@ -47,14 +47,14 @@ describe('CollectionTable', () => {
     expect(rows[0]!.textContent).toContain('About alpha');
   });
 
-  it('puts rows under a heading per group while there is more than one, and a row of its own when asked', async () => {
+  it('puts each row in a row of its own when asked', async () => {
     await show(h(CollectionTable<Thing>, {
       className: 'things-table', rows: things, rowKey: (t) => t.id, name: (t) => t.name, nameHead: 'Thing', onOpen: () => undefined,
-      onTitle: 'Used', isOn: (t) => t.enabled, onToggle: async () => undefined, group: (t) => t.group ?? '', groupTitle: (g) => g || 'No group',
+      onTitle: 'Used', isOn: (t) => t.enabled, onToggle: async () => undefined,
       lead: { head: null, className: 'drag-col', label: 'Order' },
       row: (_t, i, cells) => h('tr', { 'data-index': i }, h('td', { className: 'drag-col' }), cells),
     }));
-    expect([...host.querySelectorAll('tbody th')].map((th) => th.textContent)).toEqual(['G', 'No group']);
+    expect(host.querySelectorAll('tbody th')).toHaveLength(0);
     expect([...host.querySelectorAll('tbody tr[data-index]')].map((r) => r.getAttribute('data-index'))).toEqual(['0', '1', '2']);
     expect(host.querySelector('thead th')!.getAttribute('aria-label')).toBe('Order');
   });

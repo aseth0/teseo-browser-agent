@@ -6,7 +6,7 @@
 // counts what is left.
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ToolInfo } from '../../core/protocol';
-import { plural, stableJson } from '../../core/util';
+import { ellipsis, linesOf, plural, stableJson } from '../../core/util';
 import { ACTION_INPUTS, actionProblems, answersInJson, INPUT, type ActionInput, type WidgetAction } from '../../widget/actions';
 import { agentLabel, agentOffers, type AgentProfile } from '../../agents/profiles';
 import { CREATE_TOOLS } from '../../core/builder-ids';
@@ -43,7 +43,7 @@ const TITLES: Record<ActionStepId, string> = {
   name: 'Name and icon',
 };
 
-const short = (text: string, n = 70) => (text.length > n ? `${text.slice(0, n)}…` : text);
+const short = (text: string) => ellipsis(text, 70);
 const inputLabel = (i: ActionInput) => ACTION_INPUTS.find((x) => x.value === i)?.label ?? i;
 
 export function ActionEditor({ action, actions, catalog, agents, settings, onClose }: { action: WidgetAction; actions: WidgetAction[]; catalog: ToolInfo[]; agents: AgentProfile[]; settings: Settings; onClose: () => void }) {
@@ -63,7 +63,7 @@ export function ActionEditor({ action, actions, catalog, agents, settings, onClo
   const [tryUpTo, setTryUpTo] = useState<{ steps: number; run: number }>();
 
   const patch = (change: Partial<WidgetAction>) => setDraft((d) => ({ ...d, ...change }));
-  const patterns = where.split('\n').map((p) => p.trim()).filter(Boolean);
+  const patterns = linesOf(where);
   const current = { ...draft, where: patterns, name: draft.name.trim() };
   // An agent's action uses only its tools, on its sites.
   const owner = agents.find((a) => a.id === draft.agent);
@@ -319,7 +319,7 @@ export function ActionEditor({ action, actions, catalog, agents, settings, onClo
               <p className="muted">Choose what it does to start.</p>
             ) : issues.length ? (
               <>
-                <p>{issues.length === 1 ? '1 thing left' : `${issues.length} things left`} before it can be saved:</p>
+                <p>{plural(issues.length, 'thing')} left before it can be saved:</p>
                 <ul className="guide-left">
                   {ids.filter((id) => left(id)).map((id) => (
                     <li key={id}>

@@ -2,12 +2,12 @@
 // the arguments (seedArgs) and what writes them (seedStorage), run inside the extension, in its worker
 // or one of its pages. Shared by the e2e (sidepanel.e2e.mjs) and Firefox's smoke run (firefox-smoke.mjs).
 import { actionPart, PORT } from './lib.mjs';
-import { AGENT_PROFILES, APPEARANCE, CHAT_VIEW, CHAT_WINDOW, COMPACTION, CONVERSATIONS, CUSTOM_TOOLS, DISABLED_TOOLS, LIMITS, MEMORY, PAGE_ACTIONS, SITE_POLICIES, SKILLS, SPEAK, TEMPLATES, VOICE, WEB_SEARCH, WORD_BLACKLIST } from './scenarios/tables.mjs';
+import { AGENT_PROFILES, APPEARANCE, CHAT_VIEW, CHAT_WINDOW, COMPACTION, CONVERSATIONS, SESSION_STORE, CUSTOM_TOOLS, DISABLED_TOOLS, LIMITS, MEMORY, PAGE_ACTIONS, SITE_POLICIES, SKILLS, SPEAK, TEMPLATES, VOICE, WEB_SEARCH, WORD_BLACKLIST } from './scenarios/tables.mjs';
 
-export const seedArgs = (scenario, model) => ({ actionParts: Object.fromEntries((PAGE_ACTIONS[scenario] ?? []).map((a) => [a.id, actionPart(a)])), compaction: COMPACTION[scenario], appearance: APPEARANCE[scenario], chatWindow: CHAT_WINDOW[scenario], SITE_POLICIES, scenario, port: PORT, model, disabledTools: DISABLED_TOOLS[scenario] ?? [], userSkills: SKILLS[scenario] ?? [], userTemplates: TEMPLATES[scenario] ?? [], chatView: CHAT_VIEW[scenario] ?? { steps: 'inline' }, limits: LIMITS[scenario] ?? {}, conversations: CONVERSATIONS[scenario] ?? [], webSearch: WEB_SEARCH[scenario] ?? {}, customTools: CUSTOM_TOOLS[scenario] ?? [], pageActions: PAGE_ACTIONS[scenario] ?? [], agents: AGENT_PROFILES[scenario] ?? [], memory: MEMORY[scenario] ?? [], wordBlacklist: WORD_BLACKLIST[scenario], voice: VOICE[scenario], speak: SPEAK[scenario] });
+export const seedArgs = (scenario, model) => ({ actionParts: Object.fromEntries((PAGE_ACTIONS[scenario] ?? []).map((a) => [a.id, actionPart(a)])), compaction: COMPACTION[scenario], sessionStore: SESSION_STORE[scenario], appearance: APPEARANCE[scenario], chatWindow: CHAT_WINDOW[scenario], SITE_POLICIES, scenario, port: PORT, model, disabledTools: DISABLED_TOOLS[scenario] ?? [], userSkills: SKILLS[scenario] ?? [], userTemplates: TEMPLATES[scenario] ?? [], chatView: CHAT_VIEW[scenario] ?? { steps: 'inline' }, limits: LIMITS[scenario] ?? {}, conversations: CONVERSATIONS[scenario] ?? [], webSearch: WEB_SEARCH[scenario] ?? {}, customTools: CUSTOM_TOOLS[scenario] ?? [], pageActions: PAGE_ACTIONS[scenario] ?? [], agents: AGENT_PROFILES[scenario] ?? [], memory: MEMORY[scenario] ?? [], wordBlacklist: WORD_BLACKLIST[scenario], voice: VOICE[scenario], speak: SPEAK[scenario] });
 
 // Self-contained: it is sent to the browser as its source.
-export async function seedStorage({ actionParts, compaction, appearance, chatWindow, SITE_POLICIES, scenario, port, model, disabledTools, userSkills, userTemplates, chatView, limits, conversations, webSearch, customTools, pageActions, agents, memory, wordBlacklist, voice, speak }) {
+export async function seedStorage({ actionParts, compaction, sessionStore, appearance, chatWindow, SITE_POLICIES, scenario, port, model, disabledTools, userSkills, userTemplates, chatView, limits, conversations, webSearch, customTools, pageActions, agents, memory, wordBlacklist, voice, speak }) {
   await chrome.storage.session.clear(); // a chat floating on the shop, a handoff
   const granted = new Set(chrome.runtime.getManifest().host_permissions);
   const added = (await chrome.permissions.getAll()).origins?.filter((o) => !granted.has(o)) ?? [];
@@ -18,7 +18,7 @@ export async function seedStorage({ actionParts, compaction, appearance, chatWin
   // takes the seed for what an earlier version left (a page's, once the moves are done).
   // As tools/custom/store's secretsBoundTo: what a custom tool's secrets are kept for.
   const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
-  const boundTo = (c) => JSON.stringify(sorted([c.base, c.params, c.inputs ?? [], c.http && { method: c.http.method, url: c.http.url, body: c.http.body, extract: c.http.extract, headers: (c.http.headers ?? []).map((h) => h.name) }, c.script ?? '', c.uses ?? []]));
+  const boundTo = (c) => JSON.stringify(sorted([c.base, c.params, c.inputs ?? [], c.http && { method: c.http.method, url: c.http.url, body: c.http.body, extract: c.http.extract, headers: (c.http.headers ?? []).map((h) => h.name) }, c.script ?? '', c.uses ?? [], ...(c.background ? ['background'] : [])]));
   const ACCESS = ['sites', 'onlyItsSites', 'tools', 'canAsk', 'canBeAsked', 'enabled'];
   const kept = {
     sitePolicies: { browser: SITE_POLICIES[scenario] ?? {} }, // the browser agent's under "browser" (policy/store)
@@ -63,7 +63,7 @@ export async function seedStorage({ actionParts, compaction, appearance, chatWin
     ...(wordBlacklist && { wordBlacklist: wordBlacklist.config }),
     settings: {
       mentions: { forceTool: model === 'inline-mentions' },
-      history: { resume: model === 'history' ? 'recent' : 'never', autoAttach: { enabled: model === 'history-auto' } },
+      history: { resume: model === 'history' ? 'recent' : 'never', autoAttach: { enabled: model.startsWith('history-auto'), ...(model === 'history-auto-whole' && { attach: 'whole' }) } },
       webSearch,
       providers: [{ id: 'env', name: 'Mock', baseURL: providerURL, apiKey: '', defaultModel: model, ...(scenario === 'conversation-id' && { extraBody: { metadata: { session_id: '{{conversationId}}', app: 'e2e' } } }) }],
       activeProviderId: 'env',
@@ -75,6 +75,7 @@ export async function seedStorage({ actionParts, compaction, appearance, chatWin
       chatWindow,
       appearance,
       compaction,
+      sessionStore,
       voice,
       speak,
       devtoolsTools: model.startsWith('engine-') || scenario.startsWith('rec-'), // Settings → Chromium DevTools: the DevTools engine (scenarios/devtools)

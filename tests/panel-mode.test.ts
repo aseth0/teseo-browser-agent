@@ -18,11 +18,13 @@ vi.mock('wxt/browser', () => ({
 vi.mock('../src/storage/settings', () => ({ loadSettings: () => new Promise(() => undefined), onSettingsChanged: () => () => undefined }));
 const { listenPanelMode, panelFollowsNow } = await import('../src/background/panel-mode');
 const { PANEL_COMMAND } = await import('../src/core/side-panel');
+const { listenPanelShortcut } = await import('../src/background/open-chat');
 const { CLOSE_WINDOW_PANEL } = await import('../src/core/protocol');
 
 describe('the side panel shortcut', () => {
   it("opens the window's side panel (the pin on, or not known yet), at once", () => {
     listenPanelMode();
+    listenPanelShortcut();
     onCommand.emit(PANEL_COMMAND, { id: 3, windowId: 9 });
     expect(open).toHaveBeenCalledWith({ windowId: 9 });
     onCommand.emit('float-chat', { id: 3, windowId: 9 });

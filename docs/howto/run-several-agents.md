@@ -17,32 +17,36 @@ Hand out a few tasks at the same time, each on its own tab, and follow them all 
 
 ## What you do
 
-1. Open the **Agents Panel**: the toolbar icon → **Agents Panel**, or its button in the side panel's top bar.
-2. Click **+ New agent**, pick the tab in **Work on tab** and the **Agent**, then **Start**.
-3. Its chat opens beside the list. Type the task there, as in the side panel.
+1. Open the **Agents Panel**: the toolbar icon → **Full screen** or **Agents Panel**, or its button in the side
+   panel's top bar.
+2. Click **+ New session**. An empty chat opens beside the list: pick the agent on its cards, and the tab in its page
+   bar's tab picker (a new session starts with no page).
+3. Type the task there, as in the side panel.
 4. Do the same for the next tab.
 
 ## What you see
 
-Each row shows its conversation, its agent, its page, what it is doing and for how long, then **Done**. ⚠ and
-**Waiting for you** mean it needs you. Click a row to see its chat. **Go to its tab** brings its tab to the front.
+Each session in the list shows its conversation, its agent, what it is doing and for how long, then **Done**. Those
+**Waiting for you** are listed first. Click one to see its chat; with none shown, the
+**Overview** has a card for each at work. **Go to its tab** brings its tab to the front.
 
-<p align="center"><img src="../images/agent-manager.png" alt="Agents Panel: three rows, two Done and one Waiting for you, and beside the list the waiting agent's chat with its confirmation card" width="820" /></p>
+<p align="center"><img src="../images/agent-manager.png" alt="Agents Panel: the list of sessions on the left and the chat of the one shown beside it" width="820" /></p>
 
 ## What you approve
 
 Each agent asks as it would in the side panel: on a site set to **Ask before acting**, its cards wait in its chat. A
-row waiting for you does nothing until you click it and answer.
+session waiting for you does nothing until you click it and answer.
 
 ## If it goes wrong
 
-- **A tab is not offered** in **Work on tab**: another row already works on it.
+- **A tab cannot be picked** (*another session's*): another session already works on it.
 - **Closing the page** stops every agent in it; the browser asks first while one is working. Reopened, it lists them
   again as **Stopped**: click one to go on with it.
 - **One task needs another's result**: give both to one chat instead.
-- **To stop one agent**: **Remove** stops it (it asks first) and removes its row. Its conversation stays saved.
-- **To go back to a past agent's work**: **History** in the page's header, click its conversation (marked with the
-  Agents Panel icon), pick a tab, then **Continue**.
+- **To stop one agent**: **Close** on its session stops it (it asks first) and closes its chat. Its conversation stays
+  saved, in the list.
+- **To go back to a past agent's work**: click its conversation in the list (those started here are marked with the
+  Agents Panel icon); it opens in a new chat, with its agent.
 
 More details: [The agent manager](../guide/agent-manager.md) · [Agents](../guide/agents.md) ·
 [Acting on pages](../guide/acting-on-pages.md).

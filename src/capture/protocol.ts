@@ -1,6 +1,5 @@
 // Screenshots started from the toolbar popup or a keyboard shortcut (background/capture-host): their
 // kinds and shortcuts, and what the background hands to the chat that is to attach them.
-import { isHandoff, type Handoff } from '../core/handoff';
 import type { ImagePayload } from '../core/types';
 
 // A section dragged on the page, its visible part, or the whole scrolling page.
@@ -20,7 +19,6 @@ export interface ImagesPayload {
   images: ImagePayload[];
   note?: string;
 }
-export type ChatAttach = Handoff<ImagesPayload>;
 // One read back from storage.session, which another version of the extension may have written.
 export function isImagesPayload(v: unknown): v is ImagesPayload {
   if (!v || typeof v !== 'object') return false;
@@ -28,4 +26,3 @@ export function isImagesPayload(v: unknown): v is ImagesPayload {
   const isImage = (i: unknown) => !!i && typeof i === 'object' && typeof (i as ImagePayload).mediaType === 'string' && typeof (i as ImagePayload).data === 'string';
   return a.kind === 'images' && Array.isArray(a.images) && a.images.every(isImage) && (a.note === undefined || typeof a.note === 'string');
 }
-export const isChatAttach = (v: unknown): v is ChatAttach => isHandoff(v, isImagesPayload);

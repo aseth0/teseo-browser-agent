@@ -43,7 +43,8 @@ connection logs. Escape or ✕ closes it.
    Its panel's **Offered** changes it at once, without the editor. Its panel also has **What it is for**
    (optional, empty by default): what you use it for, in your words and language (*tasks, reminders, projects*).
    [Tool matching](tools.md#matching-which-tools-reach-the-model) compares it with your message along with its
-   tools, by words and by meaning; it is never sent to the model, and not exported.
+   tools, by words and by meaning; it is sent to the model only where the server's tools wait to be loaded ([on demand](tools.md#tools-on-demand), or
+   [by name](tools.md#tools-by-name)), and not exported.
 
 On the right, **Test it** connects with what is set there, unsaved, and lists the tools; **As the model sees them**
 gives their names and about how many tokens they take; **Checks** says what must be fixed before **Save**.

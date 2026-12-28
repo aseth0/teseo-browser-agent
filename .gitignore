@@ -3,6 +3,16 @@ dist
 .wxt
 *.log
 
+# Keys and what holds them: never committed (scripts/scan-secrets.sh fails on them too)
+.env
+.env.*
+*.pem
+*.p12
+*.pfx
+*.crx
+id_rsa*
+id_ed25519*
+
 # OS and editor files
 .DS_Store
 Thumbs.db

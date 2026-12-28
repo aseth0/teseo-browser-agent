@@ -5,12 +5,12 @@
 import { feature, type Feature, type FeatureId } from '../core/build';
 import { toolNamed } from '../core/tool-registry';
 import { SAY_TOOL } from '../speech/protocol';
-import { ENGINE_ONLY_TOOLS } from './browser/engine-only';
+import { DEVTOOLS_GROUP, ENGINE_ONLY_TOOLS } from './browser/engine-only';
 
 export interface BuildTool { name: string; about: string; feature: FeatureId; group: string }
 
 export const BUILD_TOOLS: readonly BuildTool[] = [
-  ...Object.entries(ENGINE_ONLY_TOOLS).map(([name, about]): BuildTool => ({ name, about, feature: 'devtools', group: 'browser' })),
+  ...Object.entries(ENGINE_ONLY_TOOLS).map(([name, about]): BuildTool => ({ name, about, feature: 'devtools', group: DEVTOOLS_GROUP })),
   { name: SAY_TOOL, about: "Reads a text aloud to the user with the agent's voice, when its switch is on (Settings → Agents).", feature: 'speak', group: 'speech' },
 ];
 

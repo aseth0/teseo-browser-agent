@@ -47,7 +47,7 @@ describe('agent mentions', () => {
 
   it('attach one note naming them, and say which were mentioned', () => {
     const note = agentMentionItem(['Research Bot', 'mm'])!;
-    expect(note.text).toBe('The user wants Research Bot, mm to do this: ask them with agents__ask.');
+    expect(note.text).toBe('The user wants Research Bot, mm to do this: ask them with agent__ask.');
     expect(agentMentionItem([])).toBeUndefined();
     expect([...mentionedIn([note.source]).agent]).toEqual(['Research Bot', 'mm']);
     expect(mentionedIn(['agent-mention:not json']).agent.size).toBe(0); // edited by hand: still opens

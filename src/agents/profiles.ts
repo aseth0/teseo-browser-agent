@@ -15,11 +15,15 @@ import { isMcpPolicyHost } from '../core/mcp-keys';
 import { MEMORY_TOOLS } from '../core/memory-names';
 import { isHost } from '../core/hosts';
 import { ASK_TOOL } from './ask';
+import { currentToolNames } from '../core/renamed-tools';
 import { PANEL_TOOLS } from './panel';
+import { ROOM_TOOLS } from '../rooms/tools';
 import { builderOn, builderProfile, upgradeBuilder } from './builder';
 import { BUILDER_ID, CREATE_TOOLS } from '../core/builder-ids';
 import { DEFAULT_AGENT_ICON, DEFAULT_AGENT_ID, DEFAULT_AGENT_NAME, DEFAULT_NAMES, EMPTY_AGENT, browserAsAgent } from './builtins';
 import { EMPTY_AGENT_ID } from './registry';
+import { MODERATOR_AGENT, MODERATOR_ID } from '../rooms/moderator';
+import { SESSION_TOOLS } from '../session-store/names';
 
 export interface AgentProfile extends CollectionItem {
   name: string;
@@ -33,7 +37,7 @@ export interface AgentProfile extends CollectionItem {
   templates: string[]; // the site templates it gets, by name
   sites: Record<string, SitePolicy>; // its sites, each with its policy: the chat opens with it there
   onlyItsSites?: boolean; // it uses only its sites; none: every site, the site's own policy where it has none
-  canAsk: boolean; // it may ask other agents (agents.ask): those that can be asked
+  canAsk: boolean; // it may ask other agents (agent.ask): those that can be asked
   canBeAsked: boolean; // other agents may ask it
   memory?: 'internal'; // what it saves (memory.save naming no agent) is its alone; none: external, every agent's
   builderSkills?: string[]; // Builder's: the skills it came with, as of its last load (upgradeBuilder)
@@ -79,9 +83,17 @@ const access = withSecretPart(stored, {
   ...fieldsPart<AgentProfile, (typeof ACCESS)[number]>(ACCESS, NO_ACCESS),
   // A site that is not a host (nor an MCP server's key) is dropped.
   upgrade: (a) => {
-    const now = givenNewTools({ ...a, sites: Object.fromEntries(Object.entries(a.sites).filter(([host]) => isSiteKey(host))) });
+    const now = givenNewTools({ ...renamedTools(a), sites: Object.fromEntries(Object.entries(a.sites).filter(([host]) => isSiteKey(host))) });
     return a.id === BUILDER_ID ? upgradeBuilder(now) : now;
   },
+});
+
+// Its tools under their names of now (core/renamed-tools).
+const renamedTools = (a: AgentProfile): AgentProfile => ({
+  ...a,
+  tools: currentToolNames(a.tools),
+  ...(a.builderTools && { builderTools: currentToolNames(a.builderTools) }),
+  ...(a.givenTools && { givenTools: currentToolNames(a.givenTools) }),
 });
 
 // Tools that came out after agents were made, each with the tools whose agents get it: once, so one
@@ -149,10 +161,10 @@ export const movedAgent = (ids: string[], from: number, to: number) => {
 
 export const agentLabel = (a: { name: string; icon?: string }) => (a.icon?.trim() ? `${a.icon.trim()} ${a.name}` : a.name);
 
-// The agent a conversation runs as: EmptyAgent, or the one of that id while it is switched on; else
-// Browser (none).
+// The agent a conversation runs as: EmptyAgent, a room's moderator (its room's instructions come with
+// rooms/moderator moderatorFor), or the one of that id while it is switched on; else Browser (none).
 export const agentById = (agents: AgentProfile[], id: string | undefined) =>
-  id === EMPTY_AGENT_ID ? EMPTY_AGENT : id && id !== DEFAULT_AGENT_ID ? agents.find((a) => a.id === id && a.enabled) : undefined;
+  id === EMPTY_AGENT_ID ? EMPTY_AGENT : id === MODERATOR_ID ? MODERATOR_AGENT : id && id !== DEFAULT_AGENT_ID ? agents.find((a) => a.id === id && a.enabled) : undefined;
 // An agent as saved now ("Always" in a card may have changed its sites since it was loaded).
 export const agentNow = async (a: AgentProfile) => agentById(await agentStore.load(), a.id) ?? a;
 
@@ -177,18 +189,23 @@ export const templatesSeenBy = (agent: AgentProfile | undefined, templates: Page
 // agentOffers. The background builds the request with it, and the chat's views rebuild it with it.
 export function seenBy(agent: AgentProfile | undefined, settings: Settings, skills: Skill[], templates: PageTemplate[]): { settings: Settings; skills: Skill[]; templates: PageTemplate[] } {
   if (!agent) return { settings, skills, templates };
+  const lacks = [...HISTORY_TOOLS, ...MEMORY_TOOLS].filter((n) => !agent.tools.includes(n));
+  // The session tools are no agent's choice: Settings → Tools switches them off for every agent.
+  const sessionOff = SESSION_TOOLS.filter((n) => settings.disabledTools?.includes(n));
   return {
-    settings: { ...settings, disabledTools: [...HISTORY_TOOLS, ...MEMORY_TOOLS].filter((n) => !agent.tools.includes(n)) },
+    settings: { ...settings, disabledTools: [...lacks, ...sessionOff] },
     skills: onlyGiven(skills, agent.skills),
     templates: templatesSeenBy(agent, templates),
   };
 }
 
 // Its tools, plus those that go with what it was given: the skill loaders (without a general skill
-// they are left out like Browser's, excludedTools), agents.ask (without anyone to ask, withAsk) and the
-// Agents Panel's tools (only where the panel offers them, withPanel).
+// they are left out like Browser's, excludedTools), agent.ask (without anyone to ask, withAsk) and the
+// Agents Panel's tools (only where the panel offers them, withPanel) and the session tools (while the
+// session store is on, background/run-setup).
 // Browser: every tool, but the creating ones while Builder is on.
-export const IMPLICIT = ['skills.load', 'skills.read_reference', ASK_TOOL, ...PANEL_TOOLS];
+// A room's tools (rooms/tools): offered only to its moderator (background/run-setup), never chosen in Settings → Agents.
+export const IMPLICIT = ['skills.load', 'skills.read_reference', ASK_TOOL, ...PANEL_TOOLS, ...SESSION_TOOLS, ...ROOM_TOOLS];
 export const agentHasTool = (agent: Pick<AgentProfile, 'tools'>, name: string) => agent.tools.includes(name) || IMPLICIT.includes(name);
 export const agentOffers = <T extends { name: string }>(agent: AgentProfile | undefined, tools: T[], agents: AgentProfile[]) =>
   agent ? tools.filter((t) => agentHasTool(agent, t.name)) : builderOn(agents) ? tools.filter((t) => !CREATE_TOOLS.includes(t.name)) : tools;
@@ -206,12 +223,13 @@ export const agentDisabledTools = (agent: Pick<AgentProfile, 'tools'>, catalog: 
 export const agentToolsFrom = (agent: Pick<AgentProfile, 'tools'>, catalog: string[], disabled: string[] = []) =>
   [...agent.tools.filter((n) => !catalog.includes(n)), ...catalog.filter((n) => !disabled.includes(n) && (!IMPLICIT.includes(n) || agent.tools.includes(n)))].sort();
 
-// The agents one may ask: with "Can ask" (Browser's, Settings → Agents), every other one switched on
-// that "Can be asked", Browser too when it can be.
+// The agents one may ask: with "Can ask" (Browser's, Settings → Agents), every one switched on that
+// "Can be asked", itself too (another run of it, on a task and a tab of its own; MAX_DEPTH ends a chain
+// of them), and Browser when it can be (not by the chat's own Browser).
 export function callableAgents(agent: AgentProfile | undefined, agents: AgentProfile[], settings: Pick<Settings, 'defaultCanAsk' | 'browserAgent'>): AgentProfile[] {
   if (!(agent ? agent.canAsk : settings.defaultCanAsk)) return [];
   const browser = agent && agent.id !== DEFAULT_AGENT_ID && settings.browserAgent?.canBeAsked ? [browserAsAgent(settings)] : [];
-  return [...browser, ...agents.filter((a) => a.enabled && a.canBeAsked && a.id !== agent?.id)];
+  return [...browser, ...agents.filter((a) => a.enabled && a.canBeAsked)];
 }
 
 // Whether the agent may use a host (from a URL: "example.com", "localhost:8080").

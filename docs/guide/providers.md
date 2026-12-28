@@ -167,13 +167,16 @@ remembered.
 When you [build from source](../../CONTRIBUTING.md#building-from-source) with `EXTERNAL_MODEL_API_KEY` set,
 an **Environment** provider is added and selected, with `EXTERNAL_MODEL_BASE_URL` and `EXTERNAL_MODEL_NAME` as
 its URL and model. The key is compiled into the extension's background worker only and kept with the other
-secrets; it is never shown. Do not share such a build: the key is inside it. Published builds never contain one.
+secrets; it is never shown. Do not share such a build: the key is inside it. It says *with a key* beside its
+version in `chrome://extensions`, and is never zipped. Published builds never contain one.
 
 ## Where keys are kept
 
 API keys and extra headers are kept in the extension's own storage, which web pages and the extension's page
-scripts cannot read. Each key is bound to the URL it was saved for: change a provider's Base URL and its key must
-be typed again, so a key is never sent to a server it was not meant for. See
+scripts cannot read. Each key is for the server it was typed for (its scheme, host and port): type a Base URL on
+another server and the key and the values of the extra headers are emptied, to be typed again, so a key is never
+sent to a server it was not meant for. A change of path on the same server keeps them. An imported providers file
+follows the same rule: one that moves a provider of yours to another server gets neither. See
 [Privacy and security](privacy-and-security.md).
 
 ## Troubleshooting

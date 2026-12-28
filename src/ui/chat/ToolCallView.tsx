@@ -1,12 +1,13 @@
 // A tool call as the chat shows it: its arguments, its result nested inside, and what ran inside it
 // (another agent, a script tool's steps), made of messages again (ui/chat/MessageView).
-import { useContext, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { useContext, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { ASK_WIRE } from '../../agents/ask';
 import { inBriefOrder } from '../../agents/brief';
-import { PANEL_START } from '../../agents/panel';
+import { AGENT_START } from '../../agents/panel';
 import { toWireName } from '../../core/tool-registry';
 import { argumentDetails } from '../../core/argument-details';
 import { cutsIn, stripMarks } from '../../core/model-texts';
+import type { LiveSegment, SubRun } from '../../core/live';
 import { dataUrlOf, type SubTrace } from '../../core/types';
 import { Icon } from '../chat-icons';
 import { Code } from '../CodeView';
@@ -15,16 +16,19 @@ import { DevtoolsBadge } from '../DevtoolsBadge';
 import { CutMark } from '../LimitMark';
 import { AutoAttached, AutoList, stepGroups } from './AttachedChips';
 import { ReplacedContext } from './replaced';
-import { ChatActionsContext, ChatViewContext, DisplayContext, SubRunsContext } from './contexts';
+import { ChatActionsContext, ChatViewContext, DisplayContext, LiveContext, SessionRefsContext, StartedRunContext, SubRunsContext } from './contexts';
 import { AssistantText, Reasoning } from './MessageText';
 // MessageView imports this file back (a call shows the run inside it as messages): see there.
 import { MessageView } from './MessageView';
+import { usePacedSegments } from '../usePacedSegments';
 import { toolJson } from './tool-json';
 import { memoryIdOf, ToolMemoryTitle } from './ToolMemoryTitle';
+import { SessionRefBadge } from './SessionRefBadge';
 import { toolResultsById, type ToolResultPart } from './turns';
 
 // The tools that take a brief (agents/brief): their arguments shown as fields in the schema's order.
-const BRIEF_TOOLS = [ASK_WIRE, toWireName(PANEL_START)];
+const START_WIRE = toWireName(AGENT_START);
+const BRIEF_TOOLS = [ASK_WIRE, START_WIRE];
 
 // A tool call with its arguments; the result is a nested dropdown inside it. Each shows on its own
 // from the switches in the row (args, result or error), the result also from its screenshot's thumbnail:
@@ -44,7 +48,7 @@ export function ToolCall({ id, name, args, result, running, trailing }: { id: st
   const shown: Shown = opened?.mode === mode ? opened : { args: mode === 'expanded', result: mode === 'expanded' };
   const setShown = (change: (s: Shown) => Shown) => setOpened({ ...change(shown), mode });
   const display = useContext(DisplayContext);
-  // What runs inside it: another agent (agents.ask) or a script tool's steps, live or as kept.
+  // What runs inside it: another agent (agent.ask) or a script tool's steps, live or as kept.
   const inside = useContext(SubRunsContext)[id];
   const hasInside = name === ASK_WIRE || !!result?.trace || !!inside;
   // Open while something works inside it, to follow it live.
@@ -72,11 +76,14 @@ export function ToolCall({ id, name, args, result, running, trailing }: { id: st
   const steps = result && display.toolAttached === 'shown' ? stepGroups(result, openMemory, replaced) : [];
   const stepOpen = steps.find((g) => g.key === shownStep);
   const memoryId = display.toolMemoryTitle === 'shown' ? memoryIdOf(name, args) : undefined;
+  const sessionRef = useContext(SessionRefsContext).calls.get(id);
+  const Started = useContext(StartedRunContext);
   return (
     <>
       <details className={`tool${compact ? ' tool-compact' : ''}${result?.isError ? ' tool-error' : ''}`} open={open}>
         <summary title={compact ? 'Show the arguments and the result' : undefined} onClick={onRow}>
           <Icon name="tool" size={12} /> {name}{result?.devtools && <DevtoolsBadge ran />} <span className="tool-status">{status}</span> {cuts}
+          {sessionRef && <SessionRefBadge id={sessionRef} />}
           {result?.tab && display.toolTab === 'shown' && <span className="tool-tab" title={`Tab ${result.tab.id}${result.tab.url ? ` · ${result.tab.url}` : ''}, as it was when the tool ran`}><Icon name="tab" size={12} /> {result.tab.title}</span>}
           {memoryId && <ToolMemoryTitle id={memoryId} />}
           <span className="tool-switches">
@@ -117,6 +124,7 @@ export function ToolCall({ id, name, args, result, running, trailing }: { id: st
           ))}
       </details>
       {stepOpen && <div className="tool-attached-list"><AutoList group={stepOpen} /></div>}
+      {Started && name === START_WIRE && result && !result.isError && <Started callId={id} />}
     </>
   );
 }
@@ -171,18 +179,33 @@ function ToolOutput({ result }: { result: ToolResultPart }) {
   );
 }
 
-// What another agent did for an agents.ask call, or a script tool's steps: as it goes, then as kept
+// What a sub-agent running streams for the call `callId`, read from the live source: only this run renders
+// on each of its tokens, not the chat (sidepanel/agent-store). None without a source, or for no call.
+const NOTHING_STREAMED: LiveSegment[] = [];
+const NO_SOURCE = { subscribe: () => () => undefined, get: (): { subs?: Record<string, LiveSegment[]> } => ({}) };
+function useSubLive(callId: string | undefined): LiveSegment[] | undefined {
+  const source = useContext(LiveContext) ?? NO_SOURCE;
+  return useSyncExternalStore(source.subscribe, () => (callId === undefined ? undefined : source.get().subs?.[callId]));
+}
+
+// What another agent did for an agent.ask call, or a script tool's steps: as it goes, then as kept
 // with the result. An agent's first message, the task, is the call's arguments above.
 // A script's steps come as the panel's sub-agent events too, named after the tool.
 const NO_SUB_RUNS = {};
 // `keepOpen` (Settings → Display): left open once it ends, else it closes then.
 function SubAgentRun({ callId, agentRun, trace, running, keepOpen }: { callId: string; agentRun: boolean; trace?: SubTrace; running: boolean; keepOpen: boolean }) {
   const live = useContext(SubRunsContext)[callId];
-  const run = trace ? { agent: trace.agent, messages: trace.steps ? trace.messages : trace.messages.slice(1), live: [] } : live;
+  const streamed = usePacedSegments(useSubLive(trace ? undefined : callId) ?? NOTHING_STREAMED);
+  const run = trace ? { agent: trace.agent, messages: trace.steps ? trace.messages : trace.messages.slice(1), live: [] } : live && { ...live, live: streamed.length ? streamed : live.live };
   if (!run) return null;
+  return <SubRunView run={run} agentRun={agentRun} running={running} keepOpen={keepOpen} />;
+}
+
+// Another agent's run, or a script's steps: its messages, then what streams.
+export function SubRunView({ run, agentRun, running, keepOpen, className }: { run: SubRun; agentRun: boolean; running: boolean; keepOpen: boolean; className?: string }) {
   const results = toolResultsById(run.messages);
   return (
-    <details className="sub-agent" open={running || keepOpen || undefined}>
+    <details className={className ? `sub-agent ${className}` : 'sub-agent'} open={running || keepOpen || undefined}>
       <summary><Icon name={agentRun ? 'agent' : 'tool'} size={12} /> {run.agent}{running ? ' · working…' : ''}</summary>
       {/* Its own calls have no live runs of their own (those are the top-level calls'), and their ids
           are numbered apart: one may be this call's id, which would show this run inside itself, again

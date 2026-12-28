@@ -29,6 +29,25 @@ export type HastNode = { type: string; value?: string; tagName?: string; propert
 // The text of a node and all under it.
 export const textOf = (n: HastNode): string => n.value ?? (n.children ?? []).map(textOf).join('');
 
+// The colors of the code blocks last colored, by language and source: an answer that streams in is
+// rendered again on each piece of it, and every block already closed in it would be colored again, by
+// trying each language on it when it has none. Copies are handed out: what uses a tree may change it.
+export const CODE_COLORS_KEPT = 200;
+const colored = new Map<string, HastNode[]>();
+function colorsOf(lang: string | undefined, source: string): HastNode[] | undefined {
+  const key = `${lang ?? ''}\u0000${source}`;
+  let children = colored.get(key);
+  if (children) colored.delete(key); // the most recent last
+  else {
+    const tree = lang ? (lowlight.registered(lang) ? lowlight.highlight(lang, source) : undefined) : lowlight.highlightAuto(source);
+    if (!tree) return undefined;
+    children = tree.children;
+    if (colored.size >= CODE_COLORS_KEPT) colored.delete(colored.keys().next().value!);
+  }
+  colored.set(key, children);
+  return structuredClone(children);
+}
+
 // A rehype plugin: each code block (<pre><code>) gets the syntax colors of its fence's language,
 // or of the one detected when there is none; unknown languages stay plain.
 export function rehypeCodeColors() {
@@ -41,10 +60,9 @@ export function rehypeCodeColors() {
       }
       const classes = (code.properties?.className as string[] | undefined) ?? [];
       const lang = classes.find((c) => c.startsWith('language-'))?.slice('language-'.length);
-      const source = textOf(code);
-      const tree = lang ? (lowlight.registered(lang) ? lowlight.highlight(lang, source) : undefined) : lowlight.highlightAuto(source);
-      if (!tree) continue;
-      code.children = tree.children;
+      const children = colorsOf(lang, textOf(code));
+      if (!children) continue;
+      code.children = children;
       code.properties = { ...code.properties, className: [...classes, 'hljs'] };
     }
   };

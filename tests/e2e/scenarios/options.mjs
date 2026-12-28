@@ -1,7 +1,8 @@
+import fs from 'node:fs';
 // The options page: the skill and template editors, settings kept in sync.
-import { HOST, PORT, QUIET_MS, T, stored, waitFor } from '../lib.mjs';
+import { HELLO, HOST, PORT, QUIET_MS, T, stored, waitFor } from '../lib.mjs';
 import { recordClipboard, toolCount, unfoldPreview } from './helpers.mjs';
-import { BETWEEN, REJECT, RUN } from './tables.mjs';
+import { AFTER, BETWEEN, EXPECT, MODEL_OF, REJECT, RUN } from './tables.mjs';
 
 RUN['skill-editor'] = async ({ page, errors, ctx, extId, shop, action, model }) => {
   // Create a general skill from the options page; the model must see it in the catalog.
@@ -21,7 +22,7 @@ RUN['skill-editor'] = async ({ page, errors, ctx, extId, shop, action, model }) 
   await options.getByRole('navigation').getByRole('link', { name: 'Prompt preview', exact: true }).click();
   const preview = await unfoldPreview(options); // its sections start folded, as sent
   const templates = await preview.innerText().catch(() => '');
-  for (const want of ['Current web page', '{visible_elements}', 'browser__click', 'Visible page (refs from before may have changed)', 'Not executed: {reason}.']) {
+  for (const want of ['Current web page', '{visible_elements}', 'browser__click', 'Visible page (an element the page replaced has a new ref)', 'Not executed: {reason}.']) {
     if (!templates.includes(want)) errors.push(`prompt templates lack: ${want}`);
   }
   // Section toolbar: the JSON sent to the model, and collapsing.
@@ -123,6 +124,14 @@ RUN['template-editor'] = async ({ page, errors, ctx, extId, shop }) => {
   await waitFor(async () => shopTabs() === before, T.short);
   if (shopTabs() !== before) errors.push(`editor: the preview tab was not closed (${shopTabs()} vs ${before})`);
   await options.close();
+};
+
+// Saved, it matches the page: among the page bar's matches, with its view and what it found.
+AFTER['template-editor'] = async (page) => {
+  await page.getByRole('button', { name: /^Matches on this site: 1 site template/ }).click();
+  const said = (await page.getByRole('button', { name: /^Site template "my-template"/ }).innerText()).replace(/\s+/g, ' ');
+  if (!said.includes('my-template · main') || !said.includes('1 found')) throw new Error(`template row: ${said}`);
+  await page.keyboard.press('Escape');
 };
 
 RUN['options-sync'] = async ({ page, errors, ctx, extId, model }) => {
@@ -320,5 +329,71 @@ RUN['collections-io'] = async ({ errors, ctx, extId }) => {
   if (exported.skills?.map((x) => x.name).join() !== 'from-url') errors.push(`selected export: ${JSON.stringify(exported).slice(0, 200)}`);
   if (await on.isChecked()) errors.push('selecting switched it on');
   await options.getByRole('button', { name: 'Done' }).click();
+  await options.close();
+};
+
+// What's new (background/whats-new): nothing opened as the extension was installed; a version seen before that is older opens the page once, in a tab behind, as a window opens (one of
+// the moments it checks); the same version again opens nothing; switched off, nothing opens and the
+// version is still kept. Settings → About opens it by hand.
+MODEL_OF['whats-new'] = 'basic';
+EXPECT['whats-new'] = HELLO;
+RUN['whats-new'] = async ({ errors, ctx, extId, sw }) => {
+  const PAGE = `chrome-extension://${extId}/whats-new.html`;
+  const pages = () => ctx.pages().filter((p) => p.url().startsWith(PAGE));
+  const version = await sw.evaluate(() => chrome.runtime.getManifest().version);
+  const seen = () => sw.evaluate(async () => (await chrome.storage.local.get('whatsNewSeen')).whatsNewSeen);
+  // A window opened and closed: the worker checks as it opens.
+  const newWindow = async () => {
+    const id = await sw.evaluate(async () => (await chrome.windows.create({ url: 'about:blank' })).id);
+    await new Promise((r) => setTimeout(r, QUIET_MS));
+    return () => sw.evaluate((w) => chrome.windows.remove(w), id).catch(() => {});
+  };
+  const setOn = (on) => sw.evaluate(async (v) => {
+    const { settings } = await chrome.storage.local.get('settings');
+    await chrome.storage.local.set({ settings: { ...settings, whatsNew: v ? undefined : false } });
+  }, on);
+
+  // Installed (storage is seeded anew for each scenario since, so what install kept is in the unit tests).
+  if (pages().length) errors.push("what's new: opened on install");
+
+  await sw.evaluate(() => chrome.storage.local.set({ whatsNewSeen: { seen: '0.0.1' } }));
+  let close = await newWindow();
+  if (!(await waitFor(async () => pages().length === 1, T.short))) errors.push("what's new: not opened for a newer version");
+  else {
+    const [p] = pages();
+    const tab = await sw.evaluate(async (url) => (await chrome.tabs.query({ url: `${url}*` }))[0], PAGE);
+    if (tab?.active) errors.push("what's new: opened in front of the user's tab");
+    await p.getByRole('heading', { name: "What's new in Teseo" }).waitFor({ timeout: T.short }).catch(() => errors.push("what's new: no heading"));
+    if (!(await p.getByText('installed', { exact: true }).count())) errors.push("what's new: the installed version is not marked");
+    // A build from source is not a release's: what is not released yet shows (a release commit has none).
+    const unreleased = /^## Unreleased\s*$/m.test(fs.readFileSync(new URL('../../../CHANGELOG.md', import.meta.url), 'utf8'));
+    if (unreleased && !(await p.getByRole('heading', { name: /Not released yet/ }).count())) errors.push("what's new: no Unreleased section in a development build");
+    if (!(await p.locator('.whats-new-fold').count())) errors.push("what's new: no earlier versions");
+    await p.close();
+  }
+  if (JSON.stringify(await seen()) !== JSON.stringify({ seen: version })) errors.push(`what's new: kept ${JSON.stringify(await seen())}`);
+  await close();
+
+  // The same version: nothing more.
+  close = await newWindow();
+  if (pages().length) errors.push("what's new: opened again for the same version");
+  await close();
+
+  // Switched off: nothing opens, the version is kept.
+  await setOn(false);
+  await sw.evaluate(() => chrome.storage.local.set({ whatsNewSeen: { seen: '0.0.1' } }));
+  close = await newWindow();
+  if (pages().length) errors.push("what's new: opened while off");
+  if ((await seen())?.seen !== version) errors.push(`what's new: off did not keep the version (${JSON.stringify(await seen())})`);
+  await close();
+  await setOn(true);
+
+  // By hand, from Settings → About.
+  const options = await ctx.newPage();
+  await options.goto(`chrome-extension://${extId}/options.html#about`);
+  await options.getByRole('switch', { name: "Show what's new after an update" }).waitFor({ timeout: T.short }).catch(() => errors.push("what's new: no switch in About"));
+  await options.getByRole('button', { name: "What's new" }).click();
+  if (!(await waitFor(async () => pages().length === 1, T.short))) errors.push("what's new: About's button opened nothing");
+  for (const p of pages()) await p.close();
   await options.close();
 };

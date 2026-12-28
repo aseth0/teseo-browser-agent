@@ -17,7 +17,7 @@ Allow the site when the chat asks (or in **Settings → Website access**). Brows
 Web Store and `file:` pages cannot be read by any extension.
 
 **The model keeps asking before every click.**
-That is the default policy, *Ask before acting*. On a site you trust, choose **Allow on *site* → Always**, or set
+That is the default policy, *Ask before acting*. On a site you trust, choose **On this site ▾** beside **Allow** → **Always**, or set
 the policy in the selector under the conversation.
 
 **The model does not see something on the page.**

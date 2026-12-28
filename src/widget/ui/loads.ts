@@ -4,7 +4,7 @@
 // scrolled to): at most every WATCH_EVERY_MS, for WATCH_MS, each at most MAX_RERUNS times. One that
 // finds nothing, or whose values are not on the page, shows nothing.
 import { resolveVariable, structuredData } from '../../content/page-values';
-import { parseVariable } from '../../skills/variables';
+import { parseVariable } from '../../content/variables';
 import { runAction } from '../client';
 import { MAX_PAGE_VALUE } from '../protocol';
 import type { WidgetState } from './state';

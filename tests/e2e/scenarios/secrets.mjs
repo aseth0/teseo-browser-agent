@@ -1,6 +1,7 @@
-// The secrets (providers' keys, MCP sign-ins) are out of a content script's reach: neither in
-// storage.local nor in what its onChanged tells, also once the key is changed in Options; the
-// chat still sends the key.
+// The secrets (providers' keys, MCP sign-ins) are out of a content script's reach: never in storage.local,
+// which is closed to content scripts here (Chromium: background/page-values), neither to read nor to write,
+// nor in what its onChanged tells (nothing), also once the key is changed in Options; the chat still sends
+// the key.
 import { PORT, stored, storedSecret, T, waitFor } from '../lib.mjs';
 import { mock } from '../mock/state.mjs';
 import { CHECK, CUSTOM_TOOLS, PAGE_ACTIONS, RUN } from './tables.mjs';
@@ -51,8 +52,15 @@ RUN['secrets-isolated'] = async ({ page, errors, ctx, extId, sw }) => {
   if (!(await waitFor(async () => envKey(await storedSecret(options, 'settings')) === TYPED))) errors.push('the typed key was not saved to the secrets');
   await options.close();
 
-  const seen = await inWidget(`(async () => JSON.stringify([await chrome.storage.local.get(null), __seen]))()`);
-  if (!seen.includes('secretsRev')) errors.push('the content script was not told of the change at all (the check would prove nothing)');
+  // storage.local refused to the content script, to read and to write, and none of its changes told.
+  const refused = (call) => inWidget(`${call}.then(() => 'allowed', (e) => String(e?.message ?? e))`);
+  const read = await refused('chrome.storage.local.get(null)');
+  if (!/not allowed/i.test(read)) errors.push(`storage.local: a content script reads it (${read})`);
+  const wrote = await refused(`chrome.storage.local.set({ planted: '${WRITTEN}' })`);
+  if (!/not allowed/i.test(wrote)) errors.push(`storage.local: a content script writes it (${wrote})`);
+  if ((await stored(sw, 'planted')) !== undefined) errors.push('storage.local: what a content script wrote is there');
+  const seen = await inWidget(`JSON.stringify(__seen)`);
+  if (seen !== '[]') errors.push(`storage.local: a content script was told of its changes (${seen.slice(0, 200)})`);
   for (const key of [WRITTEN, TYPED]) if (seen.includes(key)) errors.push(`a content script can read the key ${key}`);
   // Its indexedDB is the page's: the extension's secrets are not there.
   const pageDbs = await inWidget(`indexedDB.databases().then((d) => d.map((x) => x.name))`);

@@ -1,6 +1,8 @@
 // Firefox's smoke run: loads dist/firefox-mv3 into a headless Firefox as a temporary add-on, points it
 // at the e2e's mock server, and checks that the build works there: it installs and its background runs,
 // the chat answers (in a tab and in the browser's sidebar) and reads a page, a script tool runs (QuickJS),
+// the page widget gets its values by message (its theme, followed; its place, kept across a reload), a key
+// set in Settings → Shortcuts works in a page and follows a change,
 // Settings and the popup render, and what Firefox lacks says so. Any error the extension's pages or
 // background log fails the run.
 // Usage: pnpm exec wxt build -b firefox --mv3 && node tests/e2e/firefox-smoke.mjs [check,check…] [--port N]
@@ -164,6 +166,11 @@ const CHECKS = {
     await options.waitFor(() => !!document.querySelector('ul[aria-label="This version leaves out"]'), undefined, T.short);
     const left = await options.evaluate(() => [...document.querySelectorAll('ul[aria-label="This version leaves out"] strong')].map((s) => s.textContent.trim()));
     if (left.join('|') !== LACKS.join('|')) problems.push(`About leaves out: ${left.join(', ')}`);
+    // What's new: the changelog's page renders here too (none opened on install: only this one is open).
+    const news = await ff.openExtensionPage('whats-new.html');
+    if (!(await news.waitFor(() => document.querySelector('h1')?.textContent === "What's new in Teseo" && !!document.querySelector('.whats-new-fold'), undefined, T.medium))) problems.push("what's new: not shown");
+    for (const e of unexpected(await ff.errors())) problems.push(`what's new: ${e}`);
+    await ff.closeTab(news.context);
     // In a tab of a section that works: Voice's "A tab's audio" (Firefox lacks it), Custom tools' sources (its
     // build leaves them out, core/build FIREFOX_LEAVES_OUT).
     for (const [id, tab] of [['#voice', "A tab's audio"], ['#custom-tools', '/^Sources/']]) {
@@ -174,6 +181,94 @@ const CHECKS = {
       } else problems.push(`${id}: no tabs`);
     }
     if (problems.length) throw new Error(problems.join(' | '));
+  },
+  // The page widget, whose values come by message (background/page-values; Firefox's storage.local stays open
+  // to content scripts, but they never use it): its theme shown and followed as Settings changes it, and its
+  // place moved by a real drag, kept for the site by the background and where it was after a reload.
+  async widget() {
+    const web = await seed('widget-storage-closed'); // an action on the shop, the look dark
+    const helper = await ff.openTab(`${ff.origin}/popup.html`, { select: false });
+    const registered = await waitFor(() => helper.evaluate(async () => (await browser.scripting.getRegisteredContentScripts()).some((c) => c.id === 'page-widget')), T.medium);
+    if (!registered) throw new Error('the widget is not registered');
+    const reload = () => ff.send('browsingContext.reload', { context: web.context, wait: 'complete' });
+    await reload(); // loaded before the widget was registered
+    const theme = () => web.evaluate(() => document.querySelector('ba-widget')?.dataset.theme ?? null);
+    if (!(await waitFor(async () => (await theme()) === 'dark', T.medium))) throw new Error(`no widget with the dark theme: ${await theme()}`);
+    await helper.evaluate(async () => {
+      const { settings } = await browser.storage.local.get('settings');
+      await browser.storage.local.set({ settings: { ...settings, appearance: { ...settings.appearance, mode: 'light' } } });
+    });
+    if (!(await waitFor(async () => (await theme()) === 'light', T.medium))) throw new Error(`the theme changed did not reach the widget: ${await theme()}`);
+    // Where the bubble is: the host's translate (widget/ui/bubble position), the bubble 44 px square from there.
+    const at = () => web.evaluate(() => {
+      const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(document.querySelector('ba-widget')?.style.transform ?? '');
+      return m ? [Number(m[1]), Number(m[2])] : null;
+    });
+    const before = await at();
+    if (!before) throw new Error('the bubble has no place on the page');
+    const [x, y] = [Math.round(before[0] + 22), Math.round(before[1] + 22)];
+    await ff.send('input.performActions', {
+      context: web.context,
+      actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [
+        { type: 'pointerMove', x, y },
+        { type: 'pointerDown', button: 0 },
+        ...[1, 2, 3, 4, 5, 6].map((i) => ({ type: 'pointerMove', x: x - 30 * i, y: y - 20 * i, duration: 20 })),
+        { type: 'pointerUp', button: 0 },
+      ] }],
+    });
+    const host = `localhost:${PORT}`;
+    const kept = () => helper.evaluate(async (site) => (await browser.storage.local.get('pageWidgetPlaces')).pageWidgetPlaces?.[site] ?? null, host);
+    if (!(await waitFor(async () => typeof (await kept())?.x === 'number', T.short))) throw new Error(`the place moved was not kept: ${JSON.stringify(await kept())}`);
+    const moved = await at();
+    if (!moved || Math.abs(moved[0] - before[0]) < 50) throw new Error(`not moved: ${before} → ${moved}`);
+    await reload();
+    let after = null;
+    const same = await waitFor(async () => {
+      after = await at();
+      return !!after && Math.abs(after[0] - moved[0]) < 2 && Math.abs(after[1] - moved[1]) < 2;
+    }, T.medium);
+    if (!same) throw new Error(`at ${after} after the reload, not ${moved}`);
+    if ((await theme()) !== 'light') throw new Error(`the theme after the reload: ${await theme()}`);
+    await helper.close();
+  },
+  // A key set in Settings → Shortcuts, pressed in a page (the page-keys script, its keys asked of the
+  // background: background/page-values): Show or hide the page widget, here hiding it, then, set to another
+  // key, the old one does nothing and the new one shows it again.
+  async 'page-keys'() {
+    const web = await seed('widget-storage-closed');
+    const helper = await ff.openTab(`${ff.origin}/popup.html`, { select: false });
+    const setKey = (code) => helper.evaluate((c) => browser.storage.local.set({ pageKeys: { 'toggle-page-widget': { code: c, ctrl: true, alt: true } } }), code);
+    await setKey('KeyY');
+    if (!(await waitFor(() => helper.evaluate(async () => (await browser.scripting.getRegisteredContentScripts()).some((c) => c.id === 'page-widget')), T.medium))) throw new Error('the widget is not registered');
+    await ff.send('browsingContext.reload', { context: web.context, wait: 'complete' });
+    const shown = () => web.evaluate(() => !!document.querySelector('ba-widget'));
+    if (!(await waitFor(shown, T.medium))) throw new Error('no widget on the shop');
+    // The test's sites are granted by the manifest, where the background does not register the script (only on
+    // the sites the user granted): put into the shop as the background puts it into open tabs.
+    await helper.evaluate(async () => {
+      const [tab] = await browser.tabs.query({ url: 'http://localhost/*' });
+      await browser.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['/page-keys.js'] });
+    });
+    await web.click('h1');
+    const press = (key) => ff.send('input.performActions', {
+      context: web.context,
+      actions: [{ type: 'key', id: 'keyboard', actions: [
+        { type: 'keyDown', value: '\uE009' }, { type: 'keyDown', value: '\uE00A' }, { type: 'keyDown', value: key },
+        { type: 'keyUp', value: key }, { type: 'keyUp', value: '\uE00A' }, { type: 'keyUp', value: '\uE009' },
+      ] }],
+    });
+    const hidden = () => helper.evaluate(async (site) => (await browser.storage.local.get('pageWidgetPlaces')).pageWidgetPlaces?.[site]?.hidden ?? null, `localhost:${PORT}`);
+    await press('y');
+    if (!(await waitFor(async () => !(await shown()) && (await hidden()) === true, T.short))) throw new Error(`the key did not hide the widget (shown: ${await shown()}, hidden: ${await hidden()})`);
+    // Set to another key: the page asks for the keys again.
+    await setKey('KeyU');
+    await web.settle();
+    await press('y');
+    await new Promise((r) => setTimeout(r, 1000));
+    if ((await shown()) || (await hidden()) !== true) throw new Error('the old key still acts');
+    await press('u');
+    if (!(await waitFor(async () => (await shown()) && (await hidden()) === false, T.medium))) throw new Error(`the new key did not show the widget (shown: ${await shown()}, hidden: ${await hidden()})`);
+    await helper.close();
   },
   // The toolbar button's popup, opened as a page: its tiles and lines, the floating chat and a tab's audio greyed with their mark.
   async popup() {

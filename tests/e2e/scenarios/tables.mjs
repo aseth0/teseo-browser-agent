@@ -25,6 +25,7 @@ export const AGENT_PROFILES = {}; // agents
 export const PAGE_ACTIONS = {}; // the page widget's actions
 export const APPEARANCE = {}; // Settings → Appearance
 export const COMPACTION = {}; // Settings → Compaction
+export const SESSION_STORE = {}; // Settings → Auto-inject → Session store
 export const CHAT_WINDOW = {}; // Settings → Appearance → Chat window
 export const WORD_BLACKLIST = {}; // Settings → Word blacklist: { config, entries }
 export const VOICE = {}; // Settings → Voice
@@ -34,4 +35,4 @@ export const SPEAK = {}; // Settings → Speak
 export const RUN = {};
 export const CHECK = {};
 // The page each scenario starts on (default: /shop.html).
-export const PAGES = { 'site-access': '/mm.html', 'limit-cut': '/big.html', 'webmcp-allow': '/webmcp.html', 'tool-groups': '/webmcp.html' };
+export const PAGES = { 'site-access': '/mm.html', 'limit-cut': '/big.html', 'webmcp-allow': '/webmcp.html', 'tool-groups': '/webmcp.html', 'session-attach': '/handbook.html', 'session-meaning': '/handbook.html' };

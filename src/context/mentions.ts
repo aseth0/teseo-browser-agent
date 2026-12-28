@@ -1,7 +1,6 @@
 // Reads the site mentions of a message (templates/mentions) for the background: each from a tab of
 // its site (the active one, another open one, or its fixed URL opened in a background tab and closed),
 // asking the user for access to the site when needed.
-import { browser } from 'wxt/browser';
 import { limit } from '../core/limits';
 import type { ContextItem } from '../core/messages';
 import type { AccessRequest } from '../core/types';
@@ -9,7 +8,7 @@ import { accessRequest, hasAccess } from '../page/access';
 import { type BackgroundTabOptions, inBackgroundTab, LOAD_TIMEOUT_MS } from '../page/background-tab';
 import { waitForLoad } from '../page/bridge';
 import { isRestrictedUrl } from '../page/permissions';
-import type { TemplateRun } from '../templates/liquid';
+import type { TemplateRun } from '../content/liquid';
 import { sleep } from '../core/util';
 import { MENTION_FAILED_SOURCE, MENTION_SOURCE } from './sources';
 import { fixedUrl, mentionFailed, mentionMessage, pickTab, sentMentions, type Mention, type MentionSource } from '../templates/mentions';
@@ -17,6 +16,7 @@ import { pickView, templateFound, urlPath } from '../templates/render';
 import type { PageTemplate, TemplateView } from '../templates/types';
 import { runView } from '../templates/run';
 import { errorText } from '../core/errors';
+import { webTabs } from '../browser/web-tabs';
 import type { WebSearchSettings } from '../storage/settings-types';
 
 // How long a background tab is given to show what the view reads, after it loads.
@@ -67,7 +67,7 @@ const failure = (m: Mention) =>
 // One mention: the tab, the view for it, and its run. Throws why it cannot be read.
 async function readMention(t: PageTemplate, viewName: string | undefined, deps: MentionDeps): Promise<{ view: TemplateView; run: TemplateRun; from: MentionSource }> {
   const named = viewName === undefined ? undefined : t.views.find((v) => v.name === viewName);
-  const tab = pickTab(t, await browser.tabs.query({ windowType: 'normal' }), deps.activeTabId, named);
+  const tab = pickTab(t, await webTabs(), deps.activeTabId, named);
   if (tab?.id !== undefined && tab.url) {
     const view = named ?? pickView(t, tab.url)?.view;
     if (!view) throw new Error(`no view of ${t.name} matches ${urlPath(tab.url)}`);

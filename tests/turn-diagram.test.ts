@@ -51,7 +51,7 @@ describe('turnDiagramOf', () => {
     think('I should open the list', [{ id: 'c1', name: 'browser.open' }, { id: 'c2', name: 'shell.run' }]),
     result('c1', 'ok'),
     result('c2', 'not allowed', { isError: true }),
-    think('Ask a reviewer', [{ id: 'c3', name: 'agents.ask' }]),
+    think('Ask a reviewer', [{ id: 'c3', name: 'agent.ask' }]),
     result('c3', 'Not reversible', {
       trace: { agent: 'Reviewer', messages: [think('read it', [{ id: 's1', name: 'browser.read_page' }]), result('s1', 'page')] },
     }),
@@ -74,7 +74,7 @@ describe('turnDiagramOf', () => {
       'A->>T: shell.run',
       'T--xA: ✗ not allowed',
       'Note over A: 💭 Ask a reviewer',
-      'A->>S1: agents.ask',
+      'A->>S1: agent.ask',
       'activate S1',
       'Note over S1: 💭 read it',
       'S1->>T: browser.read_page',
@@ -115,7 +115,7 @@ describe('the other kinds', () => {
     timed(think('open it', [{ id: 'c1', name: 'browser__find' }, { id: 'c2', name: 'browser__find' }]), 1500, 1200),
     result('c1', 'ok'),
     result('c2', 'bad', { isError: true }),
-    timed(think('ask', [{ id: 'c3', name: 'agents__ask' }]), 3000, 1000),
+    timed(think('ask', [{ id: 'c3', name: 'agent__ask' }]), 3000, 1000),
     result('c3', 'Done', { trace: { agent: 'Reviewer', messages: [think('read', [{ id: 's1', name: 'browser__read_page' }]), result('s1', 'page')] } }),
     timed(say('The answer'), 4200, 900),
   ];
@@ -151,14 +151,14 @@ describe('the other kinds', () => {
       'section Tools and page',
       'Reading the page :b0, 0, 300',
       'browser__find, browser__find :b1, 1500, 2000',
-      'agents__ask :b2, 3000, 3300',
+      'agent__ask :b2, 3000, 3300',
     ]);
     expect(texts(render(source).svg)).toContain('Model 3 · text · 0.9 s');
   });
 
   it('draws the tokens by model call', () => {
     const { source = '' } = turnDiagramOf('pie', input);
-    expect(source).toContain('"Call 2 → agents__ask" : 1050');
+    expect(source).toContain('"Call 2 → agent__ask" : 1050');
     expect(texts(render(source).svg)).toContain('Call 3 → text');
   });
 

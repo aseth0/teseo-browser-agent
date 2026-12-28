@@ -1,11 +1,12 @@
 // What a compaction did (context/compaction), in words: for the chat's divider and mark, and the Layers view.
 import type { Compaction } from '../../core/types';
+import { plural } from '../../core/util';
 
 // What a compaction did, in a line: the turns, the messages of the latest trimmed too, the
 // conversation's tokens before and after, whether summarized, and how short of its target it fell.
 export function compactionLabel(c: Compaction): string {
   const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
-  const what = [c.turns && `${c.turns} ${c.turns === 1 ? 'turn' : 'turns'}`, c.inner && `${c.inner} older ${c.inner === 1 ? 'message' : 'messages'} in its turn`].filter(Boolean).join(' + ');
+  const what = [c.turns && plural(c.turns, 'turn'), c.inner && `${c.inner} older ${c.inner === 1 ? 'message' : 'messages'} in its turn`].filter(Boolean).join(' + ');
   return `${what} · ~${k(c.before)} → ~${k(c.after)} tokens${c.summary ? ' · summarized' : ''}${c.short ? ` · still ${c.short.percent}%` : ''}`;
 }
 

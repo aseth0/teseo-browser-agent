@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Tool } from '../src/core/types';
+import type { CallSeen, Tool } from '../src/core/types';
 import { authorize, type Answer, type Decision, type PolicyDeps } from '../src/policy/engine';
 import type { SitePolicy } from '../src/policy/store';
 import { TOOL_SETTINGS } from './helpers';
+import { text } from '../src/core/model-texts';
 
 const ctx = { settings: TOOL_SETTINGS, tabId: 1, signal: new AbortController().signal };
 
@@ -23,7 +24,7 @@ function deps(policies: Record<string, SitePolicy> = {}, decision: Decision = 'a
     getPolicy: vi.fn(async (host: string) => policies[host] ?? 'ask'),
     setPolicy: vi.fn(async () => {}),
     tabUrl: vi.fn(async (tabId?: number) => (tabId === undefined ? undefined : TAB_URLS[tabId])),
-    confirm: vi.fn(async () => ({ decision, comment })),
+    confirm: vi.fn(async (_req: Parameters<PolicyDeps['confirm']>[0]) => ({ decision, comment })),
   } satisfies PolicyDeps;
   return d;
 }
@@ -38,7 +39,7 @@ describe('authorize', () => {
   it('asks by default, with the summary and the host of the current tab', async () => {
     const d = deps();
     expect(await authorize(d, tool('write'), {}, ctx)).toEqual({ approvedHost: 'shop.test' });
-    expect(d.confirm).toHaveBeenCalledWith({ summary: 'Click button "Buy now"', host: 'shop.test' });
+    expect(d.confirm).toHaveBeenCalledWith({ tool: 'browser.click', summary: 'Click button "Buy now"', host: 'shop.test' });
   });
 
   it('reports a denial so the model can adapt', async () => {
@@ -64,6 +65,19 @@ describe('authorize', () => {
     const d = deps({}, 'session');
     expect(await authorize(d, tool('write'), {}, ctx)).toEqual({ approvedHost: 'shop.test' });
     expect(d.setPolicy).toHaveBeenCalledWith('shop.test', 'auto', 'conversation');
+  });
+
+  it('a write confirmed every time (asksEachTime) asks on auto sites too, for that call alone; read-only still refuses it', async () => {
+    const attach: Tool = { ...tool('write'), name: 'browser.attach_file', asksEachTime: true };
+    for (const policy of ['auto', 'ask'] as const) {
+      const d = deps({ 'shop.test': policy }, 'always');
+      expect(await authorize(d, attach, {}, ctx)).toEqual({ approvedHost: 'shop.test' });
+      expect(d.confirm).toHaveBeenCalledWith({ tool: 'browser.attach_file', summary: 'Click button "Buy now"', host: 'shop.test', once: true });
+      expect(d.setPolicy).not.toHaveBeenCalled(); // "always" from the card is this call only
+    }
+    const ro = deps({ 'shop.test': 'read-only' });
+    expect((await authorize(ro, attach, {}, ctx)).refused).toBeTruthy();
+    expect(ro.confirm).not.toHaveBeenCalled();
   });
 
   it('auto sites run without asking; read-only sites refuse', async () => {
@@ -104,12 +118,110 @@ describe('authorize calls on another tab', () => {
     expect(await authorize(deps({}, 'deny'), tool('read', undefined, onTab), { tabId: 2 }, ctx)).toEqual({ refused: 'the user denied this action' });
   });
 
+  // Allowing a read never lets the agent act on the site: no policy is kept, whatever the card answers.
+  it('a read allowed on another tab is that call alone: the card offers no site policy, and none is kept', async () => {
+    for (const decision of ['allow', 'session', 'always'] as Decision[]) {
+      const d = deps({}, decision);
+      const seen: CallSeen = {};
+      expect(await authorize(d, tool('read', undefined, onTab), { tabId: 2 }, ctx, seen), decision).toEqual({});
+      expect(d.confirm, decision).toHaveBeenCalledWith(expect.objectContaining({ host: 'mail.test', once: true }));
+      expect(d.setPolicy, decision).not.toHaveBeenCalled();
+      expect(seen.asked, decision).toBe('allow');
+    }
+  });
+
+  it('a write on another tab still offers the site policy, and keeps the one chosen', async () => {
+    const d = deps({}, 'always');
+    await authorize(d, tool('write', undefined, onTab), { tabId: 2 }, ctx);
+    expect(d.confirm.mock.calls[0]![0]).not.toHaveProperty('once');
+    expect(d.setPolicy).toHaveBeenCalledWith('mail.test', 'auto', 'site');
+  });
+
   it('a read on another tab runs without asking when its site is auto or read-only', async () => {
     for (const policy of ['auto', 'read-only'] as SitePolicy[]) {
       const d = deps({ 'mail.test': policy });
       expect(await authorize(d, tool('read', undefined, onTab), { tabId: 2 }, ctx)).toEqual({});
       expect(d.confirm).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('authorize with "read freely"', () => {
+  const onTab = (args: unknown) => (args as { tabId?: number }).tabId;
+
+  it('the card of a read on another tab offers it, and choosing it sets the site to read freely', async () => {
+    const d = deps({}, 'reads');
+    const seen: CallSeen = {};
+    expect(await authorize(d, tool('read', undefined, onTab), { tabId: 2 }, ctx, seen)).toEqual({});
+    expect(d.confirm).toHaveBeenCalledWith(expect.objectContaining({ host: 'mail.test', once: true, reads: true }));
+    expect(d.setPolicy).toHaveBeenCalledWith('mail.test', 'read-freely', 'site');
+    expect(seen.asked).toBe('reads');
+  });
+
+  it('with it, a read on another tab does not ask', async () => {
+    const d = deps({ 'mail.test': 'read-freely' });
+    expect(await authorize(d, tool('read', undefined, onTab), { tabId: 2 }, ctx)).toEqual({});
+    expect(await authorize(d, tool('read', undefined, onTab), { tabId: 2 }, ctx)).toEqual({});
+    expect(d.confirm).not.toHaveBeenCalled();
+  });
+
+  it('with it, a write still asks, offering the site policies as under "ask"', async () => {
+    for (const tabId of [2, 1]) {
+      const d = deps({ 'mail.test': 'read-freely', 'shop.test': 'read-freely' }, 'always');
+      const host = tabId === 2 ? 'mail.test' : 'shop.test';
+      expect(await authorize(d, tool('write', undefined, onTab), { tabId }, ctx)).toEqual({ approvedHost: host });
+      const asked = d.confirm.mock.calls[0]![0];
+      expect(asked).toMatchObject({ host });
+      expect(asked).not.toHaveProperty('once');
+      expect(asked).not.toHaveProperty('reads');
+      expect(d.setPolicy).toHaveBeenCalledWith(host, 'auto', 'site');
+    }
+  });
+
+  it('is not offered, nor kept if answered, where the card is not of a read on another tab', async () => {
+    // A write's card: "reads" is only this call.
+    const write = deps({}, 'reads');
+    await authorize(write, tool('write'), {}, ctx);
+    expect(write.confirm.mock.calls[0]![0]).not.toHaveProperty('reads');
+    expect(write.setPolicy).not.toHaveBeenCalled();
+    // A read confirmed every time keeps asking, under read freely too, with no site policy to offer.
+    const each: Tool = { ...tool('read', undefined, onTab), asksEachTime: true };
+    const d = deps({ 'mail.test': 'read-freely' }, 'reads');
+    await authorize(d, each, { tabId: 2 }, ctx);
+    expect(d.confirm).toHaveBeenCalledWith(expect.not.objectContaining({ reads: true }));
+    expect(d.setPolicy).not.toHaveBeenCalled();
+    // A tool that always asks: no host, no policy.
+    const always: Tool = { ...tool('read', undefined, onTab), alwaysAsk: true };
+    const a = deps({ 'mail.test': 'read-freely' }, 'reads');
+    await authorize(a, always, { tabId: 2 }, ctx);
+    expect(a.confirm).toHaveBeenCalledWith(expect.objectContaining({ host: '' }));
+    expect(a.setPolicy).not.toHaveBeenCalled();
+  });
+
+  it('does not reach a site\'s plain http pages, as "auto" does not', async () => {
+    const d = deps({ 'shop.test': 'read-freely' });
+    await authorize(d, tool('read', undefined, onTab), { tabId: 3 }, ctx);
+    expect(d.confirm).toHaveBeenCalledWith(expect.objectContaining({ host: 'shop.test' }));
+  });
+
+  it('holds an agent to its sites all the same', async () => {
+    const d = { ...deps({ 'mail.test': 'read-freely' }), agent: { name: 'Shop', allows: (host: string) => host === 'shop.test' } };
+    expect(await authorize(d, tool('read', undefined, onTab), { tabId: 2 }, ctx)).toMatchObject({ refused: expect.any(String) });
+    expect(d.confirm).not.toHaveBeenCalled();
+  });
+
+  it('leaves the other levels as they were', async () => {
+    // ask: a read on another tab asks; auto and read-only: it runs; writes: ask, act, refused.
+    const ask = deps();
+    await authorize(ask, tool('read', undefined, onTab), { tabId: 2 }, ctx);
+    expect(ask.confirm).toHaveBeenCalledTimes(1);
+    const auto = deps({ 'mail.test': 'auto' });
+    expect(await authorize(auto, tool('write', undefined, onTab), { tabId: 2 }, ctx)).toEqual({ approvedHost: 'mail.test' });
+    expect(auto.confirm).not.toHaveBeenCalled();
+    expect(await authorize(deps({ 'mail.test': 'read-only' }), tool('write', undefined, onTab), { tabId: 2 }, ctx)).toMatchObject({ refused: expect.any(String) });
+    const asked = deps({}, 'session');
+    await authorize(asked, tool('write', undefined, onTab), { tabId: 2 }, ctx);
+    expect(asked.setPolicy).toHaveBeenCalledWith('mail.test', 'auto', 'conversation');
   });
 });
 
@@ -142,7 +254,7 @@ describe('authorize read tools that ask for some calls', () => {
   it('confirms those calls without a host, whatever the site policy, and lets the others through', async () => {
     const d = deps({ 'shop.test': 'auto' });
     expect(await authorize(d, readFull, { full: true }, ctx)).toEqual({});
-    expect(d.confirm).toHaveBeenCalledWith({ summary: 'Read a conversation in full', host: '' });
+    expect(d.confirm).toHaveBeenCalledWith({ tool: 'history.read', summary: 'Read a conversation in full', host: '' });
     expect(await authorize(deps({}, 'deny'), readFull, { full: true }, ctx)).toEqual({ refused: 'the user denied this action' });
     const quiet = deps();
     expect(await authorize(quiet, readFull, { id: 'x' }, ctx)).toEqual({});
@@ -157,7 +269,7 @@ describe('authorize tools that always ask', () => {
     for (const policy of ['auto', 'read-only'] as SitePolicy[]) {
       const d = deps({ 'shop.test': policy });
       expect(await authorize(d, saveSkill, {}, ctx)).toEqual({});
-      expect(d.confirm).toHaveBeenCalledWith({ summary: 'Save the skill "x"', host: '' });
+      expect(d.confirm).toHaveBeenCalledWith({ tool: 'skills.save', summary: 'Save the skill "x"', host: '' });
       expect(d.setPolicy).not.toHaveBeenCalled();
     }
     expect(await authorize(deps({ 'shop.test': 'auto' }, 'deny'), saveSkill, {}, ctx)).toEqual({ refused: 'the user denied this action' });
@@ -191,6 +303,24 @@ describe('authorize a save the user edited', () => {
   it('asks again, saying why, with their values, when the edited one cannot be saved', async () => {
     const d = answering({ decision: 'allow', edits: { description: '' } }, { decision: 'allow', edits: { description: 'Fixed' } });
     expect(await authorize(d, save, {}, ctx)).toMatchObject({ args: { description: 'Fixed' } });
-    expect(d.confirm).toHaveBeenNthCalledWith(2, { summary: 'Save the skill "x"', details, host: '', problem: 'Not saved:\n- Give a description.', edited: { description: '' } });
+    expect(d.confirm).toHaveBeenNthCalledWith(2, { tool: 'skills.save', summary: 'Save the skill "x"', details, host: '', problem: 'Not saved:\n- Give a description.', edited: { description: '' } });
+  });
+});
+
+describe('what a conversation kept, read by an agent held to its sites', () => {
+  it('is read with no tab, on no site: a cut result read on, the session references', async () => {
+    const { readMoreTool } = await import('../src/tools/read-more');
+    const { sessionTools } = await import('../src/tools/session-tools');
+    const held = { ...deps(), agent: { name: 'jira', allows: async () => false } };
+    for (const t of [readMoreTool(), ...sessionTools()]) {
+      // Allowed, with the agent's sites for a tool that shows what is open on others (browser.list_tabs).
+      expect(await authorize(held, t, {}, { ...ctx, tabId: undefined })).toEqual({ onlySites: held.agent.allows });
+    }
+    // Browser, held to no site, gets none.
+    expect(await authorize(deps(), readMoreTool(), {}, { ...ctx, tabId: undefined })).toEqual({});
+    // A tool of a page is still refused there.
+    // With no tab at all it is told so; on a page that is not its own, that the site is not its own.
+    expect((await authorize(held, tool('read'), {}, { ...ctx, tabId: undefined })).refused).toBe(text('error.no_active_tab'));
+    expect((await authorize(held, tool('read'), {}, ctx)).refused).toContain('jira');
   });
 });

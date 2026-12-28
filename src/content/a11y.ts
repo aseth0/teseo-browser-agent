@@ -6,25 +6,34 @@
 //   textbox "Search" [ref_7] value=""
 //   - ### [Basic](/plans/basic) [ref_8] · 9 € a month · button "Choose" [ref_9]
 import { collapseSpaces, fold } from '../core/util';
-import { HIDDEN } from '../recording/recording';
+import { HIDDEN } from './secret-shapes';
+import { secretField } from './secret-field';
 import { beginAriaCaches, endAriaCaches } from '../vendor/playwright/roleUtils';
-import { clipName, INTERACTIVE, isDisabled, isHidden, NAME_FROM_CONTENT, nameOf, quote, roleOf, SKIP_TAGS, textOf } from './a11y-names';
+import { clipName, describeElement, INTERACTIVE, isDisabled, isHidden, NAME_FROM_CONTENT, nameOf, quote, roleOf, SKIP_TAGS, textOf } from './a11y-names';
 import { childrenOf, isSvg, svgForeignObjects } from './dom-tree';
+import { EDITOR_ROOTS, editorInfo, fieldNote, otherSiteFrame } from './code-editor';
+
+const VALUE_CHARS = 60; // of a field's value, in the outline
 
 // A store per document. Its refs carry a short token of their own (ref_k3x_12): a ref read before a
 // navigation does not name an element of the next page, it is refused as gone.
 export class RefStore {
   private byRef = new Map<string, WeakRef<Element>>();
   private byEl = new WeakMap<Element, string>();
+  // What each ref named when it was handed out (button "Save"), kept after its element is gone: what a
+  // ref that no longer resolves was.
+  private labels = new Map<string, string>();
   private next = 1;
   private readonly token = Math.floor(36 ** 2 + Math.random() * (36 ** 3 - 36 ** 2)).toString(36); // 3 characters
 
-  refFor(el: Element): string {
+  // label: the element as the snapshot writes it (role "name"); worked out here when not given.
+  refFor(el: Element, label?: string): string {
     let ref = this.byEl.get(el);
     if (!ref) {
       ref = `ref_${this.token}_${this.next++}`;
       this.byEl.set(el, ref);
       this.byRef.set(ref, new WeakRef(el));
+      this.labels.set(ref, label ?? describeElement(el));
     }
     return ref;
   }
@@ -37,6 +46,48 @@ export class RefStore {
     }
     return el;
   }
+
+  // A ref as a model wrote it: also within its brackets, or without its "ref_" (models often leave it
+  // out: the argument it goes in is named ref too).
+  resolve(written: string): Element | undefined {
+    return this.get(refWritten(written));
+  }
+
+  // Why a written ref does not resolve, and what to use instead: for the model.
+  whyNot(written: string, doc: Document): string {
+    const shown = written.trim();
+    const ref = refWritten(written);
+    const token = /^ref_([a-z0-9]{3})_\d+$/.exec(ref)?.[1];
+    if (!token) return `${shown} is not a ref: write one as the page shows it, e.g. ref_${this.token}_12.`;
+    if (token !== this.token) return `${shown} is from a page read before this one was loaded: use the refs of the page as it is now (the latest result, or read it again).`;
+    const was = this.labels.get(ref);
+    if (!was) return `${shown} is not a ref of this page: use one the page shows (read it again to see them).`;
+    const now = this.sameAs(was, doc).map((el) => this.refFor(el, was));
+    return `${shown} was ${was}, which the page has removed or replaced. ` + (now.length ? `The page now has ${was} as ${now.join(', ')}.` : 'Read the page again to find what took its place.');
+  }
+
+  // The elements on the page now described as label is, at most `most`.
+  private sameAs(label: string, doc: Document, most = 3): Element[] {
+    const role = label.split(' ')[0];
+    const found: Element[] = [];
+    beginAriaCaches();
+    try {
+      for (const el of doc.querySelectorAll('*')) {
+        if ((roleOf(el) ?? el.tagName.toLowerCase()) !== role || isHidden(el) || describeElement(el) !== label) continue;
+        found.push(el);
+        if (found.length >= most) break;
+      }
+    } finally {
+      endAriaCaches();
+    }
+    return found;
+  }
+}
+
+// The ref a model meant: [ref_k3x_12] and k3x_12 are read as ref_k3x_12.
+export function refWritten(written: string): string {
+  const ref = written.trim().replace(/^\[(.*)\]$/, '$1').trim();
+  return /^[a-z0-9]{3}_\d+$/.test(ref) ? `ref_${ref}` : ref;
 }
 
 interface SnapshotOptions {
@@ -72,10 +123,20 @@ function attrsOf(el: Element, role: string): string {
     out.push(checked ? 'checked' : 'unchecked');
   }
   if (role === 'textbox' || role === 'searchbox' || role === 'spinbutton') {
-    const isPassword = el.getAttribute('type') === 'password';
-    const value = 'value' in el ? String((el as HTMLInputElement).value) : textOf(el);
-    out.push(`value=${quote(isPassword && value ? HIDDEN : clipName(value, 60))}`);
+    // A code editor's input holds little or none of its text: what it is and its size instead.
+    const root = el.closest(EDITOR_ROOTS);
+    const editor = root ? editorInfo(root) : undefined;
+    if (editor) out.push(fieldNote('editor', editor.lib, editor.lines));
+    else {
+      const value = 'value' in el ? String((el as HTMLInputElement).value) : textOf(el);
+      // A secret field's value is never read (content/secret-field).
+      const secret = !!value && secretField(el);
+      out.push(`value=${quote(secret ? HIDDEN : clipName(value, VALUE_CHARS))}`);
+      // A textarea's text cut here: how long it is, to read it whole.
+      if (!secret && el.tagName === 'TEXTAREA' && (value.length > VALUE_CHARS || value.includes('\n'))) out.push(fieldNote('long', value.split('\n').length, value.length));
+    }
   }
+  if (role === 'iframe' && otherSiteFrame(el)) out.push(fieldNote('frame'));
   if (role === 'combobox' && el.tagName === 'SELECT') {
     const sel = el as HTMLSelectElement;
     out.push(`value=${quote(clipName(collapseSpaces(sel.selectedOptions[0]?.textContent), 60))}`);
@@ -263,7 +324,7 @@ function walkSnapshot(doc: Document, refs: RefStore, opts: SnapshotOptions): Sna
       const node: TreeNode = {
         role,
         name,
-        ...(interactive && { ref: refs.refFor(el) }),
+        ...(interactive && { ref: refs.refFor(el, `${role}${name ? ' ' + quote(name) : ''}`) }),
         ...(role === 'link' && { href: hrefOf(el, origin) }),
         ...(role === 'heading' && { level: headingLevel(el) }),
         attrs: attrsOf(el, role),
@@ -272,10 +333,10 @@ function walkSnapshot(doc: Document, refs: RefStore, opts: SnapshotOptions): Sna
       };
       const childInItem = inItem || role === 'listitem' || role === 'row';
       // A heading is named by its text, but a link or a button in it is still there to act on. The other
-      // roles named by their content, and a <select> (its value is shown; its options would be noise,
-      // e.g. 200 countries), are not gone into.
+      // roles named by their content, a <select> (its value is shown; its options would be noise,
+      // e.g. 200 countries) and a <textarea> (its text is its value, shown above, or hidden), are not gone into.
       if (role === 'heading') for (const c of childrenOf(el)) walk(c, depth + 1, node.children, childInItem, true);
-      else if (!NAME_FROM_CONTENT.has(role) && el.tagName !== 'SELECT') {
+      else if (!NAME_FROM_CONTENT.has(role) && el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA') {
         if (textMax && !inName) pushOwnText(el, node.children, textMax);
         for (const c of childrenOf(el)) walk(c, depth + 1, node.children, childInItem, inName);
       }

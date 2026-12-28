@@ -1,6 +1,6 @@
 // An element's role and accessible name, as the snapshot (content/a11y) and find_in_dom
 // (content/dom-find) show it.
-import { collapseSpaces } from '../core/util';
+import { collapseSpaces, ellipsis } from '../core/util';
 import { getAriaDisabled, getAriaLabelledByElements, getElementAccessibleName, getElementContentText, isElementHiddenForAria } from '../vendor/playwright/roleUtils';
 import { childrenOf, isSvg, svgForeignObjects } from './dom-tree';
 
@@ -68,7 +68,7 @@ export function roleOf(el: Element): string | null {
 // An accessible name is cut to this many characters.
 const NAME_CHARS = 100;
 
-export const clipName = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+export const clipName = (s: string, n: number) => ellipsis(s, n, { total: true });
 export const quote = (s: string) => JSON.stringify(s);
 
 export function textOf(el: Element): string {

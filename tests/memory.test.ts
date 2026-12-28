@@ -35,6 +35,7 @@ beforeEach(() => {
 
 describe('the items of the open site, by what you wrote', () => {
   const HOST = 'shop.example.com';
+  const PAGE = `https://${HOST}/`;
   const site = (id: string, title: string, body: string, change: Partial<MemoryItem> = {}) => item(id, { domains: ['example.com'], title, text: body, ...change });
   const match = (typed: string, change: Partial<SiteMatch> = {}): SiteMatch => ({ typed, threshold: 60, searches: true, ...change });
   const said = (items: { text: string }[]) => items.map((i) => stripMarks(i.text)).join('\n');
@@ -45,7 +46,7 @@ describe('the items of the open site, by what you wrote', () => {
   const items = [pinned, filters, tax, item('m-any', { text: 'Grafana lives elsewhere', pinned: true })];
 
   it('pinned whole, what your message matches whole, the rest by title', () => {
-    const got = memorySiteItems(items, HOST, [], match('where are the filters'));
+    const got = memorySiteItems(items, PAGE, [], match('where are the filters'));
     expect(got.map((i) => i.source)).toEqual([`memory:${HOST}`, memoryIndexSource(HOST, ['Prices'])]);
     expect(said(got)).toBe(
       `<memory site="${HOST}">\n- [m-pin] Account: Use the staging account.\n- [m-fil] Filters: The filters are in the side menu.\n</memory>\n` +
@@ -54,11 +55,11 @@ describe('the items of the open site, by what you wrote', () => {
   });
 
   it('what does not share a word stays known to the model, by its title', () => {
-    expect(said(memorySiteItems(items, HOST, [], match('find cheap flights')))).toContain('- m-fil: Filters');
+    expect(said(memorySiteItems(items, PAGE, [], match('find cheap flights')))).toContain('- m-fil: Filters');
   });
 
   it('an empty message (only attachments): only the pinned whole', () => {
-    const got = said(memorySiteItems(items, HOST, [], match('')));
+    const got = said(memorySiteItems(items, PAGE, [], match('')));
     expect(got).toContain('- [m-pin] Account');
     expect(got).toContain('- m-tax: Prices\n- m-fil: Filters');
     expect(got).not.toContain('side menu');
@@ -66,14 +67,14 @@ describe('the items of the open site, by what you wrote', () => {
 
   it('a message naming the site matches no item by its domains', () => {
     for (const typed of ['open example.com please', `go to https://${HOST}/cart`, 'OPEN EXAMPLE.COM']) {
-      const got = said(memorySiteItems(items, HOST, [], match(typed)));
+      const got = said(memorySiteItems(items, PAGE, [], match(typed)));
       expect(got).not.toContain('side menu');
       expect(got).not.toContain('without tax'); // "com" would find its "come"
     }
     // Nor by the site's name in the item's own text.
     const named = site('m-nam', 'Delivery', 'example.com delivers on Fridays.');
-    expect(said(memorySiteItems([named], HOST, [], match('open example.com please')))).not.toContain('delivers');
-    expect(said(memorySiteItems([named], HOST, [], match('when does example.com deliver on fridays')))).toContain('delivers on Fridays');
+    expect(said(memorySiteItems([named], PAGE, [], match('open example.com please')))).not.toContain('delivers');
+    expect(said(memorySiteItems([named], PAGE, [], match('when does example.com deliver on fridays')))).toContain('delivers on Fridays');
   });
 
   it('how rare a word is comes from all the items, not the site\'s few', () => {
@@ -84,64 +85,64 @@ describe('the items of the open site, by what you wrote', () => {
     const alone = siteMemoryMatches([box], [box], typed, HOST)[0]!.match;
     expect(alone).toBeGreaterThanOrEqual(0.6);
     expect(siteMemoryMatches([box], [box, ...others], typed, HOST)[0]!.match).toBeLessThan(alone / 2);
-    expect(said(memorySiteItems([box, ...others], HOST, [], match(typed)))).not.toContain('at the top');
+    expect(said(memorySiteItems([box, ...others], PAGE, [], match(typed)))).not.toContain('at the top');
     // And it uses the match it is given.
-    expect(said(memorySiteItems([box, ...others], HOST, [], match(typed, { threshold: 10 })))).toContain('at the top');
+    expect(said(memorySiteItems([box, ...others], PAGE, [], match(typed, { threshold: 10 })))).toContain('at the top');
   });
 
   it('a message mostly of words no item has: the one in common is no full match', () => {
     const typed = 'Necesito que revises los filters de la tienda y me digas qué recomiendas para hoy';
     expect(siteMemoryMatches(items.slice(0, 3), items, typed, HOST)[0]!.match).toBeLessThan(0.6);
-    expect(said(memorySiteItems(items, HOST, [], match(typed)))).not.toContain('side menu');
-    expect(said(memorySiteItems(items, HOST, [], match('the filters, side menu')))).toContain('side menu');
+    expect(said(memorySiteItems(items, PAGE, [], match(typed)))).not.toContain('side menu');
+    expect(said(memorySiteItems(items, PAGE, [], match('the filters, side menu')))).toContain('side menu');
   });
 
   it('an index line goes once, and the item whole once a later message matches it', () => {
-    const first = memorySiteItems(items, HOST, [], match('hello'));
+    const first = memorySiteItems(items, PAGE, [], match('hello'));
     const history = asHistory(first);
-    expect(memorySiteItems(items, HOST, history, match('hello again'))).toEqual([]);
-    const later = memorySiteItems(items, HOST, history, match('where are the filters'));
+    expect(memorySiteItems(items, PAGE, history, match('hello again'))).toEqual([]);
+    const later = memorySiteItems(items, PAGE, history, match('where are the filters'));
     expect(said(later)).toBe(`<memory site="${HOST}">\n- [m-fil] Filters: The filters are in the side menu.\n</memory>`);
     // Whole now: neither again, nor by title.
-    expect(memorySiteItems(items, HOST, [...history, ...asHistory(later)], match('the filters, again'))).toEqual([]);
+    expect(memorySiteItems(items, PAGE, [...history, ...asHistory(later)], match('the filters, again'))).toEqual([]);
   });
 
   it('an item edited since going whole goes whole again, also unmatched', () => {
-    const history = asHistory(memorySiteItems(items, HOST, [], match('where are the filters')));
+    const history = asHistory(memorySiteItems(items, PAGE, [], match('where are the filters')));
     const edited = { ...filters, text: 'The filters are at the top.' };
-    expect(said(memorySiteItems([pinned, edited, tax], HOST, history, match('hello')))).toBe(`<memory site="${HOST}">\n- [m-fil] Filters: The filters are at the top.\n</memory>`);
+    expect(said(memorySiteItems([pinned, edited, tax], PAGE, history, match('hello')))).toBe(`<memory site="${HOST}">\n- [m-fil] Filters: The filters are at the top.\n</memory>`);
     const pinEdited = { ...pinned, text: 'Use the test account.' };
-    expect(said(memorySiteItems([pinEdited, filters, tax], HOST, history, match('hello')))).toContain('- [m-pin] Account: Use the test account.');
+    expect(said(memorySiteItems([pinEdited, filters, tax], PAGE, history, match('hello')))).toContain('- [m-pin] Account: Use the test account.');
   });
 
   it('one that went only by title: a new title goes as a new line, a new text waits for the model to read it', () => {
-    const history = asHistory(memorySiteItems(items, HOST, [], match('hello')));
-    expect(memorySiteItems([pinned, { ...tax, text: 'Prices with tax.' }, filters], HOST, history, match('hello'))).toEqual([]);
-    expect(said(memorySiteItems([pinned, { ...tax, title: 'Taxes' }, filters], HOST, history, match('hello')))).toContain('- m-tax: Taxes');
+    const history = asHistory(memorySiteItems(items, PAGE, [], match('hello')));
+    expect(memorySiteItems([pinned, { ...tax, text: 'Prices with tax.' }, filters], PAGE, history, match('hello'))).toEqual([]);
+    expect(said(memorySiteItems([pinned, { ...tax, title: 'Taxes' }, filters], PAGE, history, match('hello')))).toContain('- m-tax: Taxes');
   });
 
   it('the cap on whole items keeps the pinned first, then the best match; the rest go by title, whole later', () => {
     setLimitOverrides({ siteMemoryItems: 2 });
     const more = site('m-pin2', 'Login', 'Log in with the shared user.', { pinned: true, updatedAt: 1 });
     const all = [pinned, more, filters, tax];
-    const got = memorySiteItems(all, HOST, [], match('where are the filters'));
+    const got = memorySiteItems(all, PAGE, [], match('where are the filters'));
     const shown = said(got);
     expect(shown).toContain('- [m-pin] Account');
     expect(shown).toContain('- [m-pin2] Login');
     expect(shown).toContain('- m-fil: Filters\n- m-tax: Prices');
     expect(shown).not.toContain('side menu');
-    const next = said(memorySiteItems(all, HOST, asHistory(got), match('where are the filters')));
+    const next = said(memorySiteItems(all, PAGE, asHistory(got), match('where are the filters')));
     expect(next).toBe(`<memory site="${HOST}">\n- [m-fil] Filters: The filters are in the side menu.\n</memory>`);
   });
 
   it('the index is cut to its limit, with a note, and those left out go with a later message', () => {
     setLimitOverrides({ memory: 500 });
     const many = Array.from({ length: 60 }, (_, i) => site(`m-${i}`, `Rule number ${i}`, `Body ${i}`, { updatedAt: 100 - i }));
-    const got = memorySiteItems(many, HOST, [], match('hello'));
+    const got = memorySiteItems(many, PAGE, [], match('hello'));
     const shown = said(got);
     expect(shown).toMatch(/- …and \d+ more: find them with memory__search\n<\/memory_index>$/);
-    expect(stripMarks(memorySiteItems(many, HOST, [], match('hello', { searches: false, lists: true }))[0]!.text)).toMatch(/: list them with memory__list\n/);
-    const next = said(memorySiteItems(many, HOST, asHistory(got), match('hello')));
+    expect(stripMarks(memorySiteItems(many, PAGE, [], match('hello', { searches: false, lists: true }))[0]!.text)).toMatch(/: list them with memory__list\n/);
+    const next = said(memorySiteItems(many, PAGE, asHistory(got), match('hello')));
     expect(next).not.toContain('- m-0:');
     // The last line before the note counts as sent too.
     const lastSent = shown.split('\n').at(-3)!;
@@ -150,15 +151,15 @@ describe('the items of the open site, by what you wrote', () => {
   });
 
   it('without a match to go by (the switch off, or an agent without memory__read), all whole', () => {
-    const got = said(memorySiteItems(items, HOST, []));
+    const got = said(memorySiteItems(items, PAGE, []));
     expect(got).toContain('The filters are in the side menu.');
     expect(got).toContain('Prices come without tax.');
     expect(got).not.toContain('memory_index');
   });
 
   it('whole after going by title, once the switch goes off', () => {
-    const history = asHistory(memorySiteItems(items, HOST, [], match('hello')));
-    expect(said(memorySiteItems(items, HOST, history))).toContain('Prices come without tax.');
+    const history = asHistory(memorySiteItems(items, PAGE, [], match('hello')));
+    expect(said(memorySiteItems(items, PAGE, history))).toContain('Prices come without tax.');
   });
 });
 
@@ -224,24 +225,24 @@ describe('what the model gets', () => {
 
   it('the open site gets its items once, and again once edited', () => {
     const site = item('m-s', { domains: ['example.com'], text: 'Use the staging account.' });
-    const [block] = memorySiteItems([site, item('m-g')], 'shop.example.com', []);
+    const [block] = memorySiteItems([site, item('m-g')], 'https://shop.example.com/', []);
     expect(block).toMatchObject({ kind: 'memory', source: 'memory:shop.example.com' });
     expect(stripMarks(block!.text)).toBe('<memory site="shop.example.com">\n- [m-s] Use the staging account.\n</memory>');
     const history = [{ role: 'user' as const, parts: [{ type: 'text' as const, text: block!.text, context: 'memory' as const }] }];
-    expect(memorySiteItems([site], 'shop.example.com', history)).toEqual([]);
-    expect(memorySiteItems([{ ...site, text: 'Use the test account.' }], 'shop.example.com', history)).toHaveLength(1);
+    expect(memorySiteItems([site], 'https://shop.example.com/', history)).toEqual([]);
+    expect(memorySiteItems([{ ...site, text: 'Use the test account.' }], 'https://shop.example.com/', history)).toHaveLength(1);
     // Edited to the start of what went: a new text all the same.
-    expect(memorySiteItems([{ ...site, text: 'Use the staging' }], 'shop.example.com', history)).toHaveLength(1);
-    expect(memorySiteItems([site], 'other.test', [])).toEqual([]);
+    expect(memorySiteItems([{ ...site, text: 'Use the staging' }], 'https://shop.example.com/', history)).toHaveLength(1);
+    expect(memorySiteItems([site], 'https://other.test/', [])).toEqual([]);
   });
 
   it('an item of several lines counts as sent only whole: edited to its first line, it goes again', () => {
     const site = item('m-s', { domains: ['example.com'], text: 'Use the staging account.\nNever the live one.' });
     const other = item('m-t', { domains: ['example.com'], text: 'Prices without tax.', updatedAt: -1 });
-    const [block] = memorySiteItems([site, other], 'shop.example.com', []);
+    const [block] = memorySiteItems([site, other], 'https://shop.example.com/', []);
     const history = [{ role: 'user' as const, parts: [{ type: 'text' as const, text: block!.text, context: 'memory' as const }] }];
-    expect(memorySiteItems([site, other], 'shop.example.com', history)).toEqual([]);
-    const [again] = memorySiteItems([{ ...site, text: 'Use the staging account.' }, other], 'shop.example.com', history);
+    expect(memorySiteItems([site, other], 'https://shop.example.com/', history)).toEqual([]);
+    const [again] = memorySiteItems([{ ...site, text: 'Use the staging account.' }, other], 'https://shop.example.com/', history);
     expect(stripMarks(again!.text)).toContain('- [m-s] Use the staging account.\n</memory>');
     expect(stripMarks(again!.text)).not.toContain('m-t');
   });
@@ -299,15 +300,23 @@ describe('the memory tools', () => {
   it('save is reviewed, creates by the model, and updates keeping what is not said', async () => {
     const save = tool('memory.save');
     expect(save.alwaysAsk).toBe(true);
-    const card = await save.describe!({ title: 'Units', text: 'Prefer metric units.', domains: ['https://example.com/x'] }, ctx);
+    const card = await save.describe!({ title: 'Units', text: 'Prefer metric units.', domains: ['https://example.com/x?y=1'] }, ctx);
     expect(card.summary).toBe('Save to memory');
-    expect(card.details).toContainEqual(expect.objectContaining({ label: 'Sites', value: 'example.com (reaches the model while one is open)' }));
+    expect(card.details).toContainEqual(expect.objectContaining({ label: 'Sites', value: 'example.com/x?y=1 (reaches the model while one is open)' }));
     const done = await save.run({ title: 'Units', text: 'Prefer metric units.', domains: ['example.com'] }, { ...ctx, conversationId: 'c1' });
     const id = done.type === 'text' ? done.text.match(/m-\w+/)![0] : '';
     const [saved] = await memoryStore.load();
     expect(saved).toMatchObject({ id, source: 'model', conversationId: 'c1', domains: ['example.com'], pinned: false });
     await save.run({ id, pinned: true }, ctx);
     expect((await memoryStore.load())[0]).toMatchObject({ text: 'Prefer metric units.', pinned: true, domains: ['example.com'] });
+    // A path: its host in domains (what an older build reads), the path apart; kept by an update that does not name sites.
+    await save.run({ id, domains: ['tracker.example.com/browse/ABC-*'] }, ctx);
+    await save.run({ id, text: 'Prefer metric units, always.' }, ctx);
+    expect((await memoryStore.load())[0]).toMatchObject({ domains: ['tracker.example.com'], paths: ['tracker.example.com/browse/ABC-*'] });
+    const listed = await tool('memory.list').run({ site: 'tracker.example.com' }, ctx);
+    expect(listed.type === 'text' && listed.text).toContain('sites: tracker.example.com/browse/ABC-*');
+    await save.run({ id, domains: ['tracker.example.com'] }, ctx);
+    expect((await memoryStore.load())[0]!.paths).toBeUndefined();
   });
 
   it("an agent with internal memory keeps what it saves to itself; with external, every agent's", async () => {
@@ -381,6 +390,11 @@ describe('memory as JSON', () => {
     expect(items).toEqual([expect.objectContaining({ id: 'm-on', enabled: false, pinned: true })]);
     expect(skipped).toEqual([expect.stringMatching(/^m-long: The text is longer than/)]);
   });
+  it('reads one item alone too, and says which replace yours', () => {
+    expect(importMemory('{"id": "m-9", "text": "Answer in English."}', [], []).items).toEqual([expect.objectContaining({ id: 'm-9', text: 'Answer in English.' })]);
+    const { rows } = importMemory('{"memory": [{"id": "m-1", "text": "a"}, {"id": "m-new", "text": "b"}, {"text": ""}]}', [item('m-1')], []);
+    expect(rows.map((r) => [r.name, r.status])).toEqual([['a', 'replaces'], ['b', 'new'], ['(no id)', 'left-out']]);
+  });
 });
 
 describe('memory.list for existing agents', () => {
@@ -396,10 +410,5 @@ describe('memory.list for existing agents', () => {
     expect((await stored('none', ['browser.find'])).tools).toEqual(['browser.find']);
     expect((await stored('removed', ['memory.search'], ['memory.list'])).tools).toEqual(['memory.search']); // taken away: stays away
     expect(newAgentProfile().givenTools).toEqual(['memory.list']);
-  });
-  it('reads one item alone too, and says which replace yours', () => {
-    expect(importMemory('{"id": "m-9", "text": "Answer in English."}', [], []).items).toEqual([expect.objectContaining({ id: 'm-9', text: 'Answer in English.' })]);
-    const { rows } = importMemory('{"memory": [{"id": "m-1", "text": "a"}, {"id": "m-new", "text": "b"}, {"text": ""}]}', [item('m-1')], []);
-    expect(rows.map((r) => [r.name, r.status])).toEqual([['a', 'replaces'], ['b', 'new'], ['(no id)', 'left-out']]);
   });
 });

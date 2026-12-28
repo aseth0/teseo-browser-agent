@@ -11,6 +11,7 @@ const { retentionLimit } = await import('../src/storage/retention');
 const { heldName } = await import('../src/history/held');
 const { conversationMarkdown } = await import('../src/history/markdown');
 const { readBlock, searchResult, transcriptOf, findConversation } = await import('../src/history/read');
+const { historyTools } = await import('../src/history/tools');
 const { historyAutoOf, historyMentionOf, slugOf } = await import('../src/context/sources');
 const { historyMentionItems } = await import('../src/history/mention');
 const { stripMarks } = await import('../src/core/model-texts');
@@ -155,23 +156,72 @@ describe('conversation history', () => {
     expect((await listConversations())[0]!.tokens).toBe(3640);
   });
 
-  it('reads to the model as a transcript in an untrusted block; in full with the tool results', async () => {
-    const calling: Message = { role: 'assistant', parts: [{ type: 'tool_call', id: 'c1', name: 'browser__find', args: {} }] };
+  it('reads to the model by its turns in an untrusted block, each result by its reference; a reference whole once confirmed', async () => {
+    const calling: Message = { role: 'assistant', parts: [{ type: 'tool_call', id: 'c1', name: 'browser__find', args: { query: 'cable' } }] };
     const found: Message = { role: 'tool', parts: [{ type: 'tool_result', toolCallId: 'c1', content: 'button "USB-C cable"' }] };
-    await save('a1b2c3d4-x', [user('Cheapest cable?'), calling, found, answer('The USB-C one, 9,99 €.')], Date.parse('2026-10-04'));
+    await save('a1b2c3d4-x', [user('Cheapest cable?'), calling, found, answer('The USB-C one, 9,99 €.'), user('And a lamp?'), answer('The brass one.')], Date.parse('2026-10-04'));
     const conv = (await findConversation('a1b2c3d4'))!;
     for (const tooShort of ['', '  ', 'a1b']) expect(await findConversation(tooShort)).toBeUndefined(); // not just the latest
-    expect(transcriptOf(conv)).toBe('User: Cheapest cable?\nAssistant: (tools used: browser__find)\nAssistant: The USB-C one, 9,99 €.');
-    expect(transcriptOf(conv, true)).toContain('Tool result (browser__find): button "USB-C cable"');
-    expect(stripMarks(readBlock(conv))).toMatch(/^<untrusted_saved_conversation id="a1b2c3d4" title="Cheapest cable\?" date="2026-10-04" site="shop.test">\nUser:/);
+    // What a compaction summarizes is unchanged: the transcript, with the results and attached context.
+    expect(stripMarks(transcriptOf(conv))).toBe([
+      'User: Cheapest cable?',
+      'Tool result (attached context): ＜untrusted_page_content/>', // its tag neutralized
+      'Assistant: (tools used: browser__find)',
+      'Tool result (browser__find): button "USB-C cable"',
+      'Assistant: The USB-C one, 9,99 €.',
+      'User: And a lamp?',
+      'Tool result (attached context): ＜untrusted_page_content/>', // its tag neutralized
+      'Assistant: The brass one.',
+    ].join('\n'));
+    expect(stripMarks(readBlock(conv))).toBe([
+      '<untrusted_saved_conversation id="a1b2c3d4" title="Cheapest cable?" date="2026-10-04" site="shop.test" turns="2">',
+      '[t1 of 2]',
+      'User: Cheapest cable?',
+      'Assistant: (called browser__find(query="cable"))',
+      '(its result: s1 · 20 characters)',
+      'Assistant: The USB-C one, 9,99 €.',
+      '[t2 of 2]',
+      'User: And a lamp?',
+      'Assistant: The brass one.',
+      '</untrusted_saved_conversation>',
+    ].join('\n'));
+    const read = historyTools().find((t) => t.name === 'history.read')!;
+    const run = async (args: Record<string, unknown>) => {
+      const r = await read.run({ id: 'a1b2c3d4', ...args }, {} as never);
+      return { text: stripMarks(r.type === 'text' ? r.text : ''), isError: r.type === 'text' ? r.isError : undefined };
+    };
+    expect((await run({ turn: 't2' })).text).toBe(stripMarks(readBlock(conv, { turn: 2 })));
+    expect((await run({ turn: 't2' })).text).toContain('turns="2">\n[t2 of 2]\nUser: And a lamp?');
+    expect((await run({ turn: '1', to: 't1' })).text).not.toContain('[t2 of 2]');
+    await expect(run({ turn: 't3' })).rejects.toThrow('That conversation has 2 turns: ask for t1 to t2.');
+    await expect(run({ turn: 't2', to: 't1' })).rejects.toThrow('to (t1) comes before turn (t2): ask for t2 or a later turn.');
+    await expect(run({ part: 2 })).rejects.toThrow('part and to_part read a reference: give ref too (s7).');
+    expect((await run({ ref: 's1', part: 1, to_part: 1 })).text).toContain('button "USB-C cable"');
+    // A reference is page content: the user confirms reading it; turns are read without asking.
+    const asks = read.alwaysAsk as (raw: unknown) => boolean;
+    expect([asks({ id: 'a1b2c3d4', ref: 's1' }), asks({ id: 'a1b2c3d4', turn: 't1' })]).toEqual([true, false]);
+    expect((await run({ ref: 's1' })).text).toBe('<untrusted_tool_result tool="s1 · browser__find">\nbutton "USB-C cable"\n</untrusted_tool_result>');
+    expect(await run({ ref: 's7' })).toEqual({ text: 'No reference "s7" in that conversation. There are: s1.', isError: true });
+    expect(await run({ id: 'ffffffff' })).toMatchObject({ isError: true });
   });
 
   it('is searched by the model with ids and snippets, leaving out the conversation it asks from', async () => {
     await save('aaaaaaaa-1', [user('Lamps'), answer('The brass lamp is 40 €.')]);
     await save('bbbbbbbb-2', [user('More about the brass lamp')]);
     const found = stripMarks(await searchResult('brass lamp', 5, 'bbbbbbbb-2'));
-    expect(found).toContain('1 saved conversations match "brass lamp":\n- aaaaaaaa · "Lamps"');
-    expect(found).toContain('The brass lamp is 40 €.');
+    expect(found).toContain('1 saved conversations match "brass lamp":\n<untrusted_saved_conversation>\n- aaaaaaaa · "Lamps"');
+    expect(found).toContain(' · 1 turns\n  [t1] Assistant: The brass lamp is 40 €.\n</untrusted_saved_conversation>'); // its best piece, by its turn
+    // A result or a file that matches best: its reference and the words around what matches, not the rest.
+    const calling: Message = { role: 'assistant', parts: [{ type: 'tool_call', id: 'c9', name: 'web.read', args: {} }] };
+    const far = 'Nothing of this is near the match. '.repeat(20);
+    const page: Message = { role: 'tool', parts: [{ type: 'tool_result', toolCallId: 'c9', content: `${far}Quokka lamp 99 €, quokka shade. ${far}The last line.` }] };
+    await save('cccccccc-3', [user('Lamps please'), calling, page, answer('Done.')]);
+    const byResult = stripMarks(await searchResult('quokka', 5));
+    const line = byResult.split('\n').find((l) => l.includes('s1 · web__read'))!;
+    expect(line).toMatch(/^ {2}\[t1\] s1 · web__read · [\d,.]+ characters: …/);
+    expect(line).toContain('Quokka lamp 99 €, quokka shade.');
+    expect(line).not.toContain('The last line');
+    expect(line.length).toBeLessThan(220); // SEARCH_REF_CHARS of it, and its head
     expect(stripMarks(await searchResult('zebra', 5))).toBe('No saved conversation matches "zebra".');
   });
 
@@ -208,7 +258,12 @@ describe('conversation history', () => {
     expect(check).toMatchObject({ threshold: 60, scope: 'pinned', best: { title: 'Which lamp is cheapest?' } });
     const auto = historyAutoOf(item!.source)!;
     expect([auto.id, auto.title, auto.match >= 60]).toEqual(['lamps', 'Which lamp is cheapest?', true]);
-    expect(stripMarks(item!.text)).toMatch(/^A saved conversation that may be related to the user's message was attached automatically \(match \d+%\)/);
+    // As a card of the turns that match by default; whole, by its turns from the start, when asked.
+    expect(stripMarks(item!.text)).toMatch(/^A saved conversation that may be related to the user's message matches it \(match \d+%\)/);
+    expect(stripMarks(item!.text)).toContain('[t1] Assistant: The brass lamp is 40 €.');
+    const { items: [whole] } = await autoAttachItems('which brass lamp was cheapest', [], { ...on, attach: 'whole' });
+    expect(stripMarks(whole!.text)).toMatch(/^A saved conversation that may be related to the user's message was attached automatically \(match \d+%\)/);
+    expect(stripMarks(whole!.text)).toContain('turns="1">\n[t1 of 1]\nUser: Which lamp is cheapest?\nAssistant: The brass lamp is 40 €.\n</untrusted_saved_conversation>');
     // Not again in the same chat, nor when you mention it, nor below the threshold, nor when off.
     expect((await autoAttachItems('brass lamp cheapest', [{ role: 'user', parts: [{ type: 'text', text: 'x', context: 'page', source: item!.source }] }], on)).items).toEqual([]);
     expect((await autoAttachItems('brass lamp cheapest #which-lamp-is-cheapest', [], on)).items).toEqual([]);

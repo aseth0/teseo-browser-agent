@@ -5,6 +5,7 @@ import { menuKeys, useDismiss } from '../../ui/MenuButton';
 import { dataUrlOf } from '../../core/types';
 import { ATTACHABLE, type AttachedFile, type useAttachments } from './useAttachments';
 import { Chip } from '../../ui/Chip';
+import { numberText } from '../../core/util';
 
 type Attachments = ReturnType<typeof useAttachments>;
 
@@ -30,7 +31,7 @@ export function AttachmentStrip({ attachments }: { attachments: Attachments }) {
 }
 
 // What a file's chip says it is: how much goes as text, a PDF's pages that go as images, or a tab's audio.
-const count = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
+const count = (n: number, one: string) => `${numberText(n)} ${one}${n === 1 ? '' : 's'}`;
 function fileTitle(f: AttachedFile): string {
   if ('text' in f) return `${count(f.text.length, 'character')}, sent as text`;
   if ('audio' in f) return `A tab's audio, ${count(f.audio.lines.filter((l) => !('gap' in l)).length, 'line')} transcribed, sent as text`;

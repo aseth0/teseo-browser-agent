@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  checkForUpdate, compareVersions, FIREFOX_CHECKS_FOR_UPDATES, dismissedState, latestFromRelease, parseVersion, updateCheckAllowed, updateCheckOn, updateView,
+  checkForUpdate, compareVersions, dismissedState, latestFromRelease, parseVersion, updateCheckAllowed, updateCheckOn, updateView,
   type UpdateCheckDeps, type UpdateState,
 } from '../src/core/update-check';
 
@@ -55,7 +55,6 @@ describe('which builds check', () => {
     expect(updateCheckAllowed({ release: true, store: false, firefox: false, slug: undefined })).toBe(false);
   });
   it("not Firefox's build, release or not, while FIREFOX_CHECKS_FOR_UPDATES is off", () => {
-    expect(FIREFOX_CHECKS_FOR_UPDATES).toBe(false);
     expect(updateCheckAllowed({ release: true, store: false, firefox: true, slug: SLUG })).toBe(false);
     expect(updateCheckAllowed({ release: false, store: false, firefox: true, slug: SLUG })).toBe(false);
   });

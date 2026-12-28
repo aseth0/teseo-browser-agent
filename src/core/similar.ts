@@ -1,8 +1,10 @@
 // How alike two texts are, for errors that name what the model may have meant: the share of pairs of
 // characters they have in common (0 to 1), spaces and line breaks counted as one space.
+import { collapseSpaces } from './util';
+
 export function similarity(a: string, b: string): number {
   const pairs = (s: string) => {
-    const t = s.replace(/\s+/g, ' ').trim();
+    const t = collapseSpaces(s);
     const counts = new Map<string, number>();
     for (let i = 0; i < t.length - 1; i++) counts.set(t.slice(i, i + 2), (counts.get(t.slice(i, i + 2)) ?? 0) + 1);
     return { counts, size: Math.max(0, t.length - 1) };

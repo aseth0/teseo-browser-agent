@@ -11,6 +11,7 @@ import type { ToolCallLog } from '../core/types';
 import { moveOnce, onSecretChanged, readSecret, updateSecret } from '../storage/secrets';
 import { serialized } from '../storage/serial';
 import { watchKey } from '../storage/watch';
+import { ellipsis } from '../core/util';
 
 export type ActionLogMode = 'off' | 'session' | 'kept';
 export const DEFAULT_LOG_MODE: ActionLogMode = 'session';
@@ -19,7 +20,7 @@ export type ActionSource = 'chat' | 'sub-agent' | 'widget';
 // free: it ran without a card (a read, or a site that acts without asking); refused: by a policy
 // (read only, a site not given to the agent…), or before it could run (unknown tool, missing
 // arguments); the rest is the card's answer.
-export type ActionDecision = 'free' | 'allow' | 'always' | 'session' | 'deny' | 'refused';
+export type ActionDecision = 'free' | 'allow' | 'always' | 'session' | 'reads' | 'deny' | 'refused';
 
 export interface ActionLogEntry {
   at: number; // Date.now(), when it started
@@ -42,7 +43,7 @@ const MAX_TEXT = 300;
 
 const cut = (raw: string) => {
   const s = stripMarks(raw);
-  return s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}…` : s;
+  return ellipsis(s, MAX_TEXT);
 };
 
 // `agent`: its label; none: Browser.

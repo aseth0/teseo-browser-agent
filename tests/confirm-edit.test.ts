@@ -50,9 +50,9 @@ describe('editing a save on its card', () => {
 
   it('shows the fields as inputs, the rows of empty ones only while editing, and Cancel goes back', () => {
     const card = mount();
-    expect(card.labels()).toEqual(['Action', 'Description', 'Instructions', 'Pinned']);
+    expect(card.labels()).toEqual(['Description', 'Instructions', 'Pinned']);
     card.click('Edit');
-    expect(card.labels()).toEqual(['Action', 'Name', 'Description', 'Instructions', 'Pinned']);
+    expect(card.labels()).toEqual(['Name', 'Description', 'Instructions', 'Pinned']);
     expect(card.field('Name')?.value).toBe('notes');
     expect(card.field('Instructions')?.tagName).toBe('TEXTAREA');
     card.type('Description', 'Changed');
