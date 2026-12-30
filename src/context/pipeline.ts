@@ -19,9 +19,9 @@ export async function buildPageContext(tabId: number, { replacedBy, noSelection 
     const ctx = await callPage(tabId, { op: 'context', maxNodes, maxChars: limit('selection') });
     const snapshot = withMarker({ ...ctx.snapshot, max: maxNodes }, 'pageElements', 'result.snapshot_truncated');
     const selection = noSelection ? '' : withMarker(ctx.selection, 'selection');
-    return formatPageContext({ ...ctx.meta, selection, snapshot }, budgetTokens, replacedBy);
+    return formatPageContext({ ...ctx.meta, selection, snapshot }, String(tabId), budgetTokens, replacedBy);
   } catch (e) {
-    return wrapPageContext('', text('page.unreadable', { error: errorText(e) }));
+    return wrapPageContext('', String(tabId), text('page.unreadable', { error: errorText(e) }));
   }
 }
 

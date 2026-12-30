@@ -37,7 +37,7 @@ Short guides built around one example each: [all of them](howto/README.md).
 ## Acting on pages
 
 - [Acting on pages](guide/acting-on-pages.md): the browser tools, site access, site policies, confirmations.
-- [When the model asks you](guide/user-tools.md): questions, picking an element, plans.
+- [When the model asks you](guide/user-tools.md): questions, picking an element, plans, notifications.
 - [Tab watches](guide/tab-watches.md): wait for something on a tab, then go on.
 - [Scheduled tasks](guide/scheduled-tasks.md): work that starts by itself, and wakes an agent only when there is news.
 - [The DevTools engine](guide/devtools-engine.md): real input, hover, drag, screenshots of any tab.

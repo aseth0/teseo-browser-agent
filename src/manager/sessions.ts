@@ -2,10 +2,12 @@
 // other conversation of the history, each once, in two parts. Its sessions: the rows, and a saved one a
 // tab watch or a script in the background runs for, by what each needs (waiting for you or failed first, then working) and then by
 // when it was last touched. Its history: the rest, pinned first, then by day. A row another row's agent
-// started goes under that one, and a running tab watch or script under the conversation that set it.
+// started goes under that one, and a running tab watch or script under the conversation that set it. The unread
+// ones (history/unread) come right after those that need you.
 // Pure: the page (entrypoints/manager) reads the rows, the history, who holds what, the watches and the scripts.
 import type { Holder } from '../history/held';
-import type { ConversationMeta } from '../history/store';
+import { hasOwnTitle, type ConversationMeta } from '../history/store';
+import { unreadOf, type ReadMarks, type Unread } from '../history/unread';
 import { agentNameOf, type Row } from './rows';
 
 export type SessionState = 'waiting' | 'failed' | 'working' | 'script' | 'watching' | 'done' | 'new' | 'stopped' | 'saved';
@@ -26,6 +28,13 @@ export interface ScriptEntry {
   at?: string; // the step it is at, of how many: "1/3 · Check each one"
   asks: boolean; // waits for you, on a card in its chat
   wake: string; // when it wakes its chat, in words: "wakes the chat at each step"
+  tabId?: number; // the tab it last worked on
+}
+
+// A tab "Go to its tab" goes to; `of`: the background task it is of, with several.
+export interface TabLink {
+  tabId: number;
+  of?: string;
 }
 
 export interface Session {
@@ -39,10 +48,12 @@ export interface Session {
   held?: Holder; // open now in another chat ('chat': the side panel or a tab, 'floating': on a page), not in this page
   projectId?: string; // the project it is of: its saved conversation's, else the one its row was started in
   pinned: boolean;
+  unread?: Unread; // what happened in it since the user last had it on screen (none: read)
   at: number; // when it was last touched (a row not saved yet: now)
   children: Session[]; // the rows its agent started
   watches: WatchEntry[];
   scripts: ScriptEntry[];
+  goTo?: TabLink[]; // the tabs to go to (none: none, or gone)
 }
 
 export type HistoryGroup = 'Pinned' | 'Today' | 'Yesterday' | 'Earlier';
@@ -74,7 +85,23 @@ function withRunning(state: SessionState, watches: WatchEntry[], scripts: Script
 
 const rowConversation = (row: Row) => (row.status?.said ? row.status.conversationId : row.conversationId);
 
-export function buildSessions(rows: Row[], conversations: ConversationMeta[], held: ReadonlyMap<string, Holder>, watches: WatchEntry[], now: number, scripts: ScriptEntry[] = []): Session[] {
+// The tabs a session works on: its background tasks', each named with several (those of one name numbered), else its
+// row's (a stopped one's id may be another tab's by now). Only those open (`open`; none: not known yet).
+function goToOf(row: Row | undefined, scripts: ScriptEntry[], open: ReadonlySet<number> | undefined): Pick<Session, 'goTo'> {
+  const isOpen = (id: number | undefined): id is number => id !== undefined && (!open || open.has(id));
+  const tasks = scripts.filter((s) => isOpen(s.tabId));
+  if (!tasks.length) return row && !row.stopped && isOpen(row.tabId) ? { goTo: [{ tabId: row.tabId }] } : {};
+  if (tasks.length === 1) return { goTo: [{ tabId: tasks[0]!.tabId! }] };
+  return {
+    goTo: tasks.map((t) => {
+      const same = tasks.filter((x) => x.tool === t.tool);
+      return { tabId: t.tabId!, of: same.length > 1 ? `${t.tool} (${same.indexOf(t) + 1})` : t.tool };
+    }),
+  };
+}
+
+// `open`: the tabs open now, for those to go to.
+export function buildSessions(rows: Row[], conversations: ConversationMeta[], held: ReadonlyMap<string, Holder>, watches: WatchEntry[], now: number, scripts: ScriptEntry[] = [], open?: ReadonlySet<number>): Session[] {
   const byId = new Map(conversations.map((c) => [c.id, c]));
   const watchesOf = (id?: string) => (id ? watches.filter((w) => w.conversationId === id) : []);
   const scriptsOf = (id?: string) => (id ? scripts.filter((s) => s.conversationId === id) : []);
@@ -88,9 +115,9 @@ export function buildSessions(rows: Row[], conversations: ConversationMeta[], he
       row,
       conversation,
       conversationId,
-      // Its chat's title once it says something (or works: its first message is its title), else what it was given.
+      // Its saved title, once the user or the model gave it one. Else its chat's title once it says something (or works: its first message is its title), else what it was given.
       // A room's task: its title, never the brief its chat begins with.
-      title: (row.task !== undefined ? row.title : undefined) ?? (row.status && (row.status.said || row.status.state !== 'idle') ? row.status.title : undefined) ?? row.title ?? conversation?.title ?? 'New session',
+      title: (conversation && hasOwnTitle(conversation) ? conversation.title : undefined) ?? (row.task !== undefined ? row.title : undefined) ?? (row.status && (row.status.said || row.status.state !== 'idle') ? row.status.title : undefined) ?? row.title ?? conversation?.title ?? 'New session',
       agent: agentNameOf(row) ?? conversation?.agent,
       state: withRunning(rowState(row), own, ownScripts),
       ...((conversation ? conversation.projectId : row.projectId) && { projectId: conversation ? conversation.projectId : row.projectId }),
@@ -99,6 +126,7 @@ export function buildSessions(rows: Row[], conversations: ConversationMeta[], he
       children: [],
       watches: own,
       scripts: ownScripts,
+      ...goToOf(row, ownScripts, open),
     };
   };
   const rowSessions = rows.map(fromRow); // one being closed too, until its chat has stopped
@@ -129,10 +157,21 @@ export function buildSessions(rows: Row[], conversations: ConversationMeta[], he
       children: [],
       watches: own,
       scripts: ownScripts,
+      ...goToOf(undefined, ownScripts, open),
     });
   }
   return top;
 }
+
+// With what each has unread, by its saved conversation's mark; those under it too.
+export const withUnread = (sessions: Session[], marks: ReadMarks): Session[] =>
+  sessions.map((s) => {
+    const unread = s.conversation && unreadOf(marks[s.conversation.id]);
+    return { ...s, children: withUnread(s.children, marks), ...(unread && { unread }) };
+  });
+// It, or one its agent started, is unread.
+export const isUnread = (s: Session): boolean => !!s.unread || s.children.some(isUnread);
+export const unreadCount = (sessions: Session[]): number => sessions.reduce((n, s) => n + (s.unread ? 1 : 0) + unreadCount(s.children), 0);
 
 // A session that needs you: waiting for you on a card, or its last turn failed.
 const needsYou = (s: Session) => s.state === 'waiting' || s.state === 'failed';
@@ -141,8 +180,8 @@ const atWork = (s: Session) => s.state === 'working' || s.state === 'script' || 
 // One of the page's sessions (a row here, or a saved one a watch or a script runs for), not only in the history.
 export const isOpenSession = (s: Session): boolean => !!s.row || s.state === 'watching' || s.scripts.length > 0;
 
-// Its order among the sessions: those that need you, then those at work (or one under them), then the rest.
-const rank = (s: Session) => (needsYou(s) || s.children.some(needsYou) ? 0 : atWork(s) || s.children.some(atWork) ? 1 : 2);
+// Its order among the sessions: those that need you, then the unread, then those at work (or one under them), then the rest.
+const rank = (s: Session) => (needsYou(s) || s.children.some(needsYou) ? 0 : isUnread(s) ? 1 : atWork(s) || s.children.some(atWork) ? 2 : 3);
 
 // The day group of a conversation in the history.
 export function historyGroupOf(s: Session, now: number): HistoryGroup {
@@ -194,6 +233,7 @@ export const inProject = (sessions: Session[], projectId: string | undefined): S
 
 export interface StateSections {
   needsYou: Session[]; // waiting for you or failed (or one under them is), latest first
+  unread: Session[]; // the others with something unread (or one under them has)
   working: Session[]; // at work, running a script or watching a tab
   done: Session[]; // the page's other sessions: done, new, stopped
   history: [HistoryGroup, Session[]][];
@@ -203,7 +243,7 @@ export interface StateSections {
 // The sessions by what each needs, those that match the words searched for, and the history after them.
 export function byState(sessions: Session[], query: string, now: number): StateSections {
   const { open, history, historyCount } = sections(sessions, 'all', query, now);
-  return { needsYou: open.filter((s) => rank(s) === 0), working: open.filter((s) => rank(s) === 1), done: open.filter((s) => rank(s) === 2), history, historyCount };
+  return { needsYou: open.filter((s) => rank(s) === 0), unread: open.filter((s) => rank(s) === 1), working: open.filter((s) => rank(s) === 2), done: open.filter((s) => rank(s) === 3), history, historyCount };
 }
 
 // How many wait for you (a card) or failed, their rows' and those under them.

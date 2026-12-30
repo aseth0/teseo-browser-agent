@@ -1,5 +1,5 @@
 // The toolbar button's popup: first, while something waits for the user, what it is, each answerable or
-// shown from there (WaitingLines); then three blocks under a line saying when the extension may not work on this
+// shown from there (WaitingLines), and what the model notified (NoticeLines); then three blocks under a line saying when the extension may not work on this
 // site (SiteAccessLine: Enable it asks for it), and above it, in the downloadable build, that a newer
 // version is out (UpdateLine). Open the chat: floating on this page, in the side panel or
 // full screen in a tab, each with its key, the bubble's place marked. Into the chat: a screenshot of the
@@ -36,6 +36,7 @@ import { SpeakLine } from './SpeakLine';
 import { SiteAccessLine, useSiteAccess } from './SiteAccessLine';
 import { UpdateLine } from './UpdateLine';
 import { WaitingLines } from './WaitingLines';
+import { NoticeLines } from './NoticeLines';
 import { useUpdateNotice } from '../../ui/useUpdateNotice';
 import { PopupRow } from './Row';
 import { openSidePanel, PANEL_COMMAND } from '../../core/side-panel';
@@ -139,6 +140,7 @@ export function Popup() {
           </span>
         </div>
         <WaitingLines off={PREVIEW} onDone={done} />
+        <NoticeLines off={PREVIEW} onDone={done} />
         {newer.popup && !PREVIEW && <UpdateLine latest={newer.popup.latest} onDismiss={newer.dismiss} />}
         {shows('site-access') && <SiteAccessLine access={access} url={tab?.url} onEnable={enableSite} />}
         {tiles.length > 0 && <>

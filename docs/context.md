@@ -23,6 +23,10 @@ runAgentLoop (core/agent-loop.ts), per step:
    tool calls → results (cut to toolResult) + step attach (agent-loop.ts)
 ```
 
+Beside a new conversation's first turn, one more request goes, apart from all this: its title
+(`background/session-title.ts`), with `history.title_system` as the system prompt, `history.title_message` (what you typed,
+at most `TITLE_MESSAGE_MAX`, 1000 characters: `history/model-title.ts`) as its only message, no tools and thinking off.
+
 ### 1.1 Panel side
 - `entrypoints/sidepanel/useSendPipeline.ts` runs `compaction.beforeSend()` first, then
   `applyModelSettings`, then adds what *you* attached: a recording (`recording/block.ts`,
@@ -54,7 +58,7 @@ runAgentLoop (core/agent-loop.ts), per step:
 - `context.attachAfter` (`agent-run.ts`) = `stepAttachItems` (chat only, not EmptyAgent, not sub-agents).
 
 ### 1.3 System prompt (`context/request.ts` `systemPromptParts`)
-In order, blank-line separated: your system prompt · agent instructions (`system.agent`) · page
+In order, blank-line separated: your system prompt · the agent's name, who it is and its instructions (`system.agent`) · page
 instructions (`system.page`, only with browser tools) · `system.mcp` · `system.time` (while
 Settings → About you → Date & time sends something) · `system.agents` ·
 `system.history` · skills catalog (`skills/prompt.ts`: `system.skills_header`,
@@ -130,8 +134,12 @@ still counts. Tests: `tests/once-seen.test.ts`; e2e `compaction` checks the full
     `templateOutput`), then the **page block** (`context/pipeline.ts` → `page-context.ts`):
     `page.meta` (100) > `page.selection` (90, cap `selection`) > `page.elements` (50, cap
     `pageElements` = 300) fitted by `fitBlocks` into `pageBudget` = 1500 tokens, wrapped in
-    `page.block`. Without the page: `context.no_page`. When you are on another tab than the chat's
-    (the window's side panel): `context.user_elsewhere`, that tab's id, title and URL.
+    `page.block`, whose tag names the page's URL and the chat's tab (`tab="…"`). Without the page:
+    `context.no_page` and, when the chat has a tab, `context.working_tab` on a line after it. When you are on another tab than the chat's
+    (the window's side panel): `context.user_elsewhere`, that tab's id, title and URL. When you changed the
+    chat's agent since your last message (`context/agent-change.ts`, from `Message.agent`):
+    `context.agent_changed`, naming the agent before, and `context.agent_changed_asked` when that one had
+    asked the new one.
 
 11. **Tool matching** (`tools/match-turn.ts`, after `turnContext` in `background/agent-run.ts`; chat's agent
     only), off unless Settings → Tools → Matching (`settings.tools.match.mode`) is `recommend` or `matching`, or
@@ -357,10 +365,10 @@ the turn ends. The message gets `cut`; your next message goes with `user.repetit
 ## 5. Model texts involved (TEXT_DEFS, `src/core/texts/`)
 `defs-user.ts`: `page.block/meta/selection/elements/dropped/elements_replaced`,
 `compaction.summary`, `compaction.hidden`, `compaction.continue`, `compaction.trimmed`, `run.left_out`, `run.left_out_kept`, `context.unchanged`,
-`context.already_attached`, `compaction.summary_request`,
+`context.already_attached`, `compaction.summary_request`, `history.title_system`, `history.title_message`,
 `memory.site_block/site_index_block/auto_block/step_block`, `user.stopped`, `user.interrupted`, `recording.block`,
 `file.block`, `pdf.page/scanned/not_kept`, `template.data`, `skill.site_block`, `skill.reminder`,
-`skill.values`, `context.no_page*`, `agent.task`, `brief.*`, `time.stamp`.
+`skill.values`, `context.no_page*`, `context.working_tab`, `agent.task`, `brief.*`, `time.stamp`.
 `defs-system.ts`: `system.*`, `system.compaction`.
 `defs-replies.ts`: `result.truncated`, `result.snapshot_truncated`, `result.screenshot`,
 `history.auto_note`, `bookmark.auto_note/step_note`, `history.mention_note`, `result.agent_answer`.
@@ -388,7 +396,7 @@ the turn ends. The message gets `cut`; your next message goes with `user.repetit
    items and site skills already go once per conversation (judged on `seenWhole`). `::site` mentions
    (with `siteValues`), files, recordings and your images (`attachments`) now go as a note when the
    model still sees the same copy (`context/dedupe.ts`). Still every turn, on purpose (each says
-   something of that message, ~100 chars): tool mention notes, `skill.reminder`, `context.no_page`.
+   something of that message, ~100 chars): tool mention notes, `skill.reminder`, `context.no_page` and `context.working_tab`.
 5. ~~"Once per conversation" judged on the stored history~~ — fixed:
    judged on `seenWhole` (see 1.4).
 6. ~~Compaction trims only page-kind parts, tool results and images~~: it also cuts long replies,

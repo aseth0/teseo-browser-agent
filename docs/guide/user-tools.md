@@ -1,6 +1,7 @@
 # When the model asks you
 
-Some tools let the model involve you in the middle of a task, instead of guessing.
+Some tools let the model involve you in the middle of a task, instead of guessing, or tell you something while you are
+not looking at the chat.
 
 ## Questions: `user.ask`
 
@@ -40,6 +41,36 @@ to show one if several steps remain, with the same pill. A plan with steps left 
 [compaction](compaction.md).
 
 <p align="center"><img src="../images/user-plan.png" alt="The plan opened over the page bar: its goal, a progress bar, and three steps, the first done, the second in progress, each of the last two with a short detail under it" width="380" /></p>
+
+## Telling you something: `user.notify`
+
+A background task, a [tab watch](tab-watches.md) or a [scheduled task](scheduled-tasks.md) goes on while you do something
+else. When the model finds something you asked to be told about, it notifies you, with no confirmation, and goes on
+working. You see it in three places:
+
+- a **system notification**, with what happened, one sentence, and the conversation's name;
+- a line in the **toolbar button's popup**, under *1 notification*, with **Open** (↗) and **Dismiss** (✕). It stays
+  until you open or dismiss it, and the toolbar button counts those that wait, in blue;
+- the conversation marked **unread** in the [Agents Panel](agent-manager.md).
+
+Clicking the notification, or **Open**, shows the conversation where it is: its row in the Agents Panel, or the chat that
+has it open. One open nowhere opens where it started: in the Agents Panel, or in the side panel of the tab it worked on
+(where the browser lets no side panel open from there, in the Agents Panel).
+
+While you have that chat **in front of you** (on screen, in the window you are using), nothing is shown apart: the
+notification is only a row in the chat. The chat keeps that row in every case. A script in the background that calls the
+tool leaves it in its log instead. Once that chat comes in front of you, its system notification goes; its line in the
+popup stays.
+
+**At most one a minute** by conversation reaches you as it is. Those that follow within the minute show as a count on it
+(*2 more*), and the model is told so; what they said is in the chat. The popup keeps the last 5 of a conversation, 20 in
+all, until you open or dismiss them, their chat comes in front of you, or the browser closes.
+
+If your system or browser does not let the extension show notifications, the line in the popup and the unread mark are
+there all the same. To stop them, switch `user.notify` off in **Settings → Tools**, or for one agent in **Settings →
+Agents**.
+
+*"Listen to this channel and tell me when someone asks about invoices"* · *"Tell me when the export is ready"*
 
 ## Compacting the conversation: `chat.compact`
 

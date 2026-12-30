@@ -24,6 +24,7 @@ import {
   SESSION_FILES_SOURCE,
   NO_PAGE_SOURCE,
   USER_ELSEWHERE_SOURCE,
+  AGENT_CHANGED_SOURCE,
   PAGE_SOURCE,
   fileOf,
   recordingOf,
@@ -84,6 +85,7 @@ export function pieceLabel(p: TextPart): string {
   if (s === NO_PAGE_SOURCE) return 'No page attached';
   if (s === PAGE_LEFT_OUT_SOURCE) return 'Page left out (page reading off)';
   if (s === USER_ELSEWHERE_SOURCE) return 'You are on another tab';
+  if (s === AGENT_CHANGED_SOURCE) return 'The agent changed';
   if (p.context === 'skill') return s ? `Site skill "${s}"` : 'Site skill reminder';
   return 'Attached context'; // saved before the pieces were named
 }

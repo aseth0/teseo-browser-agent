@@ -216,10 +216,10 @@ describe('page templates (Liquid)', () => {
 
   it('replace the visible elements of the page block with a note', () => {
     const p = { url: 'u', title: 'T', lang: '', viewport: '', scroll: '', selection: '', snapshot: '- button "Buy" [ref_1]' };
-    const replaced = formatPageContext(p, 2000, 'videos');
+    const replaced = formatPageContext(p, '7', 2000, 'videos');
     expect(replaced).toContain('Not included: the template "videos" replaces them. Use browser__read_page to see them.');
     expect(replaced).not.toContain('ref_1');
-    expect(formatPageContext(p)).toContain('ref_1');
+    expect(formatPageContext(p, '7')).toContain('ref_1');
   });
 
   it('are explained in the system prompt only when one is enabled', () => {

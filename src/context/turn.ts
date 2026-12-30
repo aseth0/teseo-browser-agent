@@ -146,9 +146,10 @@ export async function turnContext(input: TurnInput, deps: TurnDeps): Promise<{ i
     items.push(...siteSkillValueItems(active, valueOf), ...fromTemplates.items);
     const page = await step('Reading the page', () => buildPageContext(tabId, { replacedBy: mentioned.replacedBy ?? fromTemplates.replacedBy, noSelection: input.noSelection }), (t) => `about ${numberText(Math.round(t.length / 4))} tokens`);
     items.push({ kind: 'page', text: page, source: PAGE_SOURCE });
-  } else if (input.noPage) {
-    // Said, so the model does not imagine one.
-    items.push({ kind: 'page', text: text('context.no_page', { reason: input.noPage }), source: NO_PAGE_SOURCE });
+  } else {
+    // Said, so the model does not imagine one; and the tab the chat works on, which the page block would name.
+    const said = [input.noPage && text('context.no_page', { reason: input.noPage }), tabId !== undefined && text('context.working_tab', { tab_id: String(tabId) })].filter(Boolean);
+    if (said.length) items.push({ kind: 'page', text: said.join('\n'), source: NO_PAGE_SOURCE });
   }
   // The user looks at another tab: the model is told, so "this page" is not taken for the chat's.
   const elsewhere = input.userTab;

@@ -63,7 +63,9 @@ export async function subAgentOf(run: RunScope, asked: AgentProfile, depth: numb
 // for EmptyAgent, which gets it alone.
 export function givenMessage(as: SubAgentAs, given: Message): Message {
   const stamp = isEmptyAgent(as.sub) ? undefined : messageTimeItem(Date.now(), as.setup.seen.dateTime);
-  return stamp ? appendContext([given], [stamp])[0]! : given;
+  // Its agent, as the chat's messages have theirs (Message.agent; none: Browser).
+  const own: Message = as.sub.id === DEFAULT_AGENT_ID || isEmptyAgent(as.sub) ? given : { ...given, agent: as.sub.id };
+  return stamp ? appendContext([own], [stamp])[0]! : own;
 }
 
 // Whether it works on a tab of its own: with browser tools.

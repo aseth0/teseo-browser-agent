@@ -91,6 +91,21 @@ export interface WaitingItem {
   at: number; // when it was asked
 }
 
+// The model's notifications to the user (user.notify: background/user-notices), listed in storage.session
+// (tools/user/notices). From the toolbar popup: the conversation of one shown → { shown }; one dismissed. From a
+// chat, as its conversation comes on screen: those of it are seen.
+export const NOTICE_OPEN = 'browser-agent:notice-open';
+export const NOTICE_DISMISS = 'browser-agent:notice-dismiss';
+export const NOTICE_SEEN = 'browser-agent:notice-seen';
+// From the background to the extension's pages (ui/useShowsConversation), answered only by the one that shows that
+// conversation: with `inWindow`, only while it is on screen in that window ({}); without, where its chat is.
+export const CHAT_SHOWING = 'browser-agent:chat-showing';
+export interface ChatPlace {
+  tabId?: number;
+  windowId?: number;
+  sidePanel?: boolean; // the side panel, or the chat floating on that tab: opened, or unfolded, there
+}
+
 // The tabs the DevTools engine or a recording has the debugger attached to (devtools/cdp): asked by a chat
 // ({ type } → { tabs }), and broadcast by the background on every attach and detach ({ type, tabs }).
 export const DEVTOOLS_STATUS = 'browser-agent:devtools-status';
@@ -115,6 +130,9 @@ export type PageValue = 'widgetSettings' | 'widgetPlace' | 'widgetActions' | 'pa
 // From a chat's history, for a conversation open in the Agents Panel: the page that has it shows its row
 // and comes to the front → { shown } (no page answers: none has it).
 export const SHOW_IN_MANAGER = 'browser-agent:show-in-manager';
+// From a chat's recent sessions, for a conversation open in another chat: the background brings that chat to the
+// front, wherever it is (background/show-open-chat) → { shown } (false: no chat that has it answered).
+export const SHOW_OPEN_CHAT = 'browser-agent:show-open-chat';
 // From the background, for the Agents Panel's tools (agents/panel), to the page that has the chat's row
 // (`parent`); no page answers: none has it.
 // Start an agent in a new row under it, on a new tab at `url`, given `message` → { row } or { tooMany }.
@@ -150,6 +168,10 @@ export type CoreMessage =
   | { type: typeof WAITING_ANSWER; id: string; allow: boolean }
   | { type: typeof WAITING_OPEN; id: string }
   | { type: typeof WAITING_CHANGED }
+  | { type: typeof NOTICE_OPEN; id: string }
+  | { type: typeof NOTICE_DISMISS; id: string }
+  | { type: typeof NOTICE_SEEN; conversationId: string }
+  | { type: typeof CHAT_SHOWING; conversationId: string; inWindow?: number }
   | { type: typeof CAPTURE; kind: CaptureKind; tabId: number; windowId: number }
   | { type: typeof CAPTURE_OPEN_CHAT }
   | { type: typeof PAGE_KEY; command: string }
@@ -157,6 +179,7 @@ export type CoreMessage =
   | { type: typeof PAGE_VALUES_CHANGED; changed: PageValue[] }
   | { type: typeof SETTINGS_EDIT; edit: SettingsEdit; stamp: string }
   | { type: typeof SHOW_IN_MANAGER; conversationId: string }
+  | { type: typeof SHOW_OPEN_CHAT; conversationId: string }
   | { type: typeof PANEL_START; parent: string; agentId?: string; agentName: string; message: PanelMessage; max: number; callId?: string }
   | { type: typeof PANEL_ROWS; parent: string; rows?: string[] }
   | { type: typeof PANEL_SEND; parent: string; row: string; message: PanelMessage };
@@ -179,8 +202,13 @@ export interface CoreReplies {
   [WAITING_ANSWER]: { answered: boolean };
   [WAITING_OPEN]: { shown: boolean };
   [WAITING_CHANGED]: void;
+  [NOTICE_OPEN]: { shown: boolean };
+  [NOTICE_DISMISS]: void;
+  [NOTICE_SEEN]: void;
+  [CHAT_SHOWING]: ChatPlace;
   [CAPTURE]: { started: boolean };
   [SHOW_IN_MANAGER]: { shown: boolean };
+  [SHOW_OPEN_CHAT]: { shown: boolean };
   [PANEL_START]: { row: string } | { tooMany: number };
   [PANEL_ROWS]: { rows: PanelRow[] };
   [PANEL_SEND]: { when: 'now' | 'later' } | { noRow: string[] } | { stopped: string };
@@ -214,8 +242,9 @@ export type PanelToBackground =
   // runId: the panel's number for this run, sent back on every event of it (RunTagged); none: an older panel.
   // startsInChat: the agents it starts (agent.start) work in the background of this chat (not one of the Agents Panel's).
   // temporary: the conversation is not kept in the history, nor are those of the agents it starts.
+  // wantsTitle: the first message the user writes in a chat of their own: the model names the conversation (background/session-title).
   // maxSteps: its step limit, for this run only (Continue ▾ at the step limit, core/limits stepsAllowed); none: the default.
-  | { type: 'run'; runId?: number; maxSteps?: number; history: Message[]; providerId: string; model: string; tabId?: number; includePage: boolean; noSelection?: boolean; thinking?: ThinkingLevel; conversationId?: string; agentId?: string; skip?: AutoInjectKind[]; contextWindow?: number; contextWindowSource?: WindowSource; wordBlacklist?: boolean; kept?: KeptText[]; userTab?: { tabId: number; title?: string; url?: string }; panelRow?: string; projectId?: string; roomTask?: number; startsInChat?: boolean; ownTab?: boolean; temporary?: boolean; sentAt?: number; lead?: TurnPhase[] } // projectId: the Agents Panel's project the chat is of (projects/store), or room (rooms/store); roomTask: the task of that room's board its agent works on (rooms/board); panelRow: the Agents Panel's row the user started, whose chat runs (agents/panel); sentAt: when the panel sent it (Date.now()); lead: the turn's phases the panel measured before it (core/phases)
+  | { type: 'run'; runId?: number; maxSteps?: number; history: Message[]; providerId: string; model: string; tabId?: number; includePage: boolean; noSelection?: boolean; thinking?: ThinkingLevel; conversationId?: string; agentId?: string; skip?: AutoInjectKind[]; contextWindow?: number; contextWindowSource?: WindowSource; wordBlacklist?: boolean; kept?: KeptText[]; userTab?: { tabId: number; title?: string; url?: string }; panelRow?: string; projectId?: string; roomTask?: number; startsInChat?: boolean; ownTab?: boolean; temporary?: boolean; sentAt?: number; lead?: TurnPhase[]; wantsTitle?: boolean } // projectId: the Agents Panel's project the chat is of (projects/store), or room (rooms/store); roomTask: the task of that room's board its agent works on (rooms/board); panelRow: the Agents Panel's row the user started, whose chat runs (agents/panel); sentAt: when the panel sent it (Date.now()); lead: the turn's phases the panel measured before it (core/phases)
   | { type: 'stop' }
   // Sent periodically while a run is active: each message resets the MV3 service worker's
   // ~30 s idle timer, which otherwise kills it while waiting for a confirmation or a slow model.

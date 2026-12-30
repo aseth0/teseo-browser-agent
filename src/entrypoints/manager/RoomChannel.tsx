@@ -4,7 +4,7 @@
 // chip for each (RoomChips): whether it wants to answer, then how it goes and what it does. A task is a thread: under its agent's answer,
 // opened beside the timeline (or from the list of threads), where a reply reaches its agent (a comment on the
 // board). What an agent did is behind its message's icons (RoomSteps), live while it works; what one asks the user
-// is answered here.
+// is answered here. A message for it from Home's box is said here once it shows (`first`).
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { AgentProfile } from '../../agents/profiles';
 import type { Votes } from '../../core/types';
@@ -19,6 +19,7 @@ import { roomAgents } from '../../rooms/moderator';
 import type { Room } from '../../rooms/store';
 import { Icon } from '../../ui/chat-icons';
 import { Markdown } from '../../ui/Markdown';
+import { useStableCallback } from '../../ui/useStableCallback';
 import type { Confirmation } from '../sidepanel/agent-state';
 import { AskingCards } from '../sidepanel/started-under';
 import { STATE_LABEL, boardActions, taskShown } from './RoomBoard';
@@ -165,13 +166,15 @@ interface Props {
   onOpenRow: (key: string) => void;
   onStopRow: (key: string) => void;
   onSay: (text: string, voted: (votes: Votes) => void) => Promise<string | undefined>; // what went wrong, if it did
+  first?: string; // written on Home's box for this room: said here once it shows, as if written here
+  onFirst?: () => void; // it was
   threads: boolean; // the list of threads shows
   onThreads: (on: boolean) => void;
   onModeratorChat: () => void;
   onNewConversation: () => void;
 }
 
-export function RoomChannel({ room, board = EMPTY_BOARD, rows, agents, runs, moderatorRow, polling, cards, onAnswer, onOpenRow, onStopRow, onSay, threads, onThreads, onModeratorChat, onNewConversation }: Props) {
+export function RoomChannel({ room, board = EMPTY_BOARD, rows, agents, runs, moderatorRow, polling, cards, onAnswer, onOpenRow, onStopRow, onSay, first, onFirst, threads, onThreads, onModeratorChat, onNewConversation }: Props) {
   const [all, setAll] = useState(false);
   const [thread, setThread] = useState<number>();
   // What was written here and its chat has not sent yet: by how many messages it will have sent once it has.
@@ -212,6 +215,13 @@ export function RoomChannel({ room, board = EMPTY_BOARD, rows, agents, runs, mod
     log.toEnd();
     void onSay(text, (votes) => setSent((s) => s.map((x) => (x.by === by ? { ...x, votes } : x)))).then(setError);
   };
+  const sayFirst = useStableCallback((text: string) => {
+    onFirst?.();
+    say(text);
+  });
+  useEffect(() => {
+    if (first !== undefined) sayFirst(first);
+  }, [first, sayFirst]);
   const stop = (t: RoomTask) => {
     if (live(t)) onStopRow(t.row!);
     void act.stop(t.n).then(setError);

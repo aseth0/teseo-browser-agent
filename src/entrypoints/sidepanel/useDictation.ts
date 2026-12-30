@@ -56,8 +56,9 @@ function endNote(end: SessionEnd, silenceMs: number): string | undefined {
 // The microphone released.
 const release = (stream: MediaStream) => stream.getTracks().forEach((t) => t.stop());
 
+// `conversationId`: none in a box whose conversation is still to start (manager/StartBox).
 // `chat`: the conversation's model, which composes with Compare transcriptions on (voice/compare).
-export function useDictation({ composer, setInput, conversationId, chat }: { composer: RefObject<ComposerHandle | null>; setInput: (update: (now: string) => string) => void; conversationId: string; chat?: { providerId?: string; model?: string } }): Dictation {
+export function useDictation({ composer, setInput, conversationId, chat }: { composer: RefObject<ComposerHandle | null>; setInput: (update: (now: string) => string) => void; conversationId?: string; chat?: { providerId?: string; model?: string } }): Dictation {
   const { settings } = useSettingsContext();
   const [state, setState] = useState<DictationState>('idle');
   const [note, setNote] = useState<string>();
@@ -240,4 +241,20 @@ export function useDictation({ composer, setInput, conversationId, chat }: { com
   }, [stop]);
 
   return { state, note, problem, startedAt, pending, heard, level, toggle, stop };
+}
+
+// An action that waits for the dictation: it stops, and the action goes once the last chunk's text is in the box.
+export function useWhenDictated({ state, stop }: Dictation): (action: () => void) => void {
+  const after = useRef<() => void>(undefined);
+  useEffect(() => {
+    const action = after.current;
+    if (state !== 'idle' || !action) return;
+    after.current = undefined;
+    action();
+  }, [state]);
+  return (action) => {
+    if (state === 'idle') return action();
+    after.current = action;
+    stop();
+  };
 }

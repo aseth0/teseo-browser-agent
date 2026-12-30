@@ -84,6 +84,9 @@ export function PreviewInputs({ data, followUp }: { data: PreviewData; followUp?
   );
 }
 
+// The tab the examples name: invented, the loaded page's too (its tab is closed once read).
+const SAMPLE_TAB = '42';
+
 export const isSamplePage = (page: PageSnapshot) => page === SAMPLE_PAGE;
 
 // The page part of a user message as the background builds it: the values of the site skills,
@@ -94,7 +97,7 @@ export function previewPageItems(site: SiteContext, data: PreviewData, page: Pag
   const valueOf = (v: string) => markValue(data.values ? (data.values[v] ?? '') : '(value from the page)', 'skillValues');
   const active = site.templates;
   const fromTemplates = templateItems(active, data.results ?? Object.fromEntries(active.map((t) => [t.id, exampleResult(t, data.page.url)])));
-  return [...siteSkillValueItems(site.skills, valueOf), ...fromTemplates.items, { kind: 'page', text: formatPageContext(page, limit('pageBudget'), fromTemplates.replacedBy), source: PAGE_SOURCE }];
+  return [...siteSkillValueItems(site.skills, valueOf), ...fromTemplates.items, { kind: 'page', text: formatPageContext(page, SAMPLE_TAB, limit('pageBudget'), fromTemplates.replacedBy), source: PAGE_SOURCE }];
 }
 
 // On the invented page: the view for its URL, with an example output.
@@ -111,7 +114,7 @@ export const markedPage = (page: PageSnapshot, origin: Origin = 'page') =>
 // The sample's click (browser.click) as its reply comes back: the page as that reply shows it.
 export const clickReply = (page: PageSnapshot) => {
   const after = markedPage(page, 'tool');
-  return text('result.after_action', { action_note: actionNote({ kind: 'click' }), url: after.url, title: after.title, visible_elements: after.snapshot });
+  return text('result.after_action', { action_note: actionNote({ kind: 'click' }), url: after.url, tab_id: SAMPLE_TAB, title: after.title, visible_elements: after.snapshot });
 };
 
 // A message you typed, marked as yours.

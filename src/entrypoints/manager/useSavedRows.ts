@@ -6,7 +6,7 @@ import { listConversations } from '../../history/store';
 import type { Row, RowsAction } from '../../manager/rows';
 import { loadSavedRows, saveRows, savedOf } from '../../manager/saved';
 
-export function useSavedRows(rows: Row[], dispatch: Dispatch<RowsAction>): void {
+export function useSavedRows(rows: Row[], dispatch: Dispatch<RowsAction>): boolean {
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     void bestEffort(listConversations().then((list) => loadSavedRows(new Set(list.map((c) => c.id)))), 'manager-rows').then((saved) => {
@@ -22,4 +22,5 @@ export function useSavedRows(rows: Row[], dispatch: Dispatch<RowsAction>): void 
     keptAs.current = kept;
     void bestEffort(saveRows(rows), 'manager-rows');
   }, [rows, loaded]);
+  return loaded;
 }

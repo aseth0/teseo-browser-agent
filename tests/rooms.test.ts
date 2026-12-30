@@ -108,7 +108,7 @@ describe('rooms: the moderator', () => {
 
   it('its system prompt has no page instructions, and its instructions under the agent heading', () => {
     const system = buildSystemPrompt({ settings: { providers: [], systemPrompt: 'Be brief.', history: { enabled: false }, memory: { enabled: true } }, skills: [], templates: [], agent: moderatorFor(room, agents) });
-    expect(system).toContain('## Agent: Moderator\nYou coordinate who answers in the room "Offsite"');
+    expect(system).toContain('## Agent: Moderator\nYou are Moderator, one of the user\'s agents. Where an agent\'s name appears (the author of a note or of a memory item, a list of agents, a room), "Moderator" is you, and any other name is another agent.\nYou coordinate who answers in the room "Offsite"');
     expect(system).not.toContain('## Project');
   });
 });

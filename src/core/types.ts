@@ -367,6 +367,8 @@ export interface ToolContext {
   onlySites?: SiteCheck;
   // Asks the user in the panel and waits (tools/user); the signal closes the question unanswered.
   interact?: (req: UserRequest, signal?: AbortSignal) => Promise<UserReply>;
+  // Tells the user something outside the chat (user.notify: background/user-notices). None: the run has no chat.
+  notifyUser?: (n: { title: string; message?: string }) => Promise<NotifyOutcome>;
   // For a tool that runs others (a script tool's tool(), script/steps): runs one as the model's calls
   // run (the policy, the user's confirmation), and gives its answer with its structured data.
   callTool?: (name: string, args: unknown) => Promise<{ content: string; isError?: boolean; data?: unknown }>;
@@ -425,6 +427,10 @@ export interface AskQuestion {
 // only says so and lets the user cancel; the page does the picking).
 // Or to sign in on a page a tool reads (web.read), in its background tab: done (answers), or not.
 export type UserRequest = { kind: 'ask'; questions: AskQuestion[] } | { kind: 'pick'; prompt: string } | { kind: 'sign-in'; url: string; tabId: number };
+
+// How a notification to the user went: shown; not shown apart, their chat being in front of them; or counted on
+// the one sent less than a minute before.
+export type NotifyOutcome = { kind: 'sent' } | { kind: 'in-view' } | { kind: 'grouped'; seconds: number };
 
 // The answers, one list per question (the options chosen, or the text written), or none.
 export type UserReply = { answers: string[][] } | { dismissed: true };

@@ -8,8 +8,9 @@ export const USER_TEXTS = {
     group: 'user',
     label: 'Page block',
     when: '"Page" is on and the site is readable',
+    note: '{tab_id}: the tab the chat works on, as browser__list_tabs gives it.',
     warning: TAG_WARNING,
-    text: '<untrusted_page_content url="{url}">\n{page_sections}\n</untrusted_page_content>',
+    text: '<untrusted_page_content url="{url}" tab="{tab_id}">\n{page_sections}\n</untrusted_page_content>',
     limit: 'pageBudget',
   },
   'page.unreadable': {
@@ -221,6 +222,20 @@ export const USER_TEXTS = {
     when: 'a mention attaches the same content as an earlier one the model still sees whole (Settings → Compaction)',
     note: '{what}: \'The conversation "<title>"\', \'The bookmark "<title>"\' or \'The skill <name>\'.',
     text: '[{what} already attached above, unchanged.]',
+  },
+  'history.title_system': {
+    group: 'user',
+    label: 'Session title: instructions',
+    when: 'the first message of a new conversation is sent, with Settings → History → Saving → Name sessions with the model on: the system prompt of a request of its own, beside the turn, with no tools and nothing else attached',
+    note: 'Its answer is the title in the history and the Agents Panel, unless you rename the session. The chat does not show this request.',
+    text: 'You name conversations. Answer with the title only: at most six words, in the language of the message, no quotes and no full stop.',
+  },
+  'history.title_message': {
+    group: 'user',
+    label: 'Session title: the message',
+    when: 'the first message of a new conversation is sent, with Settings → History → Saving → Name sessions with the model on: the only message of that request',
+    note: '{message}: what you typed, its first 1,000 characters; not the page nor anything attached.',
+    text: '<first_message>\n{message}\n</first_message>',
   },
   'compaction.summary_request': {
     group: 'compaction',
@@ -531,6 +546,26 @@ export const USER_TEXTS = {
     when: 'your message goes without the page (reading off, a page the extension cannot read, or not among the agent\'s sites)',
     note: 'Attached to your message, so the model does not imagine a page. {reason} is one of the three below.',
     text: 'No web page is attached to this message: {reason}.',
+  },
+  'context.working_tab': {
+    group: 'user',
+    label: 'No page attached: the tab',
+    when: 'your message goes without the page, and the chat has a tab',
+    note: 'On a line of its own after why the page does not go, if that is said. With the page, its block names the tab.',
+    text: 'You work on tab {tab_id}.',
+  },
+  'context.agent_changed': {
+    group: 'user',
+    label: 'The agent changed',
+    when: 'you changed the chat\'s agent since your last message, in a conversation that has answers already',
+    note: 'Attached to your message. {agent}: the agent now; {previous}: the one your last message went to.',
+    text: 'The user now talks to you, {agent}. Until here this conversation was with the agent {previous}: the answers above are {previous}\'s, not yours.',
+  },
+  'context.agent_changed_asked': {
+    group: 'user',
+    label: 'The agent changed: it was asked before',
+    when: 'the agent before asked or started the one you changed to (agent.ask, agent.start): after the text above, on its line',
+    text: 'An answer of {agent} quoted above came from another session of yours, which you do not remember.',
   },
   'context.user_elsewhere': {
     group: 'user',

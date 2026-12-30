@@ -48,16 +48,20 @@ async function newIn(item: 'New session' | 'New project' | 'New room') {
   await act(async () => button('New', box.querySelector('.manager-head')!)!.click());
   await act(async () => button(item, box.querySelector('[role="menu"]')!)!.click());
 }
-// New session: a row of no project and no room, with no page.
-async function start() {
+// Home's box, where New session leads, and its text.
+const homeText = () => box.querySelector<HTMLTextAreaElement>('.home-start textarea');
+// A plain session, of no project and no room, with no page: New session, then its first message in Home's box.
+async function start(text = 'Hello') {
   await newIn('New session');
+  await act(async () => typeInto(homeText()!, text));
+  await act(async () => button('Send', box.querySelector('.home-start')!)!.click());
   await settle();
 }
 // A session started from the page of the project picked, with its first message.
 async function startInProject(text: string) {
-  const form = box.querySelector<HTMLFormElement>('form.project-start')!;
-  await act(async () => typeInto(form.querySelector('input')!, text));
-  await act(async () => form.requestSubmit());
+  const form = box.querySelector<HTMLElement>('div.start-box')!;
+  await act(async () => typeInto(form.querySelector('textarea')!, text));
+  await act(async () => button('Send', form)!.click());
   await settle();
 }
 const tabOf = (frame: HTMLIFrameElement) => new URL(frame.src, location.href).searchParams.get('tab');
@@ -86,20 +90,71 @@ describe('the Agents Panel page', () => {
   it('starts on the overview, saying how to start a session', async () => {
     await open();
     expect(rows()).toHaveLength(0);
-    expect(box.querySelector('section[aria-label="Current"]')!.textContent).toContain('Nothing open: start one with New session.');
+    expect(box.querySelector('section[aria-label="Current"]')!.textContent).toContain('Nothing open: start one from the box on Home, with New session.');
     expect(box.textContent).toContain('Nothing at work');
   });
 
-  it('a new session gets a row and an empty chat with no page; another waits until that one says something', async () => {
+  it('New session shows Home with the caret in its box, from the New menu, the sidebar and the folded strip, and opens no chat', async () => {
+    storage.local.data.projects = [{ id: 'p1', name: 'Docs cleanup', mark: 'D', color: '#22c55e', keepCount: 10, createdAt: 1 }];
+    await open();
+    const focused = () => document.activeElement === homeText();
+    const away = async (to: string) => {
+      await act(async () => button(to)!.click());
+      await settle();
+      expect(focused()).toBe(false);
+    };
+    expect(focused()).toBe(false); // opened on Home, the focus is left alone
+    const inNav = () => button('New session', box.querySelector('.manager-nav')!)!;
+    await away('MCP');
+    await newIn('New session');
+    expect(focused()).toBe(true);
+    await away('Docs cleanup');
+    await act(async () => inNav().click());
+    expect(focused()).toBe(true);
+    expect(box.querySelector('.project-page')).toBeNull();
+    // With Home shown: the box again, its text kept, the caret at its end.
+    await act(async () => typeInto(homeText()!, 'Compare'));
+    homeText()!.setSelectionRange(0, 0);
+    act(() => homeText()!.blur());
+    await act(async () => inNav().click());
+    expect(focused()).toBe(true);
+    expect([homeText()!.value, homeText()!.selectionStart]).toEqual(['Compare', 7]);
+    // Over a form: it closes.
+    await newIn('New project');
+    expect(box.querySelector('.project-form')).not.toBeNull();
+    await act(async () => inNav().click());
+    expect(box.querySelector('.project-form')).toBeNull();
+    expect(focused()).toBe(true);
+    // Folded. And Home by its own button then does not take the focus.
+    await away('Projects');
+    await act(async () => button('Hide the sidebar')!.click());
+    await act(async () => button('New session', box.querySelector('.manager-rail')!)!.click());
+    expect(focused()).toBe(true);
+    await away('MCP');
+    await act(async () => button('Home', box.querySelector('.manager-rail')!)!.click());
+    expect(homeText()).not.toBeNull();
+    expect(focused()).toBe(false);
+    expect(frames()).toHaveLength(0);
+  });
+
+  it('New session leaves the session shown open, and Home shows in its place', async () => {
+    await open();
+    await start();
+    await tell(frames()[0]!, { type: MANAGER_STATUS, status: status({ agentId: 'browser', said: true }) });
+    await vi.waitFor(() => expect(frames()[0]!.hidden).toBe(false));
+    await newIn('New session');
+    expect(frames()).toHaveLength(1);
+    expect(frames()[0]!.hidden).toBe(true);
+    expect(document.activeElement).toBe(homeText());
+  });
+
+  it('a new session gets a row and a chat with no page, kept once it says something; another gets its own', async () => {
     await open();
     await start();
     expect(rows()).toHaveLength(1);
     expect(frames()).toHaveLength(1);
     expect(tabOf(frames()[0]!)).toBeNull(); // a tab of its own only when a page tool needs one
     expect(new URL(frames()[0]!.src, location.href).searchParams.get('conversation')).toBeNull();
-    // Still empty: + New session shows it again.
-    await start();
-    expect(frames()).toHaveLength(1);
     expect(storage.local.data.managerRows).toEqual([]);
     await tell(frames()[0]!, { type: MANAGER_STATUS, status: status({ said: true, conversationId: 'c1', title: 'Sort the inbox', tabId: 1 }) });
     await settle();
@@ -108,6 +163,81 @@ describe('the Agents Panel page', () => {
     await start();
     expect(frames()).toHaveLength(2);
     expect(tabOf(frames()[1]!)).toBeNull();
+  });
+
+  it("an agent picked in Search opens an empty chat with it, of no project and with no page", async () => {
+    await agentStore.save({ ...newAgentProfile(), id: 'writer', name: 'Writer' });
+    await open();
+    await act(async () => button('Search', box.querySelector('.manager-nav')!)!.click());
+    await act(async () => button('Agents', box.querySelector('.search-palette-tabs')!)!.click());
+    await act(async () => [...box.querySelectorAll<HTMLButtonElement>('.search-palette-item')].find((b) => b.textContent!.includes('Writer'))!.click());
+    await settle();
+    expect(frames()).toHaveLength(1);
+    const params = new URL(frames()[0]!.src, location.href).searchParams;
+    expect([params.get('agent'), params.get('project'), params.get('tab')]).toEqual(['writer', null, null]);
+    const said = vi.spyOn(frames()[0]!.contentWindow!, 'postMessage');
+    await tell(frames()[0]!, { type: MANAGER_STATUS, status: status({ agentId: 'writer' }) });
+    await settle();
+    expect(said.mock.calls.map(([m]) => (m as { type: string }).type)).not.toContain(MANAGER_SAY); // empty: nothing sent
+  });
+
+  it("Home's box starts a plain session with its text, given to its chat once it is there, and shows it", async () => {
+    await agentStore.save({ ...newAgentProfile(), id: 'writer', name: 'Writer' });
+    await open();
+    await start(); // another is left as it is
+    await act(async () => button('Home', box.querySelector('.manager-head')!)!.click());
+    const agent = box.querySelector<HTMLSelectElement>('.home-start select[aria-label="Its agent"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(agent, 'writer');
+      agent.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await act(async () => typeInto(box.querySelector<HTMLTextAreaElement>('.home-start textarea')!, 'Compare the prices'));
+    await act(async () => button('Send', box.querySelector('.home-start')!)!.click());
+    await settle();
+    expect(frames()).toHaveLength(2);
+    const frame = frames()[1]!;
+    const params = new URL(frame.src, location.href).searchParams;
+    expect([params.get('agent'), params.get('project'), params.get('tab')]).toEqual(['writer', null, null]);
+    const said = vi.spyOn(frame.contentWindow!, 'postMessage');
+    await tell(frame, { type: MANAGER_STATUS, status: status({ agentId: 'writer' }) });
+    await settle();
+    expect(said.mock.calls.map(([m]) => m).filter((m) => (m as { type: string }).type === MANAGER_SAY)).toEqual([{ type: MANAGER_SAY, text: 'Compare the prices', shown: 'Compare the prices' }]);
+    await vi.waitFor(() => expect(frame.hidden).toBe(false));
+    expect(box.querySelector('.overview')).toBeNull();
+  });
+
+  it("Home's box starts a session in the project chosen, and writes to the room chosen, which opens on its channel", async () => {
+    await agentStore.save({ ...newAgentProfile(), id: 'research', name: 'Research', canBeAsked: true });
+    storage.local.data.projects = [{ id: 'p1', name: 'Docs cleanup', mark: 'D', color: '#22c55e', keepCount: 10, createdAt: 1 }];
+    storage.local.data.rooms = [{ id: 'r1', name: 'Team offsite', mark: 'T', color: '#22c55e', members: ['research'], createdAt: 1 }];
+    const sendTo = async (where: string, text: string) => {
+      const to = box.querySelector<HTMLSelectElement>('.home-start select[aria-label="Where it goes"]')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(to, where);
+        to.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await act(async () => typeInto(box.querySelector<HTMLTextAreaElement>('.home-start textarea')!, text));
+      await act(async () => button('Send', box.querySelector('.home-start')!)!.click());
+      await settle(20);
+    };
+    await open();
+    await sendTo('project:p1', 'Fix the links');
+    expect(new URL(frames()[0]!.src, location.href).searchParams.get('project')).toBe('p1');
+    expect(kids()).toBe('Sessions of Docs cleanup');
+    await tell(frames()[0]!, { type: MANAGER_STATUS, status: status({}) });
+    await act(async () => button('Home', box.querySelector('.manager-head')!)!.click());
+    await sendTo('room:r1', 'Find a venue');
+    expect(frames()).toHaveLength(2);
+    const frame = frames()[1]!;
+    expect(new URL(frame.src, location.href).searchParams.get('room')).toBe('r1');
+    expect(kids()).toBe('Sessions of Team offsite');
+    expect(box.querySelector('.channel-box')!.closest('.manager')!.textContent).toContain('Find a venue'); // shown at once, as one written there
+    const said = vi.spyOn(frame.contentWindow!, 'postMessage');
+    await tell(frame, { type: MANAGER_STATUS, status: status({ agentId: 'room-moderator' }) });
+    await settle();
+    const texts = said.mock.calls.map(([m]) => m as { type: string; text: string }).filter((m) => m.type === MANAGER_SAY);
+    expect(texts).toHaveLength(1);
+    expect(texts[0]!.text).toContain('Find a venue');
   });
 
   it("a session says what its chat tells: working, then waiting for you, then done, or failed", async () => {
@@ -385,9 +515,9 @@ describe('the Agents Panel page', () => {
     // message handed to its chat once that is there.
     expect(box.querySelector('.project-day h3')!.textContent).toBe('Today');
     expect(box.querySelector('.project-row')!.textContent).toContain('Plan the move');
-    const form = box.querySelector<HTMLFormElement>('form.project-start')!;
-    await act(async () => typeInto(form.querySelector('input')!, 'Draft the checklist'));
-    await act(async () => form.requestSubmit());
+    const form = box.querySelector<HTMLElement>('div.start-box')!;
+    await act(async () => typeInto(form.querySelector('textarea')!, 'Draft the checklist'));
+    await act(async () => button('Send', form)!.click());
     await settle();
     expect(frames()).toHaveLength(2);
     expect(new URL(frames()[1]!.src, location.href).searchParams.get('project')).toBe(project);
@@ -527,7 +657,7 @@ describe('the Agents Panel page', () => {
     expect(kids()).toBeUndefined();
     expect(box.querySelector('.manager-nav [aria-label="Home"]')).toBeNull();
     expect(button('Home', box.querySelector('.manager-head')!)!.getAttribute('aria-current')).toBe('true');
-    expect(box.querySelector('section[aria-label="Current"]')!.textContent).toContain('Nothing open: start one with New session.');
+    expect(box.querySelector('section[aria-label="Current"]')!.textContent).toContain('Nothing open: start one from the box on Home, with New session.');
     await act(async () => button('Docs cleanup')!.click());
     expect(kids()).toBe('Sessions of Docs cleanup');
     expect(button('Docs cleanup')!.getAttribute('aria-expanded')).toBe('true');
@@ -700,13 +830,27 @@ describe('the Agents Panel page', () => {
     expect((storage.local.data.projects as { agentId?: string }[])[0]!.agentId).toBe('writer');
     await startInProject('Tidy the index');
     expect(new URL(frames()[0]!.src, location.href).searchParams.get('agent')).toBe('writer');
-    // The folded sidebar keeps its own New session: one of no project, whichever is picked, and with no page.
+    // The folded sidebar keeps its own New session: Home's box, of no project, whichever is picked.
     await act(async () => button('Hide the sidebar')!.click());
     await act(async () => button('New session', box.querySelector('.manager-rail')!)!.click());
     await settle();
-    expect(frames()).toHaveLength(2);
-    expect(new URL(frames()[1]!.src, location.href).searchParams.get('project')).toBeNull();
-    expect(tabOf(frames()[1]!)).toBeNull();
+    expect(frames()).toHaveLength(1);
+    expect(homeText()).not.toBeNull();
     expect(box.querySelector('.project-page')).toBeNull();
+  });
+
+  it("a project's page opened from another's starts with its own agent, its box empty", async () => {
+    await agentStore.save({ ...newAgentProfile(), id: 'writer', name: 'Writer' });
+    const project = (id: string, name: string) => ({ id, name, mark: name[0], color: '#22c55e', keepCount: 10, createdAt: 1 });
+    storage.local.data.projects = [{ ...project('p1', 'Docs cleanup'), agentId: 'writer' }, project('p2', 'Billing')];
+    await open();
+    await act(async () => button('Docs cleanup')!.click());
+    const agent = () => box.querySelector<HTMLSelectElement>('.project-page select[aria-label="Its agent"]')!.value;
+    expect(agent()).toBe('writer');
+    await act(async () => typeInto(box.querySelector<HTMLTextAreaElement>('.start-box textarea')!, 'For the docs'));
+    await act(async () => button('Billing')!.click());
+    expect(box.querySelector('.project-page h1')!.textContent).toBe('Billing');
+    expect(agent()).toBe('browser');
+    expect(box.querySelector<HTMLTextAreaElement>('.start-box textarea')!.value).toBe('');
   });
 });

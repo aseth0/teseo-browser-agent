@@ -14,6 +14,9 @@ export const FLOATING = location.pathname === '/floating.html';
 // there), working on that tab, with that agent (none: Default) as its own (sidepanel/manager-chat).
 export const MANAGER = params.has('manager');
 export const MANAGER_AGENT = params.get('agent') || undefined;
+// &provider=<id>&model=<id>: the model it starts with, chosen for it (none: its agent's, or the settings').
+const [provider, model] = [params.get('provider'), params.get('model')];
+export const MANAGER_MODEL = MANAGER && provider && model ? { providerId: provider, model } : undefined;
 // &conversation=<id>: the saved conversation it goes on with (none: a new one).
 export const MANAGER_CONVERSATION = params.get('conversation') || undefined;
 // &row=<key>: its row; &parent=<key>: the row whose agent started it (agents/panel). A row the user

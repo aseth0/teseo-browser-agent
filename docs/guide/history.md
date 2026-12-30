@@ -6,9 +6,27 @@ what was done so far, marked as stopped. In **Settings → History**:
 
 - **Save conversations** (on), and what the side panel does when it opens: start a new conversation (default), or go
   on with the last one if it was touched in the last 30 minutes;
+- **Name sessions with the model** (on): see [Titles](#titles);
 - retention: delete after *N* days untouched, keep at most *N* conversations (pinned ones are never deleted, nor
   one open in another chat or a session of the Agents Panel: it is deleted at a later save, once closed);
 - **Export all (JSON)**, **Import…**, **Delete all**.
+
+### Titles
+
+A new conversation is titled by your first message, cut. A moment later the model names it: beside the first answer, the
+chat's provider and model get one short extra request with what you typed in that message (its first 1,000 characters; not
+the page nor anything attached), with no tools and thinking off, through the [word blacklist](word-blacklist.md) as any
+other. The chat shows nothing of it. If it fails or says nothing usable, the title stays your message, cut.
+
+It is asked once per conversation, and never replaces a title you set. Rename a conversation in the history panel or in
+the [Agents Panel](agent-manager.md#a-new-session); renamed to nothing, it goes back to your first message, cut. Not named this way: temporary chats, sessions of [scheduled tasks](scheduled-tasks.md)
+(they have the task's name), of agents another agent started and of [rooms](agent-manager.md#rooms), conversations a [page widget](page-widget.md)
+action starts, and EmptyAgent's.
+
+Switch it off in **Settings → History → Saving**. What the model is told is in **Limits and texts**, and in
+[Prompt preview](prompt.md#prompt-preview).
+
+### Searching and reading
 
 The history panel searches conversations (ranked with BM25, `"a phrase"` in quotes; words in any alphabet, and Chinese, Japanese or Thai cut into words), and pins, renames, exports or
 deletes them. `[text](https://…)` in a title shows as a link in the panel; the model gets the title as written. `#conversation-name` in a message attaches one, and **auto-attach** (off by default) attaches those
@@ -49,7 +67,7 @@ take, and how long they are kept. Then its tabs:
 - **Conversations**: the saved ones, latest first, with their agents, messages and last change. Search them by title,
   show only the **📌 Pinned** ones or those of **This week**, pin one, or delete it once you confirm. They open from
   the side panel's history.
-- **Saving**: what the side panel does when it opens; **Delete after (days untouched)** and **Keep at most
+- **Saving**: what the side panel does when it opens; **Name sessions with the model** (on, [Titles](#titles)); **Delete after (days untouched)** and **Keep at most
   (conversations)**, saved once you leave the field (when the new value would delete conversations now, it says how
   many first: **Delete them** applies it, **Undo** leaves the setting as it was; [importing settings](settings.md#export-and-import)
   with such a retention asks first too); **Export all (JSON)**, **Import…** and **Delete all**.
@@ -79,6 +97,18 @@ take, and how long they are kept. Then its tabs:
 - **Limits and texts**: **Saved conversation attached** (6,000 characters), the same value as in
   [Limits](limits.md); the `#conversation` mention and the texts the model gets.
 
+## Recent sessions in an empty chat
+
+An empty chat shows three tabs behind it: **Diagram** and **List**, with [what you can mention](mentions.md), and
+**Recent sessions**: the conversations last touched today, the latest first. With none today, those of the last day that
+has any, with its date. Six show, then **Show N more**. This browser remembers the tab you leave it on.
+
+- **Pick up where you left off**: a click opens it in that chat, to go on with it. In the Agents Panel, as a session of its own.
+- **Open somewhere else now**: a conversation is open in one chat at a time, so each says where it is: in the Agents
+  Panel, in the chat of a tab (floating on it, or its side panel) with the tab's title, in a window's side panel with the
+  title of the tab beside it, or full screen in a tab of its own. **Go to it** brings that chat to the front. *In another
+  chat* is one whose page does not answer. Once it is closed there, it opens here.
+
 ## The history panel
 
 The clock button in the top bar opens the saved conversations: pinned ones first, then by when they were last
@@ -89,7 +119,7 @@ there). A conversation listed a step in, under another, with **↳**, is that of
 whose list holds every saved conversation too, under its sessions in **History**, searchable beside its chat. On each:
 
 - **Pin**: listed first, never deleted by the retention, and searched in full (reasoning and tool arguments too);
-- **Rename**;
+- **Rename**: Enter or leaving the field saves, Escape does not; empty, it goes back to your first message, cut;
 - **MD** exports it as Markdown, to read or share; **{}** as JSON, with everything, to bring it back with
   **Import…** in Settings → History;
 - **✕** deletes it, once you confirm.

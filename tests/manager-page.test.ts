@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Browser } from 'wxt/browser';
+import { DEFAULT_AGENT_ID } from '../src/agents/builtins';
 import { chatUrl, type ManagerStatus } from '../src/manager/protocol';
-import { elapsed, mustWarn, nowText, rowOfConversation, rowOfSource, rowsReducer, takenTabs, type Row, type Rows } from '../src/manager/rows';
+import { elapsed, mustWarn, newSessionRow, nowText, rowOfConversation, rowOfSource, rowsReducer, takenTabs, type Row, type Rows } from '../src/manager/rows';
 import { canResumeOn, restoredOf, savedOf } from '../src/manager/saved';
 import { tabChoices } from '../src/manager/tabs';
 
@@ -66,6 +67,16 @@ describe('rows', () => {
   });
 });
 
+describe("a new session's row", () => {
+  it('is of no project and has no page, its chat empty, with the default agent left out', () => {
+    expect(newSessionRow('a', {})).toEqual({ key: 'a' });
+    expect(newSessionRow('a', { agentId: DEFAULT_AGENT_ID })).toEqual({ key: 'a' });
+  });
+  it('takes its agent, its model, its project and its first message, to be handed to its chat', () => {
+    expect(newSessionRow('a', { agentId: 'research', projectId: 'p1', first: 'Hello', model: { providerId: 'local', model: 'large' } })).toEqual({ key: 'a', agentId: 'research', projectId: 'p1', model: { providerId: 'local', model: 'large' }, pending: [{ text: 'Hello', shown: 'Hello' }] });
+  });
+});
+
 describe('what a row says now', () => {
   it('working: the last tool, the step, the time', () => expect(nowText({ ...status, state: 'working', lastTool: 'browser.click', step: 7, turnStartedAt: 0 }, 65_000)).toBe('browser.click · 7/15 · 1m'));
   it('working, before its first tool', () => expect(nowText({ ...status, state: 'working', step: 1, turnStartedAt: 0 }, 5_000)).toBe('1/15 · 5s'));
@@ -106,6 +117,7 @@ describe('the address of a chat', () => {
     expect(chatUrl(4)).toBe('sidepanel.html?tab=4&manager');
     expect(chatUrl(4, 'my agent')).toBe('sidepanel.html?tab=4&manager&agent=my%20agent');
     expect(chatUrl(4, undefined, 'c&1')).toBe('sidepanel.html?tab=4&manager&conversation=c%261');
+    expect(chatUrl(undefined, undefined, undefined, { key: 'r', model: { providerId: 'l 1', model: 'org/m' } })).toBe('sidepanel.html?manager&row=r&provider=l%201&model=org%2Fm');
     expect(chatUrl(undefined, 'b', undefined, { key: 'r', parent: 'p' })).toBe('sidepanel.html?manager&agent=b&row=r&parent=p'); // a row with no page
   });
 });

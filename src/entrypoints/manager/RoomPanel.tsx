@@ -71,7 +71,7 @@ export function RoomPanel({ room, board, rows, agents, moderator, sessions, now,
         </div>
         <button className="icon-button" onClick={onEdit} title="Edit the room" aria-label="Edit the room"><Icon name="settings" size={16} /></button>
       </div>
-      <form className="project-start" onSubmit={say} aria-label={`Write to ${room.name}`}>
+      <form className="start-box" onSubmit={say} aria-label={`Write to ${room.name}`}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Message ${room.name}, @ to name an agent`} aria-label="Your message" disabled={!moderator} />
         <button className="primary" type="submit" disabled={!moderator || !text.trim()}>Send</button>
       </form>

@@ -94,9 +94,9 @@ Extra request body goes only with the chat requests):
 | Request | Id sent |
 |---|---|
 | The chat's requests, and those of the [agents](agents.md) it asks | the conversation's |
-| Its compaction summary | the conversation's |
+| Its compaction summary, and [its title](history.md#titles) | the conversation's |
 | [Memory](memory.md) and tool matching by meaning (embeddings) for your message | the conversation's |
-| [Dictation](voice.md) into the chat | the conversation it is typed in |
+| [Dictation](voice.md) into the chat | the conversation it is typed in (none in the box that starts a session: there is no conversation yet) |
 | An answer [read aloud](speak.md), its 🔊 or on its own, and `speech.say` in a turn | the conversation's |
 | The calls of an [MCP server](mcp.md) whose headers name it | the conversation's |
 | A [page widget action](page-widget.md): its model steps, the MCP tools it calls and its boxes read aloud | one of its own for each run |

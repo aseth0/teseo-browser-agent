@@ -9,8 +9,12 @@ export function useConversationsVersion(): number {
   return version;
 }
 
-export function useConversations(): ConversationMeta[] {
-  const [list, setList] = useState<ConversationMeta[]>([]);
+const NONE: ConversationMeta[] = [];
+export const useConversations = (): ConversationMeta[] => useReadConversations() ?? NONE;
+
+// Undefined until they are read.
+export function useReadConversations(): ConversationMeta[] | undefined {
+  const [list, setList] = useState<ConversationMeta[]>();
   const version = useConversationsVersion();
   useEffect(() => {
     let current = true; // a slower, older read must not replace a newer one

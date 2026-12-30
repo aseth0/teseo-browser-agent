@@ -67,6 +67,7 @@ export interface HistorySettings {
   keepCount?: number; // keep only the latest
   resume?: 'recent' | 'never'; // opening the panel starts empty (default), or goes on with the last one touched in the last 30 min
   autoAttach?: AutoAttach;
+  modelTitles?: boolean; // the model names each new conversation (background/session-title), default on
 }
 
 // Settings → Web search (web/tools).

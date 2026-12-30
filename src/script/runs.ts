@@ -71,6 +71,7 @@ export interface ScriptRunning {
   asks?: ScriptQuestion[]; // waiting for the user
   log: ScriptLine[];
   lines: number; // how many there have been
+  tabId?: number; // the tab its calls last worked on (background/job-tab); none: on none yet, or a run of a build before it
   calls?: { count: number; last: string; at: number }; // its requests and tool calls: how many, the latest and how it went
   wakes?: ScriptWake[]; // the latest calls of wake() that wake the chat (none under 'never')
   wakeCount?: number; // how many there have been
@@ -165,15 +166,17 @@ export const dismissScriptRun = (id: string) => change((list) => list.filter((r)
 const lastSeen = (r: ScriptRunning) => Math.max(r.startedAt, r.log.at(-1)?.at ?? 0, r.calls?.at ?? 0);
 // Those a worker that is gone left running: cut short. With storage.session gone (the extension reloaded
 // or updated, the browser restarted), the list comes back from its copy, those cut short as of when they
-// were last heard of.
-export const cutScriptRuns = () =>
+// were last heard of. Those cut short now.
+export const cutScriptRuns = (): Promise<ScriptRunning[]> =>
   changing(async () => {
     const here = await loadScriptRuns();
     const copy = here.length ? undefined : await readSecret<RunsCopy>(COPY).catch(() => undefined);
     const list = copy?.runs ?? here;
-    if (!list.some(isGoing) && !copy) return;
+    if (!list.some(isGoing) && !copy) return [];
     const why: ScriptWhy = !copy ? 'worker' : copy.version !== version() ? 'update' : 'unknown';
-    await write(list.map((r) => (isGoing(r) ? { ...r, state: 'cut' as const, why, endedAt: copy ? lastSeen(r) : Date.now(), asks: undefined } : r)));
+    const cut = (r: ScriptRunning) => ({ ...r, state: 'cut' as const, why, endedAt: copy ? lastSeen(r) : Date.now(), asks: undefined });
+    await write(list.map((r) => (isGoing(r) ? cut(r) : r)));
+    return list.filter(isGoing).map(cut);
   });
 
 // What it logged since the model last got it, now taken as got, once: by a chat that goes on with it, or by

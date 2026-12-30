@@ -25,6 +25,7 @@ interface Props {
   onSend: () => void;
   onSendNow?: () => void; // Ctrl/⌘+Enter; none: as Enter
   placeholder: string;
+  label?: string; // the box's name for screen readers; none: its placeholder
   prompts?: string[]; // your messages in the conversation, oldest first
   recall?: Recall; // the one shown in the box, or none
   onRecall?: (recall: Recall | undefined) => void;
@@ -154,6 +155,7 @@ export const MentionComposer = memo(function MentionComposer(props: Props) {
         style={height === undefined ? undefined : { height }}
         // The suggestions, for screen readers: open or not, and the one ↑ ↓ are on.
         role="combobox"
+        aria-label={props.label}
         aria-autocomplete="list"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}

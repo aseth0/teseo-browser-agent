@@ -5,17 +5,20 @@
 // - When a page opens: tabs.onUpdated (complete) on the task's sites, at most once every N minutes per site.
 // A run checks first (background/scheduled-check, no model) and goes on only when the answer changed or stopped
 // matching; then it tells the user (a notification) or wakes its agent in the task's session, with no chat:
-// background/session runAway, which a chat that opens that session takes over.
+// background/session runAway, which a chat that opens that session takes over. Its session is unread once the
+// run ends (history/read-marks).
 import { browser } from 'wxt/browser';
 import { lastAnswer } from '../agents/ask';
 import { DEFAULT_AGENT_ID } from '../agents/builtins';
 import { agentById, agentLabel, agentStore } from '../agents/profiles';
-import { errorText } from '../core/errors';
+import { bestEffort, errorText } from '../core/errors';
 import { onRuntime } from '../core/runtime';
 import { isExtensionPage } from '../core/sender';
 import { ellipsis, originOf } from '../core/util';
 import type { Message } from '../core/types';
 import { loadConversation, renameConversation, saveConversation } from '../history/store';
+import { noteHappening } from '../history/read-marks';
+import { turnHappening } from '../history/unread';
 import { callPage } from '../page/bridge';
 import { matchesAny } from '../skills/match';
 import { activeTarget, historyOn, thinkingLevel } from '../storage/settings-select';
@@ -231,6 +234,8 @@ export function listenScheduled(sessions: Sessions) {
         ...(answer && { answer: ellipsis(answer, ANSWER_CHARS, { total: true }) }),
         ...(info.error && { error: info.error }),
       })).catch((e: unknown) => console.error('[scheduled]', e));
+      const ended = saving && (s === 'done' || s === 'failed') ? turnHappening(info.history, info.error ?? '', Date.now()) : undefined;
+      if (ended) void bestEffort(noteHappening(conversationId, ended), 'read-marks');
     };
     const thinking = thinkingLevel(settings, provider.id, model);
     const started = sessions.runAway({

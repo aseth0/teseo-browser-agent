@@ -1,6 +1,7 @@
 # Voice dictation
 
-The 🎤 button under the message box dictates into it: speak, and the text appears at the caret. Nothing is sent to
+The 🎤 button under the message box (and beside the box that starts a session, on the
+[Agents Panel's Home](agent-manager.md) and on a project's page) dictates into it: speak, and the text appears at the caret. Nothing is sent to
 the chat model until you send the message, so you can correct it first.
 
 - **Dictate** starts; **Stop dictating** stops (it also stops when you send, change conversation or the agent

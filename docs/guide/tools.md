@@ -152,7 +152,7 @@ then `templates.run` runs saved templates only, without the draft views that cre
 With **Every tool but the core ones, by name**, the model gets in full only the tools the system prompt, the context
 and the replies rely on: the browser's that read and act on the page (`navigate`, `click`, `type`, `select`,
 `press_key`, `scroll`, `find`, `find_in_dom`, `read_page`, `get_page_text`, `get_structured_data`, `screenshot`),
-`user.ask`, `user.plan`, `chat.compact`, memory's `search`, `save`, `read` and `list`, `web.search`,
+`user.ask`, `user.plan`, `user.notify`, `chat.compact`, memory's `search`, `save`, `read` and `list`, `web.search`,
 `skills.load`, `skills.read_reference`, `templates.run`, history's `search` and `read`, `agent.ask`,
 `tools.read_more`, `speech.say`, the Agents Panel's and the session store's tools, and the page's own (WebMCP). The
 tab lists them. A tool your message mentions (`$tool`), a group **Only matching** offers for your message, and an MCP

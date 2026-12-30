@@ -147,13 +147,14 @@ made, their arguments cut short. With
 
 ## You and the chat (`user.*`, `chat.*`)
 
-These ask you directly in the chat ([when the model asks you](user-tools.md)): there is no confirmation card.
+These ask you or tell you something directly ([when the model asks you](user-tools.md)): there is no confirmation card.
 
 | Tool | What it does | Effect | Parameters |
 |---|---|---|---|
 | `user.ask` | Asks you 1 to 4 questions and waits for the answers | interact | `questions`, each with `type`: `choice`, `multi` or `text`, and `options` |
 | `user.pick_element` | Asks you to click an element on the chat's tab | interact | `prompt`: what to click |
 | `user.plan` | Shows the plan of a task and how it goes | interact | `steps`, each `pending`, `in_progress` or `done` |
+| `user.notify` | Notifies you outside the chat: a system notification, a line in the popup, and the conversation unread; at most one a minute as it is ([telling you something](user-tools.md#telling-you-something-usernotify)) | interact | `title`: what happened; `message`: one sentence |
 | `chat.compact` | Compacts the conversation at once, as Compact now does: everything so far goes to the model as a summary, and the turn goes on ([compaction](compaction.md)) | read | `instructions`: what the summary must keep |
 
 ## Saved conversations (`history.*`)

@@ -1,12 +1,15 @@
 // Starting and ending a tab watch (browser.watch, background/watches): saved in watches/store, run in
 // its page (content/watch), timed by an alarm, its tab held from being discarded (watches/tab-holds), and
-// its end told by a system notification when asked.
+// its end told by a system notification when asked, and to its conversation, unread then (history/read-marks).
 import { browser } from 'wxt/browser';
 import { limit } from '../core/limits';
 import { callPage } from '../page/bridge';
 import { tabHolds } from './tab-holds';
 import { addEnded, endText, saveNewWatch, saveStart, takeWatch, watchCondition, type Watch, type WatchEnd, type WatchSettings } from './store';
 import { originOf } from '../core/util';
+import { bestEffort } from '../core/errors';
+import { noteHappening } from '../history/read-marks';
+import { watchHappening } from '../history/unread';
 
 export const WATCH_ALARM = 'watch:';
 
@@ -46,7 +49,9 @@ export async function endWatch(id: string, end: WatchEnd): Promise<void> {
   if (end.kind !== 'met' && end.kind !== 'closed') void callPage(w.tabId, { op: 'watch-stop', id }).catch(() => undefined);
   void tabHolds.watchEnded(w.tabId);
   if (end.kind === 'cancelled') return;
-  await addEnded({ watch: w, end, at: Date.now() });
+  const at = Date.now();
+  await addEnded({ watch: w, end, at });
+  if (w.conversationId) await bestEffort(noteHappening(w.conversationId, watchHappening(endText(end), at)), 'read-marks');
   if (w.notify) notify(w, end);
 }
 

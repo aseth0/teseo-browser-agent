@@ -56,7 +56,7 @@ export async function afterAction(tabId: number, note: string, watch?: ClickWatc
   const ctx = await callPage(tabId, { op: 'context', maxNodes: limit('pageElements'), filter: 'all' }, 'tool');
   const visible = withMarker(ctx.snapshot, 'pageElements', 'result.snapshot_truncated');
   // The elements named too: later requests of the turn may send only the latest (context/in-run).
-  return { type: 'text', text: text('result.after_action', { action_note: done, url: ctx.meta.url, title: ctx.meta.title, visible_elements: visible }), elements: visible };
+  return { type: 'text', text: text('result.after_action', { action_note: done, url: ctx.meta.url, tab_id: String(tabId), title: ctx.meta.title, visible_elements: visible }), elements: visible };
 }
 
 // The arguments every action takes: the tab (none: the panel's) and the element.

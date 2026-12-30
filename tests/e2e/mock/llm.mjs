@@ -46,6 +46,10 @@ const withoutRounds = (messages) => {
   return [...messages.slice(0, -1), { ...last, content }];
 };
 
+// The model naming a new conversation (background/session-title), beside its first turn.
+export const asksTitle = (body) => contentOf(body.messages?.[0] ?? {}).startsWith('You name conversations.');
+export const respondTitle = (res) => say(res, mock.title);
+
 export function respond(body, res) {
   body = { ...body, messages: withoutRounds(body.messages ?? []) };
   if (CREATES.has(body.model) && (body.tools ?? []).some((t) => t.function.name === 'tools__load')) {
@@ -103,7 +107,7 @@ export function respond(body, res) {
     case 'reasoning-field':
       return sse(res, [delta({ content: null, reasoning_content: 'The user greets me, ' }), delta({ reasoning_content: 'so I greet back.' }), delta({ content: HELLO }), delta({}, 'stop')]);
     case 'page-context': {
-      const ok = lastUser.includes('untrusted_page_content') && /button \\?"Buy now\\?" \[ref_\w+\]/.test(lastUser);
+      const ok = /<untrusted_page_content url=\\?"[^"]+" tab=\\?"\d+\\?">/.test(lastUser) && /button \\?"Buy now\\?" \[ref_\w+\]/.test(lastUser);
       return say(res, ok ? 'CTX OK' : `CTX MISSING: ${lastUser.slice(0, 300)}`);
     }
     case 'selection-chip': // the text selected on the page goes in the page block
@@ -327,7 +331,7 @@ export function respond(body, res) {
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
       if (results.length === 0) return callTool(res, 'browser__find', { query: 'deals' });
       if (results.length === 1) return callTool(res, 'browser__click', { ref: results[0].match(/\[(ref_\w+)\]/)?.[1] });
-      return say(res, results[1].includes(`Now on: http://${HOST}/deals`) ? 'LINK OK' : `LINK MISSING: ${results[1].slice(0, 300)}`);
+      return say(res, new RegExp(`Now on: http://${HOST}/deals \\(tab \\d+\\)`).test(results[1]) ? 'LINK OK' : `LINK MISSING: ${results[1].slice(0, 300)}`);
     }
     case 'webmcp': { // a tool registered by the page: offered (marked untrusted), confirmed, run in the page
       const results = messages.filter((m) => m.role === 'tool').map(contentOf);
@@ -1243,6 +1247,9 @@ export function respond(body, res) {
       if (!toolMsg) return callTool(res, 'user__plan', { goal: 'Buy the shirt in M.', steps: [{ title: 'Find the product', status: 'done' }, { title: 'Pick the size', status: 'in_progress', detail: 'M, from the size list.' }, { title: 'Add to cart', status: 'pending' }] });
       return say(res, contentOf(toolMsg).includes('1 of 3 steps done') ? 'PLAN OK' : `PLAN MISSING: ${contentOf(toolMsg)}`);
     }
+    case 'user-notify': // notifies the user, after a while (to leave its chat), then says what came back
+      if (messages.at(-1).role !== 'tool') return setTimeout(() => callTool(res, 'user__notify', { title: 'Export ready', message: 'It has 12 rows.' }), 1500);
+      return say(res, `NOTIFIED: ${contentOf(messages.findLast((m) => m.role === 'tool'))}`);
     case 'watch-log': { // a tab watch that logs a text: set, told of a change, told of its end with the rest
       if (!toolMsg) return callTool(res, 'browser__watch', { changes: '#state', gone: '#busy', css: true });
       const set = contentOf(toolMsg);
@@ -1298,8 +1305,8 @@ export function respond(body, res) {
       const tools = (body.tools ?? []).map((t) => t.function.name).join(',');
       const system = contentOf(messages[0]);
       if (!toolMsg) {
-        const told = lastUser.includes('No web page is attached to this message: the page is not among the sites of the agent "jira".');
-        if (tools !== 'browser__find,tools__read_more' || !system.includes('## Agent: jira\nKeys look like INC-1.') || lastUser.includes('untrusted_page_content') || !told) return say(res, `AGENT SEES: ${tools} | ${system.slice(-120)} | page: ${lastUser.includes('untrusted_page_content')} | told: ${told}`);
+        const told = lastUser.includes('No web page is attached to this message: the page is not among the sites of the agent "jira".') && /You work on tab \d+\./.test(lastUser);
+        if (tools !== 'browser__find,tools__read_more' || !system.includes('## Agent: jira\nYou are jira, one of the user\'s agents.') || !system.includes('\nKeys look like INC-1.') || lastUser.includes('untrusted_page_content') || !told) return say(res, `AGENT SEES: ${tools} | ${system.slice(-120)} | page: ${lastUser.includes('untrusted_page_content')} | told: ${told}`);
         return callTool(res, 'browser__find', { query: 'Buy' });
       }
       return say(res, contentOf(toolMsg).includes('may not use localhost') ? 'AGENT OK' : `AGENT FIND: ${contentOf(toolMsg).slice(0, 200)}`);

@@ -1,6 +1,6 @@
 // Saved conversations, only in this browser (storage.local): each one under its own key, and an
 // index of them all (title, site, model, dates) to list them without loading every one. Screenshots
-// are not kept: they would take most of the space.
+// are not kept: they would take most of the space. Whether each is unread is kept beside them (history/read-marks).
 import { browser } from 'wxt/browser';
 import { shownText } from '../core/messages';
 import { stripMarks, text } from '../core/model-texts';
@@ -22,12 +22,15 @@ import { currentCalls } from '../core/renamed-tools';
 import { storageGet, storageList } from '../storage/area';
 import { retentionLimit } from '../storage/retention';
 import { heldConversations } from './held';
+import { INDEX_KEY as INDEX } from './keys';
+import { dropReadMarks, READ_MARKS_KEY } from './read-marks';
 import { listProjects } from '../projects/store';
 
 export interface ConversationMeta {
   id: string;
   title: string;
   titleSetByUser?: boolean;
+  titleByModel?: boolean; // the model named it (background/session-title): kept by later saves, as the user's
   createdAt: number;
   updatedAt: number;
   site?: string; // the page it started on
@@ -58,19 +61,20 @@ export interface Conversation extends ConversationMeta {
   history: Message[];
 }
 
-const INDEX = 'convIndex';
 // The storage.local key a conversation is saved under (watched by a chat that shows it from another: sidepanel/floating).
 export const conversationKey = (id: string) => `conv:${id}`;
 const key = conversationKey;
 // Each one's search document (history/search-doc), beside it: read by searches only, not by every list.
 export const searchDocKey = (id: string) => `convSearch:${id}`;
-const TITLE_MAX = 60;
+export const TITLE_MAX = 60;
 
-// What you typed in your first message, shortened.
+// What you typed in your first message, as the chat shows it: nothing attached to it.
+export const typedIn = (history: Message[]): string =>
+  (history.find((m) => m.role === 'user')?.parts ?? []).map((p) => (p.type === 'text' && !p.context ? shownText(p) : '')).join(' ').trim();
+
+// That, shortened.
 export function titleOf(history: Message[]): string {
-  const first = history.find((m) => m.role === 'user');
-  const typed = collapseSpaces((first?.parts ?? []).map((p) => (p.type === 'text' && !p.context ? shownText(p) : '')).join(' '));
-  return ellipsis(typed, TITLE_MAX, { total: true }) || 'New conversation';
+  return ellipsis(collapseSpaces(typedIn(history)), TITLE_MAX, { total: true }) || 'New conversation';
 }
 
 // The history as it is kept: screenshots replaced by a note, the images you attached kept without
@@ -170,6 +174,7 @@ const remove = async (ids: string[]) => {
   await browser.storage.local.remove([...ids.map(key), ...ids.map(searchDocKey)]);
   await writeIndex((index) => index.filter((c) => !ids.includes(c.id)));
   await bestEffort(dropSessionFiles(ids), 'session files');
+  await bestEffort(dropReadMarks(ids), 'read marks');
 };
 
 // Settings → History: older than the days kept, or past the number kept (the latest are kept).
@@ -202,6 +207,9 @@ export function joinAgents(previous: Pick<ConversationMeta, 'agents' | 'agentId'
   return known.some((a) => a.id === used.id) ? known : [...known, used];
 }
 
+// Its title was given, by the user or the model: not its first message's.
+export const hasOwnTitle = (c: Pick<ConversationMeta, 'titleSetByUser' | 'titleByModel'>): boolean => !!c.titleSetByUser || !!c.titleByModel;
+
 // Its agents as the history shows them.
 export const agentNames = (c: Pick<ConversationMeta, 'agents' | 'agent'>): string | undefined =>
   c.agents?.length ? c.agents.map((a) => a.name).join(' · ') : c.agent;
@@ -221,7 +229,7 @@ export const savedSince = (id: string, saved: Pick<ConversationMeta, 'revision'>
   return known !== undefined && (saved ? saved.revision ?? 0 : -1) !== known;
 };
 
-// Saves it (title from the first message, unless you renamed it), then applies the retention.
+// Saves it (title from the first message, unless you renamed it or the model named it), then applies the retention.
 // `talkedTo`: the agent of the turn saved, added to its agents. `checked`: only over the revision this
 // page last loaded or saved (noteRevision), else not saved: false (another chat saved it since, or it
 // was deleted). Every save counts one more revision, and a checked one is noted.
@@ -253,8 +261,9 @@ export const saveConversation = (conv: Omit<Conversation, 'title' | 'turns' | 'a
         // Its project: the one it has (the panel moves it: setProject), else the one its first save gives.
         projectId: previous ? previous.projectId : conv.projectId,
         startedBy: previous ? previous.startedBy : conv.startedBy,
-        title: previous?.titleSetByUser ? previous.title : titleOf(conv.history),
+        title: previous && hasOwnTitle(previous) ? previous.title : titleOf(conv.history),
         titleSetByUser: previous?.titleSetByUser,
+        titleByModel: previous?.titleByModel,
         pinned: previous?.pinned,
         turns: turnsOf(conv.history),
         tokens: tokensOf(conv.history),
@@ -278,19 +287,32 @@ export const saveConversation = (conv: Omit<Conversation, 'title' | 'turns' | 'a
 // `id`: the one it was kept under before in the same turn (a refusal mid-turn, then at its end): one copy.
 export const keepApart = (conv: Parameters<typeof saveConversation>[0], id: string = crypto.randomUUID()) => saveConversation({ ...conv, id });
 
+const writeChanged = async (changed: Conversation) => {
+  const { history: _history, ...meta } = changed;
+  await writeConversation(changed);
+  await writeIndex((index) => index.map((c) => (c.id === changed.id ? meta : c)));
+};
+
 // A saved conversation changed (renamed, pinned), in it and in the index.
 const change = (id: string, edit: (conv: Conversation) => Partial<Conversation>): Promise<void> =>
   serial(async () => {
     const conv = await loadConversation(id);
-    if (!conv) return;
-    const changed = { ...conv, ...edit(conv) };
-    const { history: _history, ...meta } = changed;
-    await writeConversation(changed);
-    await writeIndex((index) => index.map((c) => (c.id === id ? meta : c)));
+    if (conv) await writeChanged({ ...conv, ...edit(conv) });
   });
 
+// Empty: back to the automatic one, its first message cut (the model is not asked again).
 export const renameConversation = (id: string, title: string) =>
-  change(id, (conv) => ({ title: title.trim() || titleOf(conv.history), titleSetByUser: Boolean(title.trim()) }));
+  change(id, (conv) => ({ title: title.trim() || titleOf(conv.history), titleSetByUser: Boolean(title.trim()), titleByModel: undefined }));
+
+// The model's title (background/session-title), once: never over the user's, nor over one it gave before. False: no
+// conversation of that id is saved (yet).
+export const setModelTitle = (id: string, title: string): Promise<boolean> =>
+  serial(async () => {
+    const conv = await loadConversation(id);
+    if (!conv) return false;
+    if (!hasOwnTitle(conv)) await writeChanged({ ...conv, title, titleByModel: true });
+    return true;
+  });
 
 export const setPinned = (id: string, pinned: boolean) => change(id, () => ({ pinned }));
 
@@ -341,7 +363,7 @@ export const searchableText = (conv: Conversation) =>
 
 export async function historyBytes(): Promise<number> {
   const list = await listConversations();
-  return browser.storage.local.getBytesInUse([INDEX, ...list.flatMap((c) => [key(c.id), searchDocKey(c.id)])]);
+  return browser.storage.local.getBytesInUse([INDEX, READ_MARKS_KEY, ...list.flatMap((c) => [key(c.id), searchDocKey(c.id)])]);
 }
 
 // Every conversation, for a backup (and import back).

@@ -1,7 +1,7 @@
 // A chat of the agent manager's page (sidepanel.html?tab=…&manager): its agent and model are its own,
 // never the settings' (the side panel's, and every other chat's). The agent comes from its URL (chosen
-// in the page) and changes with the chat's picker or "Make tool"; the model starts as the agent's (or
-// the settings' when the agent has none) and changes with the chat's model picker. Each run carries
+// in the page) and changes with the chat's picker or "Make tool"; the model starts as the one its URL says
+// (chosen in the page), else the agent's (or the settings' when the agent has none), and changes with the chat's model picker. Each run carries
 // them (useSendPipeline), as it carries the side panel's.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Settings } from '../../storage/settings';
@@ -13,12 +13,12 @@ import { useStableCallback } from '../../ui/useStableCallback';
 import { agentLabel } from '../../agents/profiles';
 import { lastAnswer } from '../../agents/ask';
 import { browserAsAgent } from '../../agents/builtins';
-import { FULL, MANAGER, MANAGER_AGENT, MANAGER_CHILD, MANAGER_CONVERSATION, MANAGER_PANEL_ROW, MANAGER_ROOM, MANAGER_TASK } from '../../ui/floating-frame';
+import { FULL, MANAGER, MANAGER_AGENT, MANAGER_CHILD, MANAGER_CONVERSATION, MANAGER_MODEL, MANAGER_PANEL_ROW, MANAGER_ROOM, MANAGER_TASK } from '../../ui/floating-frame';
 import { listenChildRuns } from './started-under';
 import { ROOM_WAKES, changeBoard, withUserWrote } from '../../rooms/board';
 import { bestEffort } from '../../core/errors';
 import { heldConversations } from '../../history/held';
-import { MANAGER_ANSWER, MANAGER_NEW_ROOM_CONVERSATION, MANAGER_RUN, MANAGER_SAY, MANAGER_STATUS, type CardAnswer, MANAGER_STOP, MANAGER_STOPPED, MANAGER_TAKEN, type ChatToManager, type ManagerStatus } from '../../manager/protocol';
+import { MANAGER_ANSWER, type ChosenModel, MANAGER_NEW_ROOM_CONVERSATION, MANAGER_RUN, MANAGER_SAY, MANAGER_STATUS, type CardAnswer, MANAGER_STOP, MANAGER_STOPPED, MANAGER_TAKEN, type ChatToManager, type ManagerStatus } from '../../manager/protocol';
 import { useActiveAgent } from './AgentPicker';
 import { changed, given, isNoticeState, subscribe, wakeAgain } from './given';
 import type { Agent } from './useAgent';
@@ -26,18 +26,13 @@ import { PANEL_TAB, type PageTarget } from './usePageTarget';
 import { SettingsContext, useSettingsContext, type SettingsValue } from '../../ui/settings-context';
 import { applySettingsChange, type SettingsChange } from '../../ui/useSettings';
 
-export interface OwnModel {
-  providerId: string;
-  model: string;
-}
-
 export interface ManagerChoice {
   agentId?: string; // none: Default
-  model?: OwnModel; // none: the agent's, or the settings'
+  model?: ChosenModel; // none: the agent's, or the settings'
 }
 
 // The chat's model, when chosen in it, and how it chooses one (none outside the agent manager).
-export const OwnModelContext = createContext<{ model?: OwnModel; pick: (providerId: string, model: string) => void } | null>(null);
+export const OwnModelContext = createContext<{ model?: ChosenModel; pick: (providerId: string, model: string) => void } | null>(null);
 
 // The chat's agent (none: Browser) and the provider and model it talks to: the agent's, or in the agent
 // manager the chat's own once chosen. `talkedTo`: the agent as the history and the agent manager name it.
@@ -90,7 +85,7 @@ export function ownAgentSettings(outer: SettingsValue, choice: ManagerChoice, la
 // own model. In a tab, it starts with the settings' agent (the side panel's).
 export function ManagerScope({ children }: { children: ReactNode }) {
   const outer = useSettingsContext();
-  const [choice, setChoice] = useState<ManagerChoice>(() => ({ agentId: FULL ? outer.settings.activeAgentId : MANAGER_AGENT }));
+  const [choice, setChoice] = useState<ManagerChoice>(() => ({ agentId: FULL ? outer.settings.activeAgentId : MANAGER_AGENT, ...(MANAGER_MODEL && { model: MANAGER_MODEL }) }));
   // The latest choice, also one made in this tick: the next change builds on it.
   const latest = useRef(choice);
   const choose = useCallback((next: ManagerChoice) => {

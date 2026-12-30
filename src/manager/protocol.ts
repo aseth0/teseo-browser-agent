@@ -31,6 +31,16 @@ export const MANAGER_CHILD_ANSWER = 'browser-agent:manager-child-answer';
 export const MANAGER_ANSWER = 'browser-agent:manager-answer';
 export const MANAGER_NEW_ROOM_CONVERSATION = 'browser-agent:manager-new-room-conversation';
 
+// storage.session: { conversationId, at }: a conversation the page is to open, as it opens or then (a click on
+// what the model notified of it: background/user-notices).
+export const MANAGER_SHOW = 'managerShow';
+
+// The model a chat talks to, chosen for it.
+export interface ChosenModel {
+  providerId: string;
+  model: string;
+}
+
 // An answer to one of its cards, as its own chat would send it.
 export type CardAnswer = Extract<PanelToBackground, { type: 'confirm-reply' | 'access-reply' | 'user-reply' | 'more-steps-reply' }>;
 
@@ -131,8 +141,9 @@ export type ManagerToChat =
 // A chat of the page, working on that tab with that agent (none: Default), going on with that saved
 // conversation (none: a new one).
 // `row`: its key, which its runs carry (agents/panel); `parent`: the row that started it (its chat gets no
-// panel tools); `project`: the project a conversation it starts is of.
-export function chatUrl(tabId: number | undefined, agentId?: string, conversationId?: string, row?: { key: string; parent?: string; project?: string; room?: string; task?: number }): string {
+// panel tools); `project`: the project a conversation it starts is of; `model`: the one it starts with, chosen
+// for it (none: its agent's, or the settings').
+export function chatUrl(tabId: number | undefined, agentId?: string, conversationId?: string, row?: { key: string; parent?: string; project?: string; room?: string; task?: number; model?: ChosenModel }): string {
   const params = [
     tabId !== undefined && `tab=${tabId}`,
     'manager',
@@ -143,6 +154,7 @@ export function chatUrl(tabId: number | undefined, agentId?: string, conversatio
     row?.project && `project=${encodeURIComponent(row.project)}`,
     row?.room && `room=${encodeURIComponent(row.room)}`,
     row?.task !== undefined && `task=${row.task}`,
+    row?.model && `provider=${encodeURIComponent(row.model.providerId)}&model=${encodeURIComponent(row.model.model)}`,
   ];
   return `sidepanel.html?${params.filter(Boolean).join('&')}`;
 }

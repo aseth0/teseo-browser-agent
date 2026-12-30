@@ -20,8 +20,9 @@ const PART_NAMES: Partial<Record<ContextBlock['kind'], string>> = { 'page-meta':
 const partName = (b: ContextBlock) => PART_NAMES[b.kind] ?? b.kind;
 
 // Fits the parts into the token budget (metadata first, then selection, then elements).
+// `tabId`: the tab it is the page of, named in the block's tag, outside the page's own content.
 // `replacedBy`: a page template whose data goes instead of the visible elements.
-export function formatPageContext(p: PageSnapshot, budgetTokens = LIMIT_DEFS.pageBudget.value, replacedBy?: string): string {
+export function formatPageContext(p: PageSnapshot, tabId: string, budgetTokens = LIMIT_DEFS.pageBudget.value, replacedBy?: string): string {
   const elements = replacedBy
     ? text('page.elements_replaced', { template_name: replacedBy })
     : p.snapshot && text('page.elements', { visible_elements: p.snapshot });
@@ -35,9 +36,9 @@ export function formatPageContext(p: PageSnapshot, budgetTokens = LIMIT_DEFS.pag
     MIN_USEFUL_TOKENS,
     { limit: 'pageBudget', name: partName, leftOut: (b) => text('page.dropped', { left_out: partName(b) }) },
   );
-  return wrapPageContext(p.url, blocks.map((b) => b.content).join('\n\n'));
+  return wrapPageContext(p.url, tabId, blocks.map((b) => b.content).join('\n\n'));
 }
 
-export function wrapPageContext(url: string, body: string): string {
-  return text('page.block', { url: url.replace(/"/g, '%22'), page_sections: body });
+export function wrapPageContext(url: string, tabId: string, body: string): string {
+  return text('page.block', { url: url.replace(/"/g, '%22'), tab_id: tabId, page_sections: body });
 }

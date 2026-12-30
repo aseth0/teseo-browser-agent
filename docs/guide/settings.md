@@ -18,7 +18,7 @@ Settings page lists them:
 | Skills | Built-in and your own skills | [Skills](skills.md) |
 | Site templates | Data extracted from websites | [Site templates](site-templates.md) |
 | Bookmarks | Bookmarks permission, the folder the model sees, auto-attach | [Bookmarks](bookmarks.md) |
-| History | Saving, retention, auto-attach, export and import | [Saved conversations](history.md#settings--history) |
+| History | Saving, titles by the model, retention, auto-attach, export and import | [Saved conversations](history.md#settings--history) |
 | ***Tools*** | | |
 | Tools | Tools offered to the model, their descriptions, which reach it for a message (matching), tools on demand | [Tools](tools.md) |
 | Custom tools | Your own tools: shortcuts, HTTP requests, scripts; sources | [Custom tools](custom-tools.md) |

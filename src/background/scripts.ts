@@ -3,6 +3,7 @@
 // signal, its calls asked as the model's would be. How far each is goes to storage (script/runs), where the
 // panel reads it; what one asks waits there too, its time stopped, until a chat with its conversation answers
 // it. The worker is kept awake while any runs; one that starts again marks those the last left as cut short.
+// Its end, and each time it wakes its chat, leave its conversation unread (history/read-marks).
 import { bestEffort, errorText } from '../core/errors';
 import { limit } from '../core/limits';
 import { SCRIPT_ANSWER, SCRIPT_STOP } from '../core/protocol';
@@ -10,7 +11,12 @@ import { createQuestions } from '../core/questions';
 import { onRuntime } from '../core/runtime';
 import { isExtensionPage } from '../core/sender';
 import type { BackgroundJob, BackgroundJobRun, UserReply, UserRequest } from '../core/types';
+import { noteHappening } from '../history/read-marks';
+import { scriptHappening } from '../history/unread';
 import { addScriptRun, cutScriptRuns, INBOX_MOST, LOG_LINES, saveScriptRun, WAKES_KEPT, type ScriptOwn, type ScriptQuestion, type ScriptState, type ScriptWhy } from '../script/runs';
+import { toWireName } from '../core/tool-registry';
+import { noticeOf } from '../tools/user/notices';
+import { NOTIFY_TOOL } from '../tools/user/shapes';
 import { tabHolds } from '../watches/tab-holds';
 import { chatShownIn, clearAlert, raiseAlert } from './alerts';
 import { keepAwake } from './keep-awake';
@@ -26,17 +32,25 @@ export type JobIo = Pick<RunScope, 'signal' | 'questions' | 'interact'>;
 export interface JobHost {
   conversationId: string;
   tabId?: number; // the tab its tools work on: held from being discarded
-  callTool: (io: JobIo) => BackgroundJobRun['callTool'];
+  callTool: (io: JobIo, onTab: (tabId: number) => void) => BackgroundJobRun['callTool']; // onTab: told the tab each call works on
 }
 
 export type ScriptHost = ReturnType<typeof createScriptHost>;
+
+// What happened to one, told to its conversation.
+const tell = async (r: Pick<ScriptOwn, 'conversationId' | 'tool' | 'state' | 'error'>, woke?: string) => {
+  const h = scriptHappening(r, Date.now(), woke);
+  if (h) await bestEffort(noteHappening(r.conversationId, h), 'read-marks');
+};
 
 export function createScriptHost() {
   // stoppedBy: who stopped it, once stopped.
   const jobs = new Map<string, { controller: AbortController; questions: JobIo['questions']; give: (text: string) => number; stoppedBy?: ScriptWhy }>();
   const awake = keepAwake();
   // Before any starts: those a worker that is gone left are not taken for these.
-  const ready = bestEffort(cutScriptRuns(), 'script-runs');
+  const ready = bestEffort(cutScriptRuns().then(async (cut) => {
+    for (const r of cut) await tell(r);
+  }), 'script-runs');
 
   const start = async (job: BackgroundJob, at: JobHost): Promise<string> => {
     await ready;
@@ -140,11 +154,21 @@ export function createScriptHost() {
     jobs.set(own.id, entry);
     awake(true);
     const release = await tabHolds.holdForRun([at.tabId]).catch(() => undefined);
+    const callTool = at.callTool({ signal, questions, interact }, (tabId) => {
+      if (own.tabId === tabId) return;
+      own.tabId = tabId;
+      save();
+    });
     let state: ScriptState = 'done';
     try {
       const result = await job.run({
         signal,
-        callTool: at.callTool({ signal, questions, interact }),
+        callTool: async (name, args) => {
+          const r = await callTool(name, args);
+          // What it notified the user of (user.notify) stays in its log: no call of it shows in the chat.
+          if (toWireName(name) === NOTIFY_TOOL && !r.isError) line(`Notified: ${noticeOf(args).title}`);
+          return r;
+        },
         plan: (titles) => {
           own.steps = titles.map((title) => ({ title, status: 'pending' }));
           save();
@@ -163,6 +187,7 @@ export function createScriptHost() {
           if (job.wake !== 'never') {
             own.wakes = [...(own.wakes ?? []), { at: Date.now(), text }].slice(-WAKES_KEPT);
             own.wakeCount = (own.wakeCount ?? 0) + 1;
+            void tell(own, text);
           }
           line(text, undefined, 'wake');
         },
@@ -194,6 +219,7 @@ export function createScriptHost() {
     own.asks = undefined;
     // Stopped, nobody waits for its end: its chat does not go on with it.
     await bestEffort(saveScriptRun({ ...own, state, endedAt: Date.now() }, state === 'stopped' || job.wake === 'never' ? true : undefined), 'script-runs');
+    await tell({ ...own, state });
     awake(jobs.size > 0);
     void release?.();
   };

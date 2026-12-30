@@ -1,11 +1,13 @@
 // Tools to work with the user: ask questions and wait for the answers, have them point at an
-// element on the page, show the plan of a long task, and compact the chat's conversation. The
+// element on the page, show the plan of a long task, notify them outside the chat, and compact the chat's
+// conversation. The
 // questions and the picking go through the panel (ToolContext.interact); the plan and the
 // compaction are read by the panel from the call itself.
 import { markValue, stripMarks, text } from '../../core/model-texts';
 import type { AskQuestion, Tool, ToolContext, ToolResult } from '../../core/types';
 import { callPage } from '../../page/bridge';
 import { fields, optString } from '../define';
+import { noticeOf } from './notices';
 import { MAX_QUESTIONS, planOf, questionsOf } from './shapes';
 
 const interact = (ctx: ToolContext) => {
@@ -123,6 +125,24 @@ export function userTools(): Tool[] {
       run: async (args) => {
         const steps = planOf(args);
         return { type: 'text', text: text('result.plan_shown', { done: String(steps.filter((s) => s.status === 'done').length), total: String(steps.length) }) };
+      },
+    },
+    {
+      name: 'user.notify',
+      description: stripMarks(text('user.notify_description')),
+      inputSchema: {
+        type: 'object',
+        properties: { title: { type: 'string' }, message: { type: 'string' } },
+        required: ['title'],
+      },
+      source: 'user',
+      effect: 'interact',
+      run: async (args, ctx) => {
+        const notice = noticeOf(args);
+        if (!ctx.notifyUser) throw new Error(text('error.no_chat'));
+        const how = await ctx.notifyUser(notice);
+        if (how.kind === 'grouped') return { type: 'text', text: text('result.notify_grouped', { seconds: String(how.seconds) }) };
+        return { type: 'text', text: text(how.kind === 'in-view' ? 'result.notify_in_view' : 'result.notified') };
       },
     },
     {

@@ -3,7 +3,8 @@
 // conversations are marked in the history, do not open in the side panel while a row has them, and go
 // on in a new row once clicked in the page's list. Reopened, the page lists its rows again, stopped.
 // And the chat full-screen in a tab, which reuses the manager's chat mode.
-import { BRIEF_ANSWER, HELLO, HOST, PORT, T, WORKER_BRIEF, stored, waitFor } from '../lib.mjs';
+import { BRIEF_ANSWER, HELLO, HOST, PORT, T, WORKER_BRIEF, sentCount, stored, turnEnded, waitFor } from '../lib.mjs';
+import { mock } from '../mock/state.mjs';
 import { AGENT_PROFILES, CONVERSATIONS, CUSTOM_TOOLS, EXPECT, MODEL_OF, RUN, TURNS } from './tables.mjs';
 import { chooseAgent, editedSkillSaved, editSkillOnCard, rowMenu } from './helpers.mjs';
 
@@ -12,6 +13,28 @@ const newIn = async (manager, item) => {
   await manager.locator('.manager-side').getByRole('button', { name: 'New', exact: true }).click();
   await manager.getByRole('menu', { name: 'New' }).getByRole('menuitem', { name: item, exact: true }).click();
 };
+// The chat that opens once `opens` is done: the last of the page's, on screen.
+const opensChat = async (manager, opens) => {
+  const frames = manager.locator('iframe.manager-frame');
+  const before = await frames.count();
+  await opens();
+  await frames.nth(before).waitFor({ timeout: T.medium });
+};
+// A new session with that agent (its id) and that first message: New session, then Home's box.
+const startSession = (manager, agentId, text) => opensChat(manager, async () => {
+  await newIn(manager, 'New session');
+  const box = manager.locator('.home-start');
+  await box.getByLabel('Its agent').selectOption(agentId, { timeout: T.medium });
+  await box.locator('textarea').fill(text);
+  await box.locator('textarea').press('Enter');
+});
+// An empty chat with that agent (its name), to pick its tab before writing: the agent picked in Search.
+const emptyChat = (manager, agent) => opensChat(manager, async () => {
+  await manager.locator('.manager-nav').getByRole('button', { name: 'Search', exact: true }).click();
+  const palette = manager.getByRole('dialog', { name: 'Search' });
+  await palette.getByRole('button', { name: 'Agents', exact: true }).click();
+  await palette.getByRole('option').filter({ hasText: agent }).click({ timeout: T.medium });
+});
 // The History's page: under More, in the sidebar's menu (unfolded first).
 async function openHistory(manager) {
   const more = manager.locator('.manager-nav-more');
@@ -38,11 +61,10 @@ RUN['agent-manager'] = async ({ page, errors, ctx }) => {
   const rowOf = (name) => manager.locator('.manager-list').getByRole('listitem').filter({ hasText: name });
   const chat = () => manager.frameLocator('iframe.manager-frame:not([hidden])');
 
-  // A new session, as that agent (its card in the empty chat), moved to the tab whose title starts so
+  // A new session, as that agent (picked in Search: an empty chat), moved to the tab whose title starts so
   // (the chat's tab picker); what the picker offered, and the tabs it would not give.
   const start = async (tabTitle, agent) => {
-    await newIn(manager, 'New session');
-    await chat().getByRole('radio', { name: new RegExp(agent) }).click({ timeout: T.medium });
+    await emptyChat(manager, agent);
     await chat().locator('.tab-picker > .popover > button').click({ timeout: T.medium });
     const items = chat().locator('.tab-picker-tab');
     await waitFor(async () => (await items.count()) > 0, T.short);
@@ -157,8 +179,7 @@ async function bossAllowed({ page, errors, ctx }, prompt) {
   const manager = await opened;
   await manager.waitForLoadState();
   const chat = () => manager.frameLocator('iframe.manager-frame:not([hidden])');
-  await newIn(manager, 'New session');
-  await chat().getByRole('radio', { name: /boss/ }).click({ timeout: T.medium });
+  await emptyChat(manager, 'boss');
   await chat().locator('.tab-picker > .popover > button').click({ timeout: T.medium });
   await chat().locator('.tab-picker-tab:not([disabled])').filter({ hasText: 'Deals' }).first().click({ timeout: T.medium }).catch(() => errors.push('no Deals tab to pick'));
   const box = chat().getByPlaceholder(/Ask something/);
@@ -178,6 +199,125 @@ const pageButton = async (chat) => {
   return [await b.getAttribute('aria-pressed', { timeout: 5000 }).catch(() => '?'), await b.isDisabled({ timeout: 5000 }).catch(() => '?')];
 };
 const lastAnswer = async (chat) => (await chat().locator('.msg.assistant').last().innerText().catch(() => '')).slice(0, 300);
+
+// A session that ends while another place of the page shows is unread: first in Current, with the beginning of
+// its answer, also once the page is loaded again. Marked by hand from its ⋯ menu, and read once opened.
+AGENT_PROFILES['panel-unread'] = [agentProfile('reader', 'reader', '📖', 'manager-slow', [])];
+MODEL_OF['panel-unread'] = 'basic'; // the side panel's own turn, after
+EXPECT['panel-unread'] = HELLO;
+
+RUN['panel-unread'] = async ({ page, errors, ctx }) => {
+  const opened = ctx.waitForEvent('page');
+  await page.getByRole('button', { name: 'Agents Panel', exact: true }).click();
+  const manager = await opened;
+  await manager.waitForLoadState();
+  const current = manager.getByRole('region', { name: 'Current', exact: true });
+  const row = current.getByRole('listitem').filter({ hasText: 'read it' });
+  const head = current.locator('.manager-section-fold');
+  const text = () => row.innerText().catch(() => 'no row');
+  const is = async (what, wanted, timeout = T.medium) => {
+    if (!(await waitFor(async () => (await text()).includes('Finished · unread') === wanted, timeout))) errors.push(`${what}: ${JSON.stringify(await text())}`);
+  };
+  const chat = () => manager.frameLocator('iframe.manager-frame:not([hidden])');
+  const say = async (what) => {
+    const box = chat().getByPlaceholder(/Ask something/);
+    await box.waitFor({ timeout: T.medium });
+    await box.fill(what);
+    await box.press('Enter');
+  };
+  await startSession(manager, 'reader', 'read it');
+  await row.waitFor({ timeout: T.medium });
+  await manager.getByRole('button', { name: 'Home', exact: true }).click();
+  await is('ended behind Home, not unread', true, T.turn);
+  if (!(await text()).includes('Slow 1. Slow 2.')) errors.push(`no beginning of its answer: ${await text()}`);
+  if (!/Current\s*· 1 unread/i.test(await head.innerText())) errors.push(`Current's head: ${await head.innerText()}`);
+  if (process.env.E2E_SHOTS) await manager.screenshot({ path: `${process.env.E2E_SHOTS}/panel-unread-row.png` });
+
+  await waitFor(async () => (await stored(manager, 'managerRows'))?.length === 1, T.medium);
+  await manager.reload();
+  await is('loaded again, not unread', true);
+  await (await rowMenu(row)).getByRole('menuitem', { name: 'Mark as read', exact: true }).click();
+  await is('marked read, still unread', false);
+  if (/unread/i.test(await head.innerText())) errors.push(`marked read, Current's head: ${await head.innerText()}`);
+  await (await rowMenu(row)).getByRole('menuitem', { name: 'Mark as unread', exact: true }).click();
+  await is('marked unread, still read', true);
+  await row.locator('.session-main').click();
+  await chat().getByText('SLOW DONE').waitFor({ timeout: T.medium }).catch(() => errors.push('its chat did not open'));
+  await is('opened, still unread', false);
+  // Its next turn ends on screen: read at once.
+  await say('again');
+  await waitFor(async () => /\d+\/15/.test(await text()), T.medium);
+  if (!(await waitFor(async () => (await text()).includes('Done'), T.turn))) errors.push(`ended on screen: ${await text()}`);
+  await is('ended on screen, unread', false);
+  await manager.close();
+  await page.bringToFront();
+};
+
+// user.notify: a session behind Home notifies: a line in the popup, unread; the next within the minute is only a
+// count; Open shows its session. The side panel's own turn, after, is on screen: nothing apart.
+AGENT_PROFILES['user-notify'] = [agentProfile('watcher', 'watcher', '🔔', 'user-notify', ['user.notify'])];
+EXPECT['user-notify'] = ['NOTIFIED: Not shown apart', 'Export ready'];
+
+RUN['user-notify'] = async ({ page, errors, ctx, extId, sw }) => {
+  await sw.evaluate(() => {
+    globalThis.__shown = [];
+    for (const name of ['create', 'update']) {
+      const real = chrome.notifications[name].bind(chrome.notifications);
+      // Kept for the scenarios that follow: one created with no id has its options first.
+      chrome.notifications[name] = (...args) => {
+        const o = typeof args[0] === 'string' ? args[1] : args[0];
+        globalThis.__shown.push([name, o?.title, o?.message]);
+        return real(...args);
+      };
+    }
+  });
+  const opened = ctx.waitForEvent('page');
+  await page.getByRole('button', { name: 'Agents Panel', exact: true }).click();
+  const manager = await opened;
+  await manager.waitForLoadState();
+  const row = manager.getByRole('region', { name: 'Current', exact: true }).getByRole('listitem').filter({ hasText: 'tell me' });
+  const chat = () => manager.frameLocator('iframe.manager-frame:not([hidden])');
+  const home = () => manager.getByRole('button', { name: 'Home', exact: true }).click();
+  await startSession(manager, 'watcher', 'tell me');
+  await home();
+  if (!(await waitFor(async () => (await row.innerText().catch(() => '')).includes('Export ready: It has 12 rows.'), T.turn))) errors.push(`not unread by it: ${await row.innerText().catch(() => 'no row')}`);
+  await row.locator('.session-main').click();
+  await chat().getByText('NOTIFIED: The user was notified.').waitFor({ timeout: T.turn }).catch(() => errors.push('not told it was notified'));
+  await chat().locator('.notice-row', { hasText: 'Export ready' }).first().waitFor({ timeout: T.short }).catch(() => errors.push('no row in the chat'));
+  if (process.env.E2E_SHOTS) await manager.screenshot({ path: `${process.env.E2E_SHOTS}/user-notify-chat.png` });
+  const kept = () => sw.evaluate(async () => (await chrome.storage.session.get('userNotices')).userNotices);
+  // Its chat on screen: its line in the popup stays, until it is opened or dismissed.
+  await manager.waitForTimeout(T.short);
+  if ((await kept())?.[0]?.seen) errors.push(`its chat on screen, no longer listed: ${JSON.stringify(await kept())}`);
+  // Again, behind Home, within the minute.
+  await chat().getByPlaceholder(/Ask something/).fill('again');
+  await chat().getByPlaceholder(/Ask something/).press('Enter');
+  await home();
+  if (!(await waitFor(async () => (await kept())?.[0]?.more === 1 && !(await kept())[0].seen, T.turn))) errors.push(`not grouped: ${JSON.stringify(await kept())}`);
+  const shown = await sw.evaluate(() => globalThis.__shown);
+  if (shown[0]?.join('|') !== 'create|Export ready|It has 12 rows.' || shown.some(([name], i) => i > 0 && name === 'create')) errors.push(`system notifications: ${JSON.stringify(shown)}`);
+  const popup = await ctx.newPage();
+  await popup.setViewportSize({ width: 300, height: 520 });
+  await popup.goto(`chrome-extension://${extId}/popup.html`);
+  const line = popup.getByRole('group', { name: 'Notification: Export ready' });
+  await line.waitFor({ timeout: T.medium }).catch(() => errors.push('popup: no line'));
+  if (!(await line.innerText().catch(() => '')).includes('1 more · tell me')) errors.push(`popup: ${await line.innerText().catch(() => '')}`);
+  if (process.env.E2E_SHOTS) await popup.screenshot({ path: `${process.env.E2E_SHOTS}/user-notify-popup.png` });
+  await line.getByRole('menuitem', { name: /^Open/ }).click();
+  await chat().getByText('NOTIFIED: Grouped with the notification sent').waitFor({ timeout: T.turn }).catch(() => errors.push('Open did not show its session, or its reply'));
+  // Closed, the panel opens at it.
+  await manager.close({ runBeforeUnload: false });
+  await sw.evaluate(async () => chrome.storage.session.set({ userNotices: (await chrome.storage.session.get('userNotices')).userNotices.map(({ seen, ...n }) => n) }));
+  const again = await ctx.newPage();
+  await again.goto(`chrome-extension://${extId}/popup.html`);
+  const reopened = ctx.waitForEvent('page', { timeout: T.turn });
+  await again.getByRole('menuitem', { name: /^Open: Export ready/ }).click();
+  const panel = await reopened.catch(() => undefined);
+  await panel?.frameLocator('iframe.manager-frame:not([hidden])').getByText('NOTIFIED: Grouped').waitFor({ timeout: T.turn }).catch(() => errors.push('the panel did not open at its session'));
+  if (!panel) errors.push('Open did not open the panel');
+  await panel?.close();
+  await page.bringToFront();
+};
 
 RUN['panel-tools'] = async ({ page, errors, ctx }) => {
   const { manager, chat, cardText } = await bossAllowed({ page, errors, ctx }, 'get it done');
@@ -281,11 +421,7 @@ RUN['panel-script'] = async ({ page, errors, ctx }) => {
   const manager = await opened;
   await manager.waitForLoadState();
   const chat = () => manager.frameLocator('iframe.manager-frame:not([hidden])');
-  await newIn(manager, 'New session');
-  await chat().getByRole('radio', { name: /runner/ }).click({ timeout: T.medium });
-  const box = chat().getByPlaceholder(/Ask something/);
-  await box.fill('run the job');
-  await box.press('Enter');
+  await startSession(manager, 'runner', 'run the job');
   await chat().getByRole('alertdialog').getByRole('button', { name: 'Allow', exact: true }).click({ timeout: T.turn }).catch(() => errors.push('no card of the script'));
   await chat().getByText('JOB STARTED').waitFor({ timeout: T.turn }).catch(async () => errors.push(`runner: ${await lastAnswer(chat)}`));
   // In the page's list: at work, its script and step under it, though its turn is over.
@@ -302,9 +438,44 @@ RUN['panel-script'] = async ({ page, errors, ctx }) => {
   await menu.getByRole('button', { name: 'Stop', exact: true }).click({ timeout: T.medium }).catch(() => errors.push('could not stop it'));
   await menu.getByText('stopped').first().waitFor({ timeout: T.medium }).catch(() => errors.push('it did not stop'));
   await working.waitFor({ state: 'detached', timeout: T.medium }).catch(() => errors.push('the list has it at work once stopped'));
-  await newIn(manager, 'New session');
+  await emptyChat(manager, 'runner');
   await chat().getByRole('radio', { name: /runner/ }).waitFor({ timeout: T.medium });
   if (await chat().getByRole('button', { name: /^Scripts: \d/ }).count()) errors.push("another session shows this one's script");
+  await page.bringToFront();
+};
+
+// A background task of a session with no page opens a tab of its own: Home's card goes to that one, and has no
+// button for it once closed.
+AGENT_PROFILES['panel-task-tab'] = [agentProfile('runner', 'runner', '🏃', 'panel-script', ['jobs.run'])];
+CUSTOM_TOOLS['panel-task-tab'] = [{
+  base: 'script', params: {}, enabled: true, id: 'jobs', name: 'jobs.run', description: 'Runs the job.', inputs: [], http: { method: 'GET', url: '' }, uses: ['browser.navigate'], background: true,
+  script: "const opened = await tool('browser.navigate', { url: 'http://localhost/deals?job' });\nnote(opened.ok ? 'Opened it' : opened.text);\nawait sleep(60);",
+}];
+EXPECT['panel-task-tab'] = /[\s\S]*/;
+TURNS['panel-task-tab'] = 0;
+RUN['panel-task-tab'] = async ({ page, errors, ctx }) => {
+  await page.bringToFront();
+  const opened = ctx.waitForEvent('page');
+  await page.getByRole('button', { name: 'Agents Panel', exact: true }).click();
+  const manager = await opened;
+  await manager.waitForLoadState();
+  const chat = () => manager.frameLocator('iframe.manager-frame:not([hidden])');
+  await startSession(manager, 'runner', 'run the job');
+  await chat().getByRole('alertdialog').getByRole('button', { name: 'Allow', exact: true }).click({ timeout: T.turn }).catch(() => errors.push('no card of the script'));
+  await chat().getByText('JOB STARTED').waitFor({ timeout: T.turn }).catch(async () => errors.push(`runner: ${await lastAnswer(chat)}`));
+  const jobTab = ctx.waitForEvent('page', { timeout: T.turn }).catch(() => undefined);
+  await chat().getByRole('alertdialog').getByRole('button', { name: 'Allow', exact: true }).click({ timeout: T.turn }).catch(() => errors.push('no card of its navigation'));
+  const job = await jobTab;
+  if (!job) return void errors.push('the task opened no tab');
+  await manager.getByRole('button', { name: 'Home', exact: true }).click();
+  const go = manager.getByRole('region', { name: 'Working', exact: true }).locator('.overview-card').getByRole('button', { name: 'Go to its tab' });
+  await go.waitFor({ timeout: T.medium }).catch(() => errors.push("Home: no Go to its tab for the task's"));
+  const active = (url) => manager.evaluate(async (u) => (await chrome.tabs.query({ active: true })).some((t) => t.url?.includes(u)), url);
+  if (await active('/deals?job')) errors.push('its tab was in front already');
+  await go.click({ timeout: T.medium }).catch(() => errors.push('Home: could not click Go to its tab'));
+  if (!(await waitFor(() => active('/deals?job'), T.medium))) errors.push("Go to its tab did not bring the task's tab to the front");
+  await job.close();
+  await go.waitFor({ state: 'detached', timeout: T.medium }).catch(() => errors.push('Go to its tab still there once its tab closed'));
   await page.bringToFront();
 };
 
@@ -789,6 +960,28 @@ RUN['rail-menu'] = async ({ page, errors, ctx }) => {
     const hidden = await onScreen(manager.getByRole('menuitem', { name, exact: true }));
     if (hidden) errors.push(`New menu: ${name} not shown: ${hidden}`);
   }
+  // New session, from each of its three buttons: Home with the caret in its box, also with Home shown already, and no chat.
+  await manager.keyboard.press('Escape');
+  const inBox = () => manager.evaluate(() => !!document.activeElement?.matches('.home-start textarea'));
+  const leads = async (what, press) => {
+    await press();
+    if (!(await waitFor(inBox, T.short))) errors.push(`New session (${what}): the caret is not in Home's box`);
+  };
+  const nav = side.locator('.manager-nav').getByRole('button', { name: 'New session', exact: true });
+  await leads('New menu', () => newIn(manager, 'New session'));
+  await leads('Home shown', () => nav.click());
+  await side.locator('.manager-nav').getByRole('button', { name: 'MCP', exact: true }).click();
+  await leads('sidebar', () => nav.click());
+  await side.getByRole('button', { name: 'Hide the sidebar', exact: true }).click();
+  const rail = manager.locator('.manager-rail');
+  await rail.getByRole('button', { name: 'MCP', exact: true }).click();
+  await leads('folded', () => rail.getByRole('button', { name: 'New session', exact: true }).click());
+  await manager.keyboard.type('typed at once');
+  if ((await manager.locator('.home-start textarea').inputValue().catch(() => '')) !== 'typed at once') errors.push("New session: what is typed next is not in Home's box");
+  await manager.locator('.home-start textarea').fill('');
+  await rail.getByRole('button', { name: 'Show the sidebar', exact: true }).click();
+  if (await manager.locator('iframe.manager-frame').count()) errors.push('New session: it opened a chat');
+  await side.getByRole('button', { name: 'New', exact: true }).click();
   // Clicked where it shows (the mouse at its centre, not scrolled to): New project opens its form.
   const item = await manager.getByRole('menuitem', { name: 'New project', exact: true }).boundingBox();
   if (item) await manager.mouse.click(item.x + item.width / 2, item.y + item.height / 2);
@@ -801,10 +994,10 @@ RUN['rail-menu'] = async ({ page, errors, ctx }) => {
   const head = manager.locator('.project-page h1');
   await head.waitFor({ timeout: T.medium }).catch(() => errors.push('project: no page of its own'));
   if ((await head.innerText().catch(() => '')) !== 'Card games') errors.push(`project: its page: ${await head.innerText().catch(() => '')}`);
-  if (!(await manager.getByRole('form', { name: 'Start a session in Card games' }).isVisible().catch(() => false))) errors.push('project: no box to start a session');
+  if (!(await manager.getByRole('group', { name: 'Start a session in Card games' }).isVisible().catch(() => false))) errors.push('project: no box to start a session');
   // Started from it: a session of the project with no page (no tab taken), its first message sent.
-  const startBox = manager.getByRole('form', { name: 'Start a session in Card games' });
-  await startBox.getByRole('textbox').fill('hello');
+  const startBox = manager.getByRole('group', { name: 'Start a session in Card games' });
+  await startBox.locator('textarea').fill('hello');
   await startBox.getByRole('button', { name: 'Send', exact: true }).click();
   await manager.frameLocator('iframe.manager-frame:not([hidden])').getByText(HELLO).waitFor({ timeout: T.turn }).catch(() => errors.push('project: the session started from its page did not answer'));
   const started = ((await stored(manager, 'managerRows')) ?? []).find((r) => r.projectId);
@@ -1214,7 +1407,7 @@ RUN['page-none'] = async ({ page, errors, ctx }) => {
   const manager = await opened;
   await manager.waitForLoadState();
   const chat = () => manager.frameLocator('iframe.manager-frame:not([hidden])');
-  await newIn(manager, 'New session');
+  await emptyChat(manager, 'Browser');
   const box = chat().getByPlaceholder(/Ask something/);
   await box.waitFor({ timeout: T.medium });
   const picker = chat().locator('.tab-picker > .popover > button');
@@ -1304,6 +1497,9 @@ RUN['scheduled'] = async ({ page, errors, ctx }) => {
   const state = (await stored(manager, 'scheduledState'))?.[task?.id];
   if (!state?.conversationId || state.runStarts?.length !== 1) errors.push(`scheduled: its session not kept: ${JSON.stringify(state)}`);
   if (!(await waitFor(async () => ((await stored(manager, 'convIndex')) ?? []).some((c) => c.id === state?.conversationId && c.title === 'Morning briefing'), T.medium))) errors.push('scheduled: its session is not in the history, named after it');
+  // Unread, as no chat showed it; read once opened (below).
+  const news = async () => (await stored(manager, 'convRead'))?.[state?.conversationId];
+  if (!(await waitFor(async () => (await news())?.last?.text === HELLO && !(await news()).readAt, T.medium))) errors.push(`scheduled: its session is not unread: ${JSON.stringify(await news())}`);
   // Its tick on the lane opens its row with its steps.
   await manager.getByRole('region', { name: 'Runs on a lane' }).getByRole('button', { name: /: Done$/ }).first().click();
   await runs.getByRole('term').filter({ hasText: 'Agent' }).waitFor({ timeout: T.short }).catch(() => errors.push('scheduled: a tick does not open its run'));
@@ -1315,6 +1511,8 @@ RUN['scheduled'] = async ({ page, errors, ctx }) => {
   await done.getByRole('button', { name: 'Open', exact: true }).click();
   await chat().getByText(HELLO).first().waitFor({ timeout: T.medium }).catch(() => errors.push('scheduled: Open did not show its session'));
   await chat().getByText('hello from the task').first().waitFor({ timeout: T.short }).catch(() => errors.push('scheduled: the session lacks the task\'s message'));
+
+  if (!(await waitFor(async () => !!(await news())?.readAt, T.medium))) errors.push('scheduled: opened, its session is still unread');
 
   // Its session from the list: Session on its row.
   await side.getByRole('button', { name: /^Scheduled/ }).click();
@@ -1367,6 +1565,121 @@ RUN['scheduled'] = async ({ page, errors, ctx }) => {
   if (!(await waitFor(async () => ((await stored(manager, 'scheduledTasks')) ?? { user: [] }).user?.find((t) => t.id === onceId)?.enabled === false, T.medium))) errors.push('scheduled: the once task did not turn itself off');
   await manager.locator('.sched-pill.off').waitFor({ timeout: T.medium }).catch(() => errors.push('scheduled: the once task does not show as off'));
   if (process.env.E2E_SHOTS) await manager.screenshot({ path: `${process.env.E2E_SHOTS}/scheduled.png` });
+  await manager.close();
+  await page.bringToFront();
+};
+
+// The empty chat's Recent sessions: today's (not yesterday's); one opened in a chat full screen is then under where
+// it is, and Go to it brings that tab to the front; another, opened from the Agents Panel's empty chat, gets its own
+// row there and says so; the free one opens in the side panel's chat.
+const recentOne = (n, title, at) => ({ id: `eeeeeeee-0000-4000-8000-00000000000${n}`, title, site: 'shop.example.com', createdAt: at, updatedAt: at, model: 'mock-model', agent: 'Browser', turns: 1, history: [{ role: 'user', parts: [{ type: 'text', text: `asked: ${title}` }] }] });
+CONVERSATIONS['recent-sessions'] = [recentOne(1, 'Free one', TODAY + 1000), recentOne(2, 'Full one', TODAY + 2000), recentOne(3, 'Panel one', TODAY + 3000), recentOne(4, 'Old one', TODAY - 12 * 3_600_000)];
+MODEL_OF['recent-sessions'] = 'basic'; // the side panel's own turn, after
+EXPECT['recent-sessions'] = HELLO;
+RUN['recent-sessions'] = async ({ page, errors, ctx, extId }) => {
+  const recentIn = async (chat) => {
+    await chat.getByRole('button', { name: 'Recent sessions', exact: true }).click({ timeout: T.medium });
+    return chat.getByRole('region', { name: 'Recent sessions' });
+  };
+  const own = await recentIn(page);
+  const here = own.getByRole('region', { name: 'Pick up where you left off' });
+  if (!(await waitFor(async () => (await here.getByRole('button').count()) >= 3, T.medium))) errors.push(`listed: ${await own.innerText()}`);
+  if ((await own.innerText()).includes('Old one')) errors.push("yesterday's is listed with today's");
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/recent-free.png` });
+
+  const full = await ctx.newPage();
+  await full.goto(`chrome-extension://${extId}/sidepanel.html?full`);
+  await (await recentIn(full)).getByRole('button', { name: /Full one/ }).click({ timeout: T.medium });
+  await full.getByText('asked: Full one').waitFor({ timeout: T.medium }).catch(() => errors.push('the full chat did not open it'));
+
+  const opened = ctx.waitForEvent('page');
+  await page.bringToFront();
+  await page.getByRole('button', { name: 'Agents Panel', exact: true }).click();
+  const manager = await opened;
+  await manager.waitForLoadState();
+  await emptyChat(manager, 'Browser');
+  const chat = manager.frameLocator('iframe.manager-frame:not([hidden])');
+  await (await recentIn(chat)).getByRole('button', { name: /Panel one/ }).click({ timeout: T.medium });
+  await chat.getByText('asked: Panel one').waitFor({ timeout: T.turn }).catch(() => errors.push('the Agents Panel did not open it'));
+
+  await page.bringToFront();
+  const card = (title) => own.getByRole('group', { name: new RegExp(`^${title}: `) });
+  if (!(await waitFor(async () => (await card('Full one').innerText().catch(() => '')).includes('In the chat full screen, in a tab of its own'), T.medium))) errors.push(`full one: ${await own.innerText()}`);
+  if (!(await waitFor(async () => (await card('Panel one').innerText().catch(() => '')).includes('In the Agents Panel'), T.medium))) errors.push(`panel one: ${await own.innerText()}`);
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/recent-held.png` });
+  const active = (p) => waitFor(async () => p.evaluate(async () => (await chrome.tabs.getCurrent())?.active), T.medium);
+  await own.getByRole('button', { name: 'Go to Full one' }).click();
+  if (!(await active(full))) errors.push('Go to it did not show the full chat');
+  await page.bringToFront();
+  await own.getByRole('button', { name: 'Go to Panel one' }).click();
+  if (!(await active(manager))) errors.push('Go to it did not show the Agents Panel');
+
+  await manager.close({ runBeforeUnload: false });
+  await full.close();
+  await page.bringToFront();
+  await here.getByRole('button', { name: /Free one/ }).click({ timeout: T.medium });
+  await page.getByText('asked: Free one').waitFor({ timeout: T.medium }).catch(() => errors.push('it did not open here'));
+  await page.getByRole('button', { name: 'New conversation' }).click();
+  await page.getByRole('button', { name: 'Diagram', exact: true }).click({ timeout: T.medium }); // as the others expect it
+};
+
+// The model names a new conversation, once, in a request of its own; the title stays over the next turns. In the
+// Agents Panel, a session's row takes it too, and Rename in its ⋯ menu turns the title into a field.
+MODEL_OF['session-title'] = 'basic';
+TURNS['session-title'] = 1;
+EXPECT['session-title'] = HELLO;
+RUN['session-title'] = async ({ page, errors, ctx, extId }) => {
+  mock.title = '"Greeting the mock."';
+  const titlesNow = async () => ((await stored(page, 'convIndex')) ?? []).map((c) => c.title);
+  const send = async (text) => {
+    const sent = await sentCount(page);
+    await page.getByPlaceholder(/Ask something/).fill(text);
+    await page.keyboard.press('Enter');
+    if (!(await turnEnded(page, sent))) errors.push(`"${text}" did not end`);
+  };
+  await send('good morning');
+  if (!(await waitFor(async () => (await titlesNow()).join() === 'Greeting the mock', T.medium))) errors.push(`title: ${await titlesNow()}`);
+  await send('and good night');
+  if ((await titlesNow()).join() !== 'Greeting the mock') errors.push(`title after a second turn: ${await titlesNow()}`);
+  const [asked] = mock.titles;
+  if (mock.titles.length !== 1) errors.push(`asked ${mock.titles.length} times`);
+  if (asked?.tools || asked?.messages.length !== 2 || asked.messages[1].content !== '<first_message>\ngood morning\n</first_message>') errors.push(`asked: ${JSON.stringify(asked).slice(0, 400)}`);
+
+  const manager = await ctx.newPage();
+  await manager.goto(`chrome-extension://${extId}/manager.html`);
+  mock.title = 'Counting sheep';
+  await opensChat(manager, async () => {
+    await newIn(manager, 'New session');
+    await manager.locator('.home-start textarea').fill('count some sheep for me');
+    await manager.locator('.home-start textarea').press('Enter');
+  });
+  const row = manager.locator('.manager-list .session-item').first();
+  const says = (title) => waitFor(async () => (await row.locator('.session-title-text').innerText().catch(() => '')) === title, T.medium);
+  if (!(await says('Counting sheep'))) errors.push(`row: ${await row.innerText()}`);
+  const shot = (name) => process.env.E2E_SHOTS && manager.screenshot({ path: `${process.env.E2E_SHOTS}/session-title-${name}.png` });
+  const rename = async (typed, key) => {
+    const menu = await rowMenu(row, T.medium);
+    await shot('menu');
+    if (!(await menu.getByRole('menuitem').first().innerText()).includes('Rename')) errors.push('Rename is not first in the menu');
+    await menu.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+    const field = manager.getByLabel('New title');
+    if (!(await field.evaluate((e) => e === document.activeElement && e.selectionStart === 0 && e.selectionEnd === e.value.length))) errors.push('the title is not selected');
+    await shot('field');
+    await field.fill(typed);
+    await field.press(key);
+    await field.waitFor({ state: 'detached', timeout: T.short });
+  };
+  await rename('Not this', 'Escape');
+  if (!(await says('Counting sheep'))) errors.push('Escape did not cancel');
+  await rename('My sheep', 'Enter');
+  if (!(await says('My sheep'))) errors.push(`renamed: ${await row.innerText()}`);
+  await rename('', 'Enter');
+  if (!(await says('count some sheep for me'))) errors.push(`renamed to empty: ${await row.innerText()}`);
+  if (mock.titles.length !== 2) errors.push(`asked ${mock.titles.length} times in all`);
+  await openHistory(manager);
+  await manager.locator('.manager-history-page .session-item').first().hover();
+  await manager.locator('.manager-history-page').getByRole('button', { name: 'Rename Greeting the mock', exact: true }).click({ timeout: T.short }).catch(() => errors.push("no Rename on the History's page"));
+  await shot('history');
   await manager.close();
   await page.bringToFront();
 };

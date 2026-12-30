@@ -39,6 +39,17 @@ describe("an action's card", () => {
     expect(card.host.querySelector('.confirm-deny')!.classList.contains('danger')).toBe(true);
   });
 
+  // In a narrow panel the folded text is cut to a few lines (ui/style.css, .confirm-head.folded): More must show it whole.
+  it('is marked folded until More, so that only then a long text may be cut', () => {
+    const card = mount({ tool: 'browser__navigate', summary: 'Open https://maps.example.com/dir/1', host: 'maps.example.com' });
+    const folded = () => card.host.querySelector('.confirm-head')!.classList.contains('folded');
+    expect(folded()).toBe(true);
+    card.click('More');
+    expect(folded()).toBe(false);
+    card.click('Less');
+    expect(folded()).toBe(true);
+  });
+
   it('a read on another tab is allowed for that call alone: no site policy to choose on its card', () => {
     const card = mount({ tool: 'browser__get_page_text', summary: 'Read another tab with browser.get_page_text', host: 'mail.example.com', once: true });
     expect([...card.host.querySelectorAll('.row > button, .row > .split-button > button')].map((b) => b.textContent)).toEqual(['Allow', 'Deny']);

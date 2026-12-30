@@ -20,6 +20,8 @@ import { ChatActionsContext, ChatViewContext, DisplayContext, LiveContext, Sessi
 import { AssistantText, Reasoning } from './MessageText';
 // MessageView imports this file back (a call shows the run inside it as messages): see there.
 import { MessageView } from './MessageView';
+import { noticeOf, type NoticeText } from '../../tools/user/notices';
+import { NOTIFY_TOOL } from '../../tools/user/shapes';
 import { usePacedSegments } from '../usePacedSegments';
 import { toolJson } from './tool-json';
 import { memoryIdOf, ToolMemoryTitle } from './ToolMemoryTitle';
@@ -123,9 +125,28 @@ export function ToolCall({ id, name, args, result, running, trailing }: { id: st
             </details>
           ))}
       </details>
+      {name === NOTIFY_TOOL && result && !result.isError && <NoticeRow args={args} />}
       {stepOpen && <div className="tool-attached-list"><AutoList group={stepOpen} /></div>}
       {Started && name === START_WIRE && result && !result.isError && <Started callId={id} />}
     </>
+  );
+}
+
+// What the model notified the user of (user.notify), however it reached them: the chat keeps it.
+function NoticeRow({ args }: { args: unknown }) {
+  let notice: NoticeText;
+  try {
+    notice = noticeOf(args);
+  } catch {
+    return null; // a saved call that lost its arguments: one with no title is refused, its result an error
+  }
+  const { title, message } = notice;
+  return (
+    <div className="notice-row" role="note" aria-label={`Notification: ${title}`}>
+      <Icon name="notice" size={14} />
+      <strong>{title}</strong>
+      {message && <span className="notice-row-message">{message}</span>}
+    </div>
   );
 }
 

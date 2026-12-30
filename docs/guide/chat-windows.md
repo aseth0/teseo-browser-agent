@@ -21,6 +21,10 @@ access, a sign-in, an element to pick, a sub-agent out of steps, the step limit,
 the chat. The list follows what waits while the popup is open, and it shows whatever **Settings → Alerts** says
 about the badge or the notification: see [When the agent waits for you](chat.md#when-the-agent-waits-for-you).
 
+Under it, **what the model notified you of** ([`user.notify`](user-tools.md#telling-you-something-usernotify)): a line each,
+the latest first, with its title, its message, how many followed it and its conversation. **Open** (↗) shows that
+conversation, **Dismiss** (✕) takes the line away.
+
 Above the blocks, a line says when the extension cannot work on the tab's site yet: ***site* is not enabled**, with
 **Enable it**, which asks the browser for that site only (every site at once: **Settings → Website access**). The line
 goes as soon as the site is allowed. On a page no extension may reach (browser pages such as `chrome://` or

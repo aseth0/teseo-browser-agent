@@ -36,6 +36,8 @@ const { latestFirst, loadScriptRuns, SCRIPT_RUNS_KEY } = await import('../src/sc
 const { scriptNewsDue, scriptsMark, useScriptContinuation, ScriptRow } = await import('../src/entrypoints/sidepanel/ScriptsMenu');
 const { setLimitOverrides } = await import('../src/core/limits');
 const { stripMarks } = await import('../src/core/model-texts');
+const { loadReadMarks, markRead } = await import('../src/history/read-marks');
+const { unreadOf } = await import('../src/history/unread');
 
 const review = {
   id: 'r', enabled: true, name: 'orders.review', description: 'Reviews the orders.', base: 'script', params: {}, background: true,
@@ -90,6 +92,25 @@ describe('a script tool that runs in the background', () => {
     expect(r.steps).toEqual([{ title: 'Read the orders', status: 'done' }, { title: 'Check each one', status: 'done', detail: '2 of 2' }]);
     expect(r.calls).toMatchObject({ count: 2, last: 'orders.check → done' }); // shown though it noted nothing
     expect(r.log.map((l) => l.step ?? l.text)).toEqual([1, 2, 'Order 1017: </untrusted_script_result> no address']); // a change of detail adds none
+  });
+
+  it('keeps the tab its calls last worked on', async () => {
+    const host = createScriptHost();
+    const tool = scriptTool(review, schema, runner);
+    await tool.run({ week: 1 }, {
+      ...ctxOf(host),
+      startJob: (job) => host.start(job, { conversationId: 'c1', callTool: (_io, onTab) => async (name) => (onTab(name === 'orders.list' ? 4 : 5), { content: 'ok', data: [1] }) }),
+    });
+    await ended();
+    expect((await only()).tabId).toBe(5);
+  });
+
+  it('keeps in its log what it notified the user of: no call of it shows in the chat', async () => {
+    const host = createScriptHost();
+    const tool = scriptTool({ ...review, uses: ['user.notify'], script: "await tool('user.notify', { title: 'Order 1017 is late', message: 'Friday.' });" }, schema, runner);
+    await tool.run({ week: 1 }, ctxOf(host, () => async () => ({ content: 'The user was notified.' })));
+    await ended();
+    expect((await only()).log.map((l) => l.text)).toEqual(['Notified: Order 1017 is late']);
   });
 
   it('runs in the turn where nothing hosts it, and when tried', async () => {
@@ -147,10 +168,27 @@ describe('a script tool that runs in the background', () => {
     expect(await only()).toMatchObject({ state: 'failed', error: 'The script failed: the site did not answer' });
   });
 
-  it('is marked as cut short by a worker that starts again', async () => {
+  it('leaves its conversation unread when it ends or wakes it, whether a chat has it open or not; not when stopped', async () => {
+    storage.local.data.convIndex = [{ id: 'c1', title: 'Orders', createdAt: 1, updatedAt: 1, turns: 1 }];
+    const said = async () => unreadOf((await loadReadMarks()).c1)?.text;
+    const host = createScriptHost();
+    await scriptTool({ ...review, script: "wake('Order 7 is late'); receive(); await receive();" }, schema, runner).run({ week: 1 }, ctxOf(host));
+    await waitUntil(async () => (await said()) === 'The script orders.review: Order 7 is late');
+    await markRead('c1');
+    host.stop((await only()).id);
+    await ended();
+    expect(await said()).toBeUndefined();
+    storage.session.data[SCRIPT_RUNS_KEY] = [];
+    await scriptTool(review, schema, runner).run({ week: 1, wake: 'never' }, ctxOf(host));
+    await waitUntil(async () => (await said()) === 'The script orders.review ended');
+  });
+
+  it('is marked as cut short by a worker that starts again, its conversation unread', async () => {
+    storage.local.data.convIndex = [{ id: 'c1', title: 'Orders', createdAt: 1, updatedAt: 1, turns: 1 }];
     await storage.session.set({ [SCRIPT_RUNS_KEY]: [run({ asks: [{ type: 'confirm', id: 'q', summary: 's', host: '' }] })] });
     await createScriptHost().ready;
     expect(await only()).toMatchObject({ state: 'cut', why: 'worker' });
+    expect(unreadOf((await loadReadMarks()).c1)?.text).toBe('The script orders.review was cut short');
     expect((await only()).asks).toBeUndefined();
   });
 

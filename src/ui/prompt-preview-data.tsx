@@ -28,7 +28,7 @@ export const SECTIONS: { id: TextGroup; title: string; hint: string }[] = [
 
 // The user message's parts, in order, as templates: each with its label and the page it is set in.
 function userTemplateParts(): { label: string; hash?: string; kind: 'skill' | 'tool' | 'page'; text: string; id: TextId }[] {
-  const page = formatPageContext({ url: '{url}', title: '{title}', lang: '{language}', viewport: '{viewport}', scroll: '{scroll}', selection: '{selected_text}', snapshot: '{visible_elements}' });
+  const page = formatPageContext({ url: '{url}', title: '{title}', lang: '{language}', viewport: '{viewport}', scroll: '{scroll}', selection: '{selected_text}', snapshot: '{visible_elements}' }, '{tab_id}');
   const values = text('skill.values', { skill_name: '{skill_name}', skill_values: text('skill.value', { variable: '{variable}', value: '{value}' }) });
   const template = templateMessage('{template_name}', '{view_name}', { ...NOT_RUN, output: '{template_output}' });
   return [
@@ -72,6 +72,7 @@ export function toolResultsTemplate(): unknown[] {
       result(text('result.user_answered', { answers: text('result.user_answer_line') })),
       result(text('result.user_picked')),
       result(text('result.plan_shown')),
+      result(text('result.notified')),
       result(text('result.history_read')),
       result(text('result.screenshot'), [{ mediaType: 'image/jpeg', data: '{base64}' }]),
     ],

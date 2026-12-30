@@ -75,9 +75,9 @@ describe('size limits', () => {
     expect(out.map((b) => stripMarks(b.content).slice(0, 10))).toEqual(['m'.repeat(10), '[left out]']);
     expect(cutsIn(out[1]!.content)).toEqual(['Page block: cut at 100 of 1,090 tokens · a11y-tree left out']);
     setValueMarking(false);
-    const page = formatPageContext({ url: 'u', title: '', lang: '', viewport: '', scroll: '', selection: '', snapshot: 'x'.repeat(40000) }, 400);
+    const page = formatPageContext({ url: 'u', title: '', lang: '', viewport: '', scroll: '', selection: '', snapshot: 'x'.repeat(40000) }, '7', 400);
     expect(page).toContain('…[truncated]');
-    const tiny = formatPageContext({ url: 'u', title: 't'.repeat(560), lang: '', viewport: '', scroll: '', selection: 's'.repeat(400), snapshot: 'x'.repeat(400) }, 160);
+    const tiny = formatPageContext({ url: 'u', title: 't'.repeat(560), lang: '', viewport: '', scroll: '', selection: 's'.repeat(400), snapshot: 'x'.repeat(400) }, '7', 160);
     expect(tiny).toContain('[selected text left out: over the page budget]');
     expect(tiny).toContain('[visible elements left out: over the page budget]');
   });
