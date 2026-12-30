@@ -13,6 +13,7 @@ export const PAGE_SOURCE = 'page-block';
 export const urlOf = (block: string) => /url="([^"]*)"/.exec(stripMarks(block))?.[1];
 export const NO_PAGE_SOURCE = 'no-page'; // the note that the message goes without the page
 export const USER_ELSEWHERE_SOURCE = 'user-elsewhere'; // the note that the user looks at another tab (context/turn)
+export const AGENT_CHANGED_SOURCE = 'agent-changed'; // the note that the chat's agent is another one now (context/agent-change)
 export const MENTION_FAILED_SOURCE = 'mention-failed:'; // "mention-failed:todoist/nope"
 export const MENTION_SOURCE = 'mention:'; // a site template mention: "mention:todoist/today"
 export const MEMORY_SOURCE = 'memory:'; // "memory:example.com", the block for that site

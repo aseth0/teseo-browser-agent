@@ -13,6 +13,7 @@ let loaded!: () => void;
 let deleted!: (ids: string[]) => void;
 const latest = { id: 'c1', updatedAt: Date.now(), history: [{ role: 'user', parts: [{ type: 'text', text: 'Hi' }] }], agentId: 'a1' };
 vi.mock('wxt/browser', async () => (await import('./fakes/browser')).emptyBrowser());
+vi.mock('../src/ui/useShowsConversation', () => ({ useShowsConversation: () => undefined })); // tests/shows-conversation
 vi.mock('../src/history/store', () => ({
   listConversations: async () => [latest],
   loadConversation: () => new Promise((resolve) => (loaded = () => resolve(latest))),
@@ -20,6 +21,10 @@ vi.mock('../src/history/store', () => ({
   onConversationsDeleted: (cb: (ids: string[]) => void) => ((deleted = cb), () => undefined),
 }));
 vi.mock('../src/entrypoints/sidepanel/AgentPicker', () => ({ useActiveAgent: () => ({ agents: [], agent: undefined }) }));
+const noteHappening = vi.fn(async (..._: unknown[]) => undefined);
+const markRead = vi.fn(async (_id: string) => undefined);
+let marksChanged: ((marks: object) => void) | undefined;
+vi.mock('../src/history/read-marks', () => ({ noteHappening, markRead, onReadMarksChanged: (cb: (marks: object) => void) => ((marksChanged = cb), () => (marksChanged = undefined)) }));
 const { useHistory } = await import('../src/entrypoints/sidepanel/useHistory');
 const { noLive } = await import('../src/entrypoints/sidepanel/agent-store');
 const { saveConversation } = await import('../src/history/store');
@@ -95,6 +100,56 @@ describe('deleting the conversation shown', () => {
     // Its turn ends after all (or the panel still holds it): not saved back.
     await act(async () => root.render(createElement(Probe, { agent: agent(said), settings: off, onChange: vi.fn() })));
     expect(saveConversation).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+});
+
+describe('whether the conversation is read', () => {
+  const said = [{ role: 'user', parts: [{ type: 'text', text: 'Hi' }] }, { role: 'assistant', parts: [{ type: 'text', text: 'Two are late.' }] }];
+  const off = settings({ history: { enabled: true, resume: 'never' } });
+  let visible: DocumentVisibilityState = 'visible';
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visible });
+  const show = (v: DocumentVisibilityState) => {
+    visible = v;
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const endTurn = async (end: Partial<Agent> = {}, temporary?: string) => {
+    noteHappening.mockClear();
+    markRead.mockClear();
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(createElement(Probe, { agent: { ...agent(said), busy: true } as Agent, settings: off, onChange: vi.fn(), temporary })));
+    await act(async () => root.render(createElement(Probe, { agent: { ...agent(said), ...end } as Agent, settings: off, onChange: vi.fn(), temporary })));
+    return root;
+  };
+
+  it('a turn that ends is told, with whether the chat was on screen', async () => {
+    act(() => show('visible'));
+    act(() => void 0);
+    let root = await endTurn();
+    expect(noteHappening).toHaveBeenCalledExactlyOnceWith('new', { at: expect.any(Number), kind: 'answer', text: 'Two are late.' }, true);
+    act(() => root.unmount());
+    act(() => show('hidden'));
+    root = await endTurn({ error: 'HTTP 500' } as Partial<Agent>);
+    expect(noteHappening).toHaveBeenCalledExactlyOnceWith('new', { at: expect.any(Number), kind: 'failed', text: 'HTTP 500' }, false);
+    act(() => root.unmount());
+  });
+
+  it('nothing is told of a temporary chat', async () => {
+    const root = await endTurn({}, 'new');
+    expect(noteHappening).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
+  it('it is read once it shows, and again when something happens while it does', async () => {
+    act(() => show('hidden'));
+    const root = await endTurn();
+    expect(markRead).not.toHaveBeenCalled();
+    await act(async () => show('visible'));
+    expect(markRead).toHaveBeenCalledExactlyOnceWith('new');
+    act(() => marksChanged!({ new: { unread: true, readAt: 5 }, other: { last: { at: 9, kind: 'answer', text: '' } } })); // marked by hand: stays so
+    expect(markRead).toHaveBeenCalledTimes(1);
+    act(() => marksChanged!({ new: { last: { at: 9, kind: 'watch', text: 'The watch ended' }, readAt: 5 } }));
+    expect(markRead).toHaveBeenCalledTimes(2);
     act(() => root.unmount());
   });
 });

@@ -3,6 +3,99 @@
 What changed in each version of Teseo. Versions before 0.61.0 are not listed here; see
 the git tags and their commits.
 
+## 0.96.4
+
+### Added
+
+- **Sessions named by the model**: a new conversation is first titled by your message, cut, and a moment later by a short
+  title the chat's model gives it. It takes one short extra request per conversation, beside the first answer, with your
+  message alone. A title you set is never replaced. Switch it off in **Settings → History → Saving → Name sessions with
+  the model**; its two texts are in **Settings → Prompt preview**.
+- **Rename in the Agents Panel**: first in a session's **⋯** menu, and a button on the History's page. The title turns
+  into a field: Enter or leaving it saves, Escape does not, and left empty it goes back to your first message.
+
+## 0.96.3
+
+### Added
+
+- **Recent sessions in an empty chat**: a third tab beside **Diagram** and **List** with the sessions of today, or, with
+  none today, those of the last day with any, its date said. A click on one opens it in that chat, to go on with it. One
+  open in another chat now is listed apart, under where it is: the Agents Panel, the chat of a tab (with the tab's
+  title), or a window's side panel; **Go to it** brings that chat to the front. The browser remembers the tab you leave
+  it on.
+
+## 0.96.2
+
+### Fixed
+
+- **An agent knows who it is**: its part of the system prompt now says "You are …", so it no longer speaks of
+  itself as another agent where its name appears (a note's author, a memory item, a list of agents, a room).
+- **Changing the chat's agent in a conversation**: your first message to the new agent tells it that the answers
+  above are the previous agent's, and that an answer of its own quoted there came from another session. Before, it
+  read them as its own. Both texts are in **Settings → Prompt preview**.
+
+## 0.96.1
+
+### Added
+
+- **The model can notify you**: a new tool, `user.notify`, for what a background task, a tab watch or a scheduled task
+  finds while you are not looking at its chat. It shows a system notification, a line in the toolbar button's popup, and
+  the conversation as unread; a click opens the conversation. The popup's line stays until you open or dismiss it, and
+  the toolbar button counts those that wait. With that chat in front of you it is only a row in the
+  chat. At most one a minute by conversation reaches you as it is, and those that follow show as a count. Switch it off
+  in **Settings → Tools**, or for one agent, as any other tool.
+
+## 0.96.0
+
+### Added
+
+- **A box to start a session on the Agents Panel's Home**: under **What's next?**, write a task or a question and press
+  Enter (Shift+Enter makes a new line). It opens a new session, with no page, with that message already sent. You choose
+  its agent, its model, how much it thinks, and where it goes: no project, a project, or a room, whose channel says it.
+  Mentions work in it as in the chat's box (`$` a tool, `/` a skill, `@` an agent, `::` a site, `#` a saved session).
+- **Unread sessions on the Agents Panel**: a session in which something happened while you were not looking at it (an
+  answer finished, a turn failed, a background task ended or woke the chat, a tab watch ended or saw a change) shows an
+  accent dot, its title in bold, **Finished · unread** in place of **Done**, and one line of what happened. In
+  **Current** they come right after those that need you, its heading counts them, and they never leave it by
+  themselves. Having its chat on screen, on the panel, in the side panel or floating on a page, marks it read; its **⋯**
+  menu has **Mark as unread** and **Mark as read**. Kept with your history, so it is still there after the browser
+  closes. Conversations from before this version count as read.
+- **A project's page has the same box**: it takes several lines and mentions too, and picks the model and its thinking.
+- **Dictation in that box**: a 🎤 beside **Send**, both on the text's line; what the session goes with is under the box.
+- **The tools and MCP menus under that box**, on Home and on a project's page: the chat's own, for the agent picked. What
+  you switch on or off is saved to that agent, or with Browser to the settings, as in the chat.
+
+### Changed
+
+- **New session leads to Home's box**: in the Agents Panel, **New → New session**, the sidebar's **New session** and the
+  folded strip's show **Home** with the caret in the box under **What's next?**, instead of opening an empty chat. Write
+  the first message there and the session starts. To pick a tab before writing, open an empty chat from **Search**:
+  its **Agents** tab, then an agent.
+- **The model knows its tab's id**: each message's page block names the tab the chat works on, a message that goes
+  without the page says it in a line, and the reply to every action on a page names the tab it ran on. Before, the model
+  had to list the open tabs to learn it. The texts are in **Settings → Prompt preview**, as the others.
+- **Needs you, one card at a time**: on the Agents Panel's Home and on a project's page, what needs you shows as one
+  large card instead of a grid: first what waits for your answer, the oldest first, then what failed or is blocked. Answer
+  one and the next shows; the arrows (or **←** and **→**) move between them, and with the focus in the card **A** allows
+  and **D** denies. One that arrives never takes the place of the one you are reading.
+- **A new icon**: a pointer that trails a thread in a loop, in place of the ship.
+
+### Fixed
+
+- **Go to its tab, with background tasks**: on the Agents Panel's cards and lists it goes to the tab the task works on,
+  with a button for each when there are several, also for a session closed here whose task runs on. It no longer shows
+  for a tab that was closed, where it did nothing.
+- **The confirmation card in a narrow panel**, such as the bubble's: what it asks was squeezed into a thin column beside
+  the tool, with **Allow** and **Deny** pushed out of view. It now goes under the tool at full width, and a long text is
+  cut to three lines until you press **More**.
+- **A project's page starts with its own agent** when opened straight from another project's: it kept the other's
+  agent, and what was written in its box.
+
+### Security
+
+- **Dependencies brought up to date** for their advisories, none of them in the extension's own code: `vite` 8.4.6
+  (the development server), `hono` 4.13.28, `css-what` 8.1.0 and `domutils` 4.1.2.
+
 ## 0.95.1
 
 Housekeeping before the public release; what changed since 0.81.4 is in the changelog, under 0.95.0.

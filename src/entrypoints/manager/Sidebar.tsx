@@ -1,8 +1,8 @@
 // The Agents Panel's sidebar, at the page's left edge: in its head the page's name, which leads Home (the
 // overview; with how many need you), search and New (a session, a project or a room); then
-// New session, Search (the page's search box: SearchPalette), Scheduled (with how many wait for you: ScheduledPage),
+// New session (Home, the caret in its box: StartBox), Search (the page's search box: SearchPalette), Scheduled (with how many wait for you: ScheduledPage),
 // Projects (every project, active or not), MCP and More
-// (unfolded: History, its page); then Current (`current`: the sessions open in the page), the active projects, and
+// (unfolded: History, its page); then Current (`current`: the sessions open in the page; its head says how many, or how many are unread), the active projects, and
 // the rooms, each a section of its own (folded as left, in this browser; the last two, with none, have one line
 // that makes the first). The project or room open has its sessions under it (`children`: the list). Its foot folds
 // it and opens Settings. Folded, a narrow strip keeps unfolding it, New session, Search, Scheduled, Home (with how many
@@ -38,6 +38,7 @@ export interface SidebarProps {
   open: string | undefined; // the project or room whose sessions are listed under it
   current: ReactNode; // over the projects: the sessions open in the page, by what each needs
   currentCount: number; // how many those are
+  currentUnread: number; // and how many of them are unread
   searching: boolean;
   query: string;
   onSearching: (on: boolean) => void;
@@ -53,7 +54,7 @@ export interface SidebarProps {
   onRoom: (room: Room) => void;
   onEditProject: (id: string) => void;
   onEditRoom: (id: string) => void;
-  onNewSession: () => void;
+  onNewSession: () => void; // to Home's box
   onNewProject: () => void;
   onNewRoom: () => void;
   children: ReactNode;
@@ -197,7 +198,7 @@ export function Sidebar(p: SidebarProps) {
         <section className="manager-section side-current" aria-label="Current">
           <div className="manager-section-head">
             <button className="manager-section-fold" aria-expanded={currentOpen} onClick={() => setSection('current', !currentOpen)}>
-              <Icon name="chevron" size={12} /><Icon name="requests" size={13} /><span>Current</span>{p.currentCount > 0 && <span className="side-current-count">{p.currentCount}</span>}
+              <Icon name="chevron" size={12} /><Icon name="requests" size={13} /><span>Current</span>{p.currentUnread > 0 ? <span className="side-current-count unread">· {p.currentUnread} unread</span> : p.currentCount > 0 && <span className="side-current-count">{p.currentCount}</span>}
             </button>
           </div>
           {currentOpen && <div className="manager-section-body">{p.current}</div>}

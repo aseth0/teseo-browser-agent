@@ -1,7 +1,7 @@
 // The chat's icons: Lucide's, the set Settings draws with (text-pages' PAGE_ICONS), so a skill, a
 // site template, a tool or a saved conversation looks the same in both.
 import {
-  AlarmClock, Activity, ALargeSmall, SquareKanban, AppWindow, Layers2, ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Ban, Bookmark, Bot, Brain, CalendarDays, Camera, ChartGantt, Check, ChevronRight, Circle, CircleCheck, CircleDashed, CircleDot, Clock, CornerDownLeft, Ellipsis, Eye,
+  AlarmClock, Activity, ALargeSmall, SquareKanban, AppWindow, Layers2, ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Ban, Bell, Bookmark, Bot, Brain, CalendarDays, Camera, ChartGantt, Check, ChevronRight, Circle, CircleCheck, CircleDashed, CircleDot, Clock, CornerDownLeft, Ellipsis, Eye,
   File as FileIcon, Folder, FolderUp, Hourglass, House, ImageOff, Info, KeyRound, LayoutTemplate, ListFilter, ListTree, Map, Maximize2, MessageSquare, Mic, MousePointerClick, PanelLeft, PanelRight, Paperclip, Pencil,
   PictureInPicture2, Pin, RectangleHorizontal, ScrollText, Search, ShieldCheck, SquareDashedMousePointer, Sparkles, Plug, Plus, Puzzle, Scissors, Settings, Square, Volume2, Download, TextCursorInput, TriangleAlert, Users, Wrench, X, Zap, type IconNode,
 } from 'lucide';
@@ -33,6 +33,8 @@ const CHAT_ICONS = {
   // A tool call and its result.
   ok: Check, error: TriangleAlert, result: CornerDownLeft, tab: AppWindow, comment: MessageSquare, imageGone: ImageOff, withheld: Ban, cut: Scissors,
   sent: ArrowUp, received: ArrowDown,
+  // What the model notified the user of.
+  notice: Bell,
   // A turn's diagram (the Diagrams view: Show the chat as).
   diagram: ChartGantt,
   // The history and the cards.

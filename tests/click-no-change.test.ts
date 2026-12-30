@@ -21,7 +21,7 @@ vi.mock('../src/page/bridge', () => ({
   waitForLoad: async () => undefined,
 }));
 const created = new Set<unknown>();
-vi.mock('wxt/browser', () => ({ browser: { tabs: { onCreated: { addListener: (l: unknown) => created.add(l), removeListener: (l: unknown) => created.delete(l) } } } }));
+vi.mock('wxt/browser', () => ({ browser: { tabs: { update: async () => undefined, onCreated: { addListener: (l: unknown) => created.add(l), removeListener: (l: unknown) => created.delete(l) } } } }));
 vi.mock('../src/core/util', async (orig) => ({ ...(await orig<object>()), sleep: async () => undefined }));
 
 const { writeTools } = await import('../src/tools/browser/write-tools');
@@ -35,6 +35,23 @@ beforeEach(() => {
   acted = async () => 'clicked';
 });
 
+describe('the tab an action ran on', () => {
+  it('is named in its reply: the chat\'s, or the one the call names', async () => {
+    expect(await reply('browser.press_key', { key: 'Enter' })).toContain('\nNow on: https://chat.example.test/ (tab 7)\n');
+    expect(await reply('browser.press_key', { key: 'Enter', tabId: 9 })).toContain('\nNow on: https://chat.example.test/ (tab 9)\n');
+  });
+
+  it('is the new one after browser.switch_to_tab', async () => {
+    expect(await reply('browser.switch_to_tab', { tabId: 9 })).toContain('\nNow on: https://chat.example.test/ (tab 9)\n');
+  });
+
+  it('is its own for an agent on a tab of its own, and the one opened for the chat\'s', async () => {
+    const run = async (more: Partial<ToolContext>) => ((await tool('browser.navigate').run({ url: 'https://chat.example.test/' }, { ...ctx, ...more })) as { text: string }).text;
+    expect(await run({ tabId: 12 })).toContain('(tab 12)\n'); // a sub-agent's: no agentTab
+    expect(await run({ agentTab: async () => ({ tabId: 30, opened: true }) })).toContain('(tab 30)\n');
+  });
+});
+
 describe('browser.click', () => {
   it('watches the page from before the click until it settled, and says when nothing changed', async () => {
     expect(await reply('browser.click', { ref: 'ref_1' })).toMatch(/^clicked, but nothing changed: same URL, no change in the page, the focus did not move and no tab opened\. /);
@@ -44,9 +61,9 @@ describe('browser.click', () => {
 
   it('says only "clicked" when the page changed, or went away (it navigated)', async () => {
     changed = true;
-    expect(await reply('browser.click', { ref: 'ref_1' })).toMatch(/^clicked\.\nNow on:/);
+    expect(await reply('browser.click', { ref: 'ref_1' })).toMatch(/^clicked\.\nNow on: https:\/\/chat\.example\.test\/ \(tab 7\)\n/);
     changed = new Error('Receiving end does not exist');
-    expect(await reply('browser.click', { ref: 'ref_1' })).toMatch(/^clicked\.\nNow on:/);
+    expect(await reply('browser.click', { ref: 'ref_1' })).toMatch(/^clicked\.\nNow on: https:\/\/chat\.example\.test\/ \(tab 7\)\n/);
   });
 
   it('stops watching the tabs when the click fails', async () => {

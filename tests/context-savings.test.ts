@@ -187,6 +187,16 @@ describe("don't resend what the model has seen", () => {
     expect(stripMarks(lastContext(third, 'page-block').text)).toBe(unchanged('The page (https://shop.test/a)'));
   });
 
+  it('sends the page whole when it is the same one in another tab, or the copy above names none (an older build)', () => {
+    const inTab = (tab: string) => ({ ...page('https://shop.test/a'), text: PAGE('https://shop.test/a', long('p')).replace('">', `" tab="${tab}">`) });
+    for (const before of [inTab('7'), page('https://shop.test/a')]) {
+      const sent = modelView(undefined, [userWith('q1', before), answer, userWith('q2', inTab('8'))]).messages;
+      expect(lastContext(sent, 'page-block').text).toBe(inTab('8').text);
+    }
+    const same = modelView(undefined, [userWith('q1', inTab('7')), answer, userWith('q2', inTab('7'))]).messages;
+    expect(stripMarks(lastContext(same, 'page-block').text)).toBe(unchanged('The page (https://shop.test/a)'));
+  });
+
   it('sends the page whole when it changed, or when it is the same as an older one only', () => {
     const changed = [userWith('q1', page('https://shop.test/a')), answer, userWith('q2', page('https://shop.test/a', 'other'))];
     expect(lastContext(modelView(undefined, changed).messages, 'page-block').text).toBe(PAGE('https://shop.test/a', 'other'));

@@ -17,16 +17,17 @@ It is also the chat full screen: open it from the toolbar icon → **Full screen
   is unfolded, its sessions under it; clicked again it folds, and again unfolds: a project's are its own, a room's its
   moderator's conversations in one list, latest first (its tasks' agents under the one open here, if its **View** says so).
   **Current**, over the projects, holds the sessions open here: those of no project or room, and a project's, each with its project's mark; its head says how many. **Needs you** first (waiting for you on a card, or its last turn
-  failed), each a card with its agent, what it waits for and an **Answer** button; then **Working** (at work, or a
+  failed), each a card with its agent, what it waits for and an **Answer** button; then the **unread** ones (below); then **Working** (at work, or a
   conversation a running [watch](tab-watches.md) or a [script in the background](custom-tools.md#a-script-in-the-background) works for); then **Done**, the page's other sessions, latest first. In the sidebar they are one list with no heading for each state: a row's dot and second line say it, and the done ones are dimmed, after a thin line.
-  A done session leaves Current by itself, with no need to close it: once it was not shown or written to for two hours, or when ten later ones are done. It is closed as its ✕ closes it (those its agent started with it) and is in the History, where a click goes on with it. Never the one shown, one that needs you or works, one whose agent's own sessions are not all done, or a room's.
-  **History**, under **More**, is a page of its own: every other conversation of the [history](history.md), pinned first and then by day, 30 at a time (**Show more**), each row as in the sidebar (open, move to a project, delete). **List** and **Calendar**, on its head, choose how it shows (this browser remembers it): the calendar, below, takes the list's place, a month taking the page's width, its weeks one under the other. The filter button on its head, for both views, chooses which conversations it lists (**All**, **Projects**, **Rooms** or
+  **Unread** is a session in which something happened while you did not have it on screen: an answer finished, a turn failed, a background task ended or woke the chat, a tab watch ended or saw a change that wakes its chat, the model [notified you](user-tools.md#telling-you-something-usernotify). It has an accent dot and its title in bold, here, in the History and in a project's lists; it says **Finished · unread** in place of **Done** (one that failed, **Failed**), and under it one line of what happened: how the task or the watch ended, or the beginning of the answer. Current's head counts them (**Current · 1 unread**). It is read once its chat is on screen, here, in the side panel or floating on a page; one that ends while you look at it is read at once. **Mark as unread** and **Mark as read** are in its **⋯** menu. It stays so when the panel or the browser closes. The turns of a session an agent started, or of a room's agent, do not make it unread: their answer goes to the agent that started them, or to the room's channel. Conversations from before this existed count as read.
+  A done session leaves Current by itself, with no need to close it: once it was not shown or written to for two hours, or when ten later ones are done. It is closed as its ✕ closes it (those its agent started with it) and is in the History, where a click goes on with it. Never an unread one (nor does it count among the ten), the one shown, one that needs you or works, one whose agent's own sessions are not all done, or a room's.
+  **History**, under **More**, is a page of its own: every other conversation of the [history](history.md), pinned first and then by day, 30 at a time (**Show more**), each row as in the sidebar (open, rename, move to a project, delete). **List** and **Calendar**, on its head, choose how it shows (this browser remembers it): the calendar, below, takes the list's place, a month taking the page's width, its weeks one under the other. The filter button on its head, for both views, chooses which conversations it lists (**All**, **Projects**, **Rooms** or
   **Unassigned**, as left), of which **agent** (any, or one of those that have sessions there), and their order (**Newest first**
   or **Oldest first**); this browser remembers it. Current is not filtered. In the sidebar a row is two lines: its
   title and when, and under them its agent and what it does now. Pointed at (or focused), a **⋯** shows over its right
-  end, the row keeping its size: it opens a menu of what applies to that session, each named (**Move to a project**,
-  **Go to its tab**, **Close**, **Delete**, below). On the History's page a row is one line, its agent and what it does
-  shown for the one picked and those that need you, and when you point at the rest, its buttons on hover. The agents an agent started hang under it, and a running watch or script under the conversation that set it. Its
+  end, the row keeping its size: it opens a menu of what applies to that session, each named (**Rename**, **Move to a project**,
+  **Go to its tab**, **Mark as unread**, **Close**, **Delete**, below). On the History's page a row is one line, its agent and what it does
+  shown for the one picked, those that need you and the unread ones, and when you point at the rest, its buttons on hover. The agents an agent started hang under it, and a running watch or script under the conversation that set it. Its
   foot folds the sidebar to a narrow strip (unfold, New session, Search, Scheduled, Home, Projects, MCP, History, Settings: there Home keeps its icon) and opens ⚙ **Settings**.
   **Search** opens a box over the page: type to find sessions (by title or agent; those open here, the saved ones and
   the agents they started), projects, rooms and agents, or pick a tab (**All**, **Sessions**, **Projects**, **Rooms**, **Agents**) to look in
@@ -46,11 +47,29 @@ session opened shows once its conversation is read: what was on screen stays unt
 With no session shown, **Home** (reached from the page's name; or **Projects**, **MCP** or **History**, chosen in the sidebar: this browser remembers the
 one you leave it on and opens it again):
 
-- **Needs you**: each session that waits for you, with what it asks (an action to allow, a site to read, a
-  question, its step limit) answered right there, without opening its chat; one whose last turn failed, with
-  **Open**; and a room's tasks that are blocked, with **Open the room**.
-- **At work**: the sessions at work as cards, each with **Open** and **Go to its tab**. With none at work it is one
+- **Needs you**: what needs you, one card at a time. First each session that waits for you, the oldest first, with
+  what it asks (an action to allow, a site to read, a question, its step limit) answered right there, without opening
+  its chat; then those whose last turn failed, with **Open**, and the rooms' tasks that are blocked, with
+  **Open the room**.
+  - With several, the card says which it is (*1 of 3*) and its arrows go to the one before or after; what you typed in
+    one is kept. Once you answer, the next one shows by itself. One that arrives meanwhile joins the others: it never
+    takes the place of the one you are reading.
+  - From the keyboard, **←** and **→** move between them. With the focus in the card (click it, or go there with
+    Tab), **A** allows and **D** denies, when it asks a single thing to allow. They do nothing while you type in a
+    field, with the focus elsewhere on the page, or in the first half second of a card.
+- **At work**: the sessions at work as cards, each with **Open** and **Go to its tab** (or its background tasks', below). With none at work it is one
   line, *Nothing at work*.
+- **What's next?**: a box that starts a session at once, centered in the room the others leave. Write its first
+  message, or [dictate](voice.md) it with the 🎤 beside it, and **Send**, or press Enter (Shift+Enter makes a new line): its chat shows, with the message already sent
+  and no page.
+  - Under the box, pick its agent (Browser, at first), its **model** (the agent's, unless you pick another: for this
+    session alone) and how much the model **thinks** (kept for that model, as in any chat).
+  - Beside them, the **tools** and the **MCP servers'** tools the model is offered, in the same menus as the chat's:
+    what you switch on or off is saved, to the agent picked, or with Browser to Settings → Tools.
+  - Once you have projects or rooms, choose where it goes: **No project**, a **project** (with that project's agent,
+    unless you picked another) or a **room**. A message to a room is said in its channel, as if written there: `@`
+    offers its agents, each with its own model and tools, and with none named the room picks who answers.
+  - It takes [mentions](mentions.md), as any message box, and suggests them as you type.
 
 **MCP** (in the sidebar) shows the [MCP servers](mcp.md) set in Settings → MCP servers, a card each: its address, whether it is on, how
 its last connection went (how many tools, a sign-in needed, or its error) and, unfolded, its tools; the pencil on
@@ -77,16 +96,23 @@ view you leave it on.
 
 ## A new session
 
-**New → New session** opens an empty chat at once, of no project and no room (whichever is picked in the sidebar) and with no page:
-pick its agent on the cards shown (under them, a diagram of what you can [mention](mentions.md) to it), and, if it is to work on a page, its tab with the tab picker in the [page bar](chat.md#the-page-bar), then write.
-With no tab picked it opens one of its own only when a page tool needs one.
-It starts with the first message, as any chat. A tab another session works on shows in the picker as *another
-session's* and cannot be picked: two agents would drive the same page. While a new session's chat is still empty,
-**New session** shows it again instead of opening another.
+**New → New session**, **New session** in the sidebar and the one in the folded strip show **Home** with the caret in its
+box (above), whatever was shown: write the first message, pick under it the agent, the model and where it goes, and
+**Send**. Pressed again, the caret goes back to the box, with what you had written.
+
+The session starts with no page, and opens a tab of its own only when a page tool needs one. To have it work on a tab
+of yours, pick it with the tab picker in its chat's [page bar](chat.md#the-page-bar). To pick it before the first
+message, open an empty chat: **Search** → **Agents**, then the agent it starts with (the empty chat shows the other
+agents as cards too, and a diagram of what you can [mention](mentions.md)); pick the tab, then write. A tab another session works on shows in the picker as *another
+session's* and cannot be picked: two agents would drive the same page.
 
 In the sidebar these are the items of a row's **⋯** menu; on the History's page, buttons on the row on hover.
 
-- **Go to its tab** (on a session at work) brings its tab to the front.
+- **Rename** (on a saved session) turns its title into a field, the title selected: Enter or leaving it saves, Escape does
+  not. Left empty, it goes back to your first message, cut. A new session is [named by the model](history.md#titles) until you rename it.
+- **Go to its tab** (on a session with a tab open) brings its tab to the front. With a background task that works on
+  a page, it is the tab the task last used; with several, there is one for each, **Go to the tab of** and its name.
+  It does not show once the tab is closed.
 - **Close** stops the agent if it is running (it asks first) and closes its chat here; its conversation stays in the
   list, saved.
 - **Delete** (the bin, on any saved session) deletes its conversation from the history, as Settings →
@@ -112,7 +138,7 @@ are kept.
   page: a cover in its colour with its box, its name and what it is about, and ⚙ **Edit**. Under them, a box
   starts a session in it at once, with no page (as an agent started with `agent.start`: a tab of its own opens
   only when a page tool needs one; its **New session** starts the same way): write its first message, pick the agent it starts with (the project's, at
-  first) and **Send**. Then its **Activity**: what of it needs you first, answered there as on Home, and its
+  first), its model, how much it thinks and its tools, and **Send**, or press Enter (Shift+Enter makes a new line). Then its **Activity**: what of it needs you first, one card at a time, answered there as on Home, and its
   sessions by day (**Today**, **Yesterday**, **This week**, **Earlier**), each opening its chat. Beside them its
   **Memory**, the items its sessions saved to [memory](memory.md), latest first, and whether its sessions see only
   these or the rest of your memory too (**Edit in Settings** opens Settings → Memory), and what it is **set to**:

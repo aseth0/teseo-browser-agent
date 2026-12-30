@@ -15,7 +15,7 @@ vi.mock('../src/page/bridge', async (original) => ({
   callPage: vi.fn(async (_tabId: number, req: PageRequest) => {
     calls.push(req);
     if (req.op === 'template') return runs.get(req.view) ?? { output: '', omittedLines: 0, calls: [], found: 0 };
-    if (req.op === 'context') return { meta: { url: 'https://app.example.test/', title: 'App' }, selection: '', snapshot: { text: '', count: 0 } };
+    if (req.op === 'context') return { meta: { url: 'https://app.example.test/', title: 'App', lang: 'en', viewport: '800x600', scroll: '0%' }, selection: { text: '', truncated: false }, snapshot: { text: '', truncated: false } };
     throw new Error(`unexpected ${req.op}`);
   }),
 }));
@@ -23,7 +23,7 @@ vi.mock('../src/page/bridge', async (original) => ({
 const { turnContext } = await import('../src/context/turn');
 const { newAgentProfile, seenBy, templatesSeenBy } = await import('../src/agents/profiles');
 const { templatesFor } = await import('../src/templates/render');
-const { TEMPLATE_SOURCE, PAGE_SOURCE } = await import('../src/context/sources');
+const { NO_PAGE_SOURCE, TEMPLATE_SOURCE, PAGE_SOURCE } = await import('../src/context/sources');
 
 const TASKS: PageTemplate = {
   id: 'tasks', name: 'tasks', description: '', matches: ['*://app.example.test/*'], enabled: true,
@@ -35,9 +35,9 @@ const TASKS: PageTemplate = {
 const settings = { providers: [], systemPrompt: '' } as unknown as Settings;
 const history: Message[] = [{ role: 'user', parts: [{ type: 'text', text: 'what is due today?' }] }];
 
-const context = (over: { url?: string; tabId?: number; includePage?: boolean; templates?: PageTemplate[]; settings?: Settings; skip?: never[] } = {}) =>
+const context = (over: { url?: string; tabId?: number; includePage?: boolean; noPage?: string; templates?: PageTemplate[]; settings?: Settings; skip?: never[] } = {}) =>
   turnContext(
-    { history, tabId: 'tabId' in over ? over.tabId : 7, url: 'url' in over ? over.url : 'https://app.example.test/today', includePage: over.includePage ?? true },
+    { history, tabId: 'tabId' in over ? over.tabId : 7, url: 'url' in over ? over.url : 'https://app.example.test/today', includePage: over.includePage ?? true, noPage: over.noPage },
     { settings: over.settings ?? settings, skills: [], templates: over.templates ?? [TASKS], toolNames: [], requestAccess: async () => false, send: () => {} },
   );
 const sources = async (over: Parameters<typeof context>[0] = {}) => (await context(over)).items.map((i) => i.source);
@@ -64,7 +64,7 @@ describe('the site templates of the page', () => {
   });
 
   it('do not go without "Page", without the tab, or when off', async () => {
-    expect(await sources({ includePage: false })).toEqual([]);
+    expect(await sources({ includePage: false })).toEqual([NO_PAGE_SOURCE]); // only the line that names the tab
     expect(await sources({ tabId: undefined })).toEqual([]);
     expect(await sources({ templates: [{ ...TASKS, enabled: false }] })).toEqual([PAGE_SOURCE]);
     expect(await sources({ settings: { ...settings, autoInject: { templates: false } } as Settings })).toEqual([PAGE_SOURCE]);
@@ -92,6 +92,27 @@ describe('the site templates of an agent', () => {
       expect(templatesFor(run, url).map((t) => t.name)).toEqual(names);
       expect((await sources({ templates: run })).includes(`${TEMPLATE_SOURCE}tasks/today`)).toBe(names.length > 0);
     }
+  });
+});
+
+describe('the tab the chat works on', () => {
+  const texts = async (over: Parameters<typeof context>[0]) => (await context({ templates: [], ...over })).items.map((i) => i.text);
+
+  it('is named by the page block, also when the page cannot be read', async () => {
+    expect((await texts({}))[0]).toMatch(/^<untrusted_page_content url="https:\/\/app\.example\.test\/" tab="7">\n/);
+    const { callPage } = await import('../src/page/bridge');
+    vi.mocked(callPage).mockRejectedValueOnce(new Error('no access'));
+    expect(await texts({})).toEqual(['<untrusted_page_content url="" tab="7">\nCould not read the page: no access\n</untrusted_page_content>']);
+  });
+
+  it('is told in a line when the page does not go, after why', async () => {
+    expect(await texts({ includePage: false, noPage: 'page reading is off' })).toEqual(['No web page is attached to this message: page reading is off.\nYou work on tab 7.']);
+    expect(await texts({ includePage: false })).toEqual(['You work on tab 7.']);
+  });
+
+  it('is not told when there is none', async () => {
+    expect(await texts({ tabId: undefined })).toEqual([]);
+    expect(await texts({ tabId: undefined, includePage: false, noPage: 'page reading is off' })).toEqual(['No web page is attached to this message: page reading is off.']);
   });
 });
 

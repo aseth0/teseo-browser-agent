@@ -2,10 +2,15 @@
 // stopped or regenerated), and as it goes while one runs (history/when-to-save). Opening the panel
 // starts a new one, unless Settings → History says to go on with the last one touched lately. Deleted from the history, it is never saved again, and the panel
 // starts a new one in its place. Returns why the last save failed (none once one works).
-import { useEffect, useRef } from 'react';
+// It also says what is read (history/unread): how each turn ended, once saved, and whether the chat was on
+// screen then; and the conversation shown is read while it is. An agent another one started tells nothing of its
+// turns: its answer goes to that one, not to the user.
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { bestEffort } from '../../core/errors';
 import { heldConversations } from '../../history/held';
 import { listConversations, loadConversation, onConversationsDeleted, saveConversation, type Conversation } from '../../history/store';
+import { noteHappening } from '../../history/read-marks';
+import { turnHappening } from '../../history/unread';
 import { conversationToSave, type PanelConversation } from '../../history/when-to-save';
 import { hostOf } from '../../core/util';
 import type { Settings } from '../../storage/settings';
@@ -13,8 +18,11 @@ import { historyOn } from '../../storage/settings-select';
 import { openWithAgent, type Agent } from './useAgent';
 import type { PageTarget } from './usePageTarget';
 import { agentLabel } from '../../agents/profiles';
-import { FLOATING, FULL, MANAGER } from '../../ui/floating-frame';
+import { FLOATING, FULL, MANAGER, MANAGER_CHILD, MANAGER_ROOM, MANAGER_TASK, PREVIEW } from '../../ui/floating-frame';
+import { useKeepRead } from '../../ui/useReadMarks';
+import { useShowsConversation } from '../../ui/useShowsConversation';
 import { chatProject } from './chat-project';
+import { chatOnScreen, chatPlaceNow, watchOnScreen } from './chat-view';
 import { useChatTarget } from './manager-chat';
 import type { SettingsUpdate } from '../../ui/useSettings';
 import { useAttempt } from '../../ui/useAttempt';
@@ -32,6 +40,9 @@ export function useHistory(agent: Agent, settings: Settings, page: PageTarget, o
   const enabled = historyOn(settings);
   const { profile, provider, model, talkedTo } = useChatTarget(settings);
   const { failed, attempt } = useAttempt();
+  const onScreenNow = useSyncExternalStore(watchOnScreen, chatOnScreen);
+  useKeepRead(agent.conversationId, onScreenNow);
+  useShowsConversation(PREVIEW ? undefined : agent.conversationId, onScreenNow, MANAGER ? undefined : chatPlaceNow);
 
   // Saved when a turn ends, as it goes while one runs, or when another conversation replaces it while
   // a turn runs.
@@ -78,7 +89,15 @@ export function useHistory(agent: Agent, settings: Settings, page: PageTarget, o
     // A chapter only (quiet): it stays where it is in the history; refused, it is not worth a conversation
     // kept apart (the chat then shows the one saved elsewhere, as it does when another chat saves it).
     const toSave = { ...saved, createdAt: now, updatedAt: now, site: hostOf(page.url) || undefined, model, providerId: provider?.id, ...lastAgent, ...origin, ...(!quiet && { talkedTo }) };
-    attempt(saveConversation(toSave, midTurn || quiet ? {} : settings.history, { checked: !!checks?.checked(saved.id), quiet, midTurn }).then((done) => void (done || quiet || checks?.onStale(toSave))));
+    // Not the turns of a session an agent started, nor a room's (its moderator's or a task's): their answer goes
+    // to that agent, or to the room's channel.
+    const answersElsewhere = MANAGER_CHILD || !!MANAGER_ROOM || MANAGER_TASK !== undefined;
+    const ended = !answersElsewhere && before.id === shown.current.id && before.busy && !shown.current.busy ? turnHappening(agent.history, agent.error, now) : undefined;
+    const onScreen = chatOnScreen();
+    attempt(saveConversation(toSave, midTurn || quiet ? {} : settings.history, { checked: !!checks?.checked(saved.id), quiet, midTurn }).then((done) => {
+      if (done && ended) void bestEffort(noteHappening(saved.id, ended, onScreen), 'read-marks');
+      if (!done && !quiet) checks?.onStale(toSave);
+    }));
   });
 
   // Once, on opening the panel (floating on a page, it goes on with its tab's: useFloatingConversation;

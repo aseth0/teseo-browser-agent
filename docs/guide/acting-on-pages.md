@@ -69,7 +69,7 @@ Where the agent moves, the chat follows when it can:
 - **An agent asked or started by another** works on a tab of its own, which closes when it ends unless it asks to
   keep it ([A tab an agent keeps open](agents.md#a-tab-an-agent-keeps-open)): it navigates in that tab.
 
-Other groups: `user.*` ([asks you questions, lets you pick an element, shows a plan](user-tools.md)), `web.*`
+Other groups: `user.*` ([asks you questions, lets you pick an element, shows a plan, notifies you](user-tools.md)), `web.*`
 ([web search](web-search.md)), `memory.*` ([memory](memory.md)), `history.*` ([saved conversations](history.md)),
 [`bookmarks.*`](bookmarks.md), plus your [custom tools](custom-tools.md), [MCP servers](mcp.md) and the tools a page offers
 through [WebMCP](webmcp.md). **Settings → Tools** switches each tool on or off and lets you edit its
@@ -112,6 +112,8 @@ An action that needs your permission shows a card: the tool it calls, what it wi
 line. **More** unfolds the rest: its fields (the element, the text it will type, the URL it will open), the comment
 for the model and the editing. A card with something to read before you allow it shows unfolded from the start: code,
 a diff, a long text, fields you can edit, or a call that is confirmed every time whatever the site.
+In a narrow panel, such as the bubble's, what it will do goes under the tool, cut to three lines when it is long:
+**More** shows it whole.
 
 - **Allow** runs it once.
 - **On this site ▾** beside it → **In this conversation** (until the conversation ends or the browser closes) or

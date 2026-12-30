@@ -17,6 +17,8 @@ import { createScriptHost, listenScripts } from '../background/scripts';
 import { listenWatches } from '../background/watches';
 import { listenScheduled } from '../background/scheduled';
 import { listenAlerts } from '../background/alerts';
+import { listenShowOpenChat } from '../background/show-open-chat';
+import { listenUserNotices } from '../background/user-notices';
 import { listenDevtools } from '../devtools/cdp';
 import { setBadgePart } from '../background/badge';
 import { listenSettingsEdits, settingsNow } from '../background/settings';
@@ -97,6 +99,9 @@ export default defineBackground(() => {
   listenWatches();
   // What waits for the user while the chat is not in view: the badge's "!" and notifications (Settings → Alerts).
   listenAlerts();
+  // What the model notifies the user of (user.notify).
+  listenUserNotices();
+  listenShowOpenChat();
   // The DevTools engine's debugger: what is attached, and detaches the browser does.
   listenDevtools({ settingsNow, setDebuggerBadge: (tabs) => setBadgePart('debugger', tabs) });
   // ⏺: the one recording of a page's requests, from the popup and its shortcut.

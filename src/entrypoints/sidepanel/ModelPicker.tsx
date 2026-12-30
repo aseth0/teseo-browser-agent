@@ -93,14 +93,15 @@ export function useContextWindow(settings: Settings, onChange: SettingsUpdate, p
 interface Props {
   providerId?: string;
   model: string;
+  named?: boolean; // its button says the model, not only the icon
   onPick?: (providerId: string, model: string) => void; // instead of choosing the chat's model (an agent's)
 }
 
-export function ModelPicker({ providerId, model, onPick }: Props) {
+export function ModelPicker({ providerId, model, named, onPick }: Props) {
   const { settings, update: onChange } = useSettingsContext();
   const current = settings.providers.find((p) => p.id === providerId);
   return (
-    <Popover title={current ? `Model: ${model || '(none)'} · ${current.name}` : 'Choose a model'} label={<ModelIcon />}>
+    <Popover title={current ? `Model: ${model || '(none)'} · ${current.name}` : 'Choose a model'} label={<><ModelIcon />{named && <span className="model-picker-name">{model || 'Choose a model'}</span>}</>}>
       {(close) => (
         <ModelList
           settings={settings}

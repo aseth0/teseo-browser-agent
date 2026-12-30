@@ -31,7 +31,7 @@ export const CORE_TOOLS = [
   'browser.navigate', 'browser.click', 'browser.type', 'browser.select', 'browser.press_key', 'browser.scroll', 'browser.find', 'browser.find_in_dom',
   'browser.read_page', 'browser.get_page_text', 'browser.get_structured_data', 'browser.screenshot',
   'devtools.click', 'devtools.type', 'devtools.press_key', 'devtools.scroll', 'devtools.screenshot',
-  'user.ask', 'user.plan', 'chat.compact',
+  'user.ask', 'user.plan', 'user.notify', 'chat.compact',
   'memory.search', 'memory.save', 'memory.read', 'memory.list',
   'web.search', 'skills.load', 'skills.read_reference', 'templates.run', 'history.search', 'history.read',
   'agent.ask', 'agent.start', 'agent.wait', 'agent.send', 'room.assign', 'room.board', 'room.comment', 'room.decline', 'room.blocked', 'tools.read_more', 'speech.say', 'tools.load', 'tools.call', // not LOAD_TOOL: tools/load imports this module

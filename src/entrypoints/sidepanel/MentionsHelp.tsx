@@ -2,7 +2,8 @@
 // pointed at. As a diagram (sidepanel/MentionTree), the agent and a branch per kind, a click writing the start of
 // its mentions in the message box; or as the list it was before, a table of groups (site templates with ::, skills
 // with /, tools with $ by group, the agents it may ask with @, and each MCP server's tools apart), a group opening
-// to its mentions, each a button that writes it in the box. This browser remembers which.
+// to its mentions, each a button that writes it in the box. Beside them, the sessions of today or of the last day
+// with any, to go on with (sidepanel/RecentSessions). This browser remembers which.
 import { Fragment, useState } from 'react';
 import type { ToolInfo } from '../../core/protocol';
 import type { Mentions } from '../../storage/settings-types';
@@ -16,6 +17,7 @@ import { toolGroupLabel } from '../../ui/Tools';
 import { mentionsOn } from '../../storage/settings-select';
 import { mentionMap, type MapKind } from './mention-map';
 import { MentionTree } from './MentionTree';
+import { RecentSessions } from './RecentSessions';
 
 interface Props {
   tools: ToolInfo[]; // those the chat's agent is offered
@@ -25,26 +27,30 @@ interface Props {
   agents?: AskableAgent[]; // those the chat's agent may ask
   mentions?: Mentions;
   onInsert: (token: string) => void;
+  currentId?: string; // the chat's conversation
+  onOpenRecent?: (conversationId: string) => Promise<void>; // none: no recent sessions
 }
 
+type View = 'diagram' | 'list' | 'recent';
 const RECENT = 8; // saved conversations listed
-const VIEW_KEY = 'mentionsView'; // 'list', or the diagram
+const VIEW_KEY = 'mentionsView'; // 'list', 'recent', or the diagram
 
-const keptView = () => {
+const keptView = (): View => {
   try {
-    return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'diagram';
+    const kept = localStorage.getItem(VIEW_KEY);
+    return kept === 'list' || kept === 'recent' ? kept : 'diagram';
   } catch {
     return 'diagram'; // this browser may refuse it
   }
 };
 
-export function MentionsHelp({ tools, disabledTools, agent, model, agents = [], mentions = {}, onInsert }: Props) {
+export function MentionsHelp({ tools, disabledTools, agent, model, agents = [], mentions = {}, onInsert, currentId, onOpenRecent }: Props) {
   const templates = useTemplates().filter((t) => t.enabled);
   const skills = useSkills().filter((s) => s.enabled);
   const conversations = useConversations();
-  const [view, setView] = useState<'diagram' | 'list'>(keptView);
-  const show = (v: 'diagram' | 'list') => {
-    setView(v);
+  const [picked, setPicked] = useState<View>(keptView);
+  const show = (v: View) => {
+    setPicked(v);
     try {
       localStorage.setItem(VIEW_KEY, v);
     } catch {
@@ -58,17 +64,19 @@ export function MentionsHelp({ tools, disabledTools, agent, model, agents = [], 
     on: { templates: mentionsOn({ mentions }, 'templates'), skills: mentionsOn({ mentions }, 'skills'), tools: mentionsOn({ mentions }, 'tools'), agents: mentionsOn({ mentions }, 'agents'), history: mentionsOn({ mentions }, 'history') },
     toolLabel: toolGroupLabel,
   });
-  if (!kinds.length) return null;
+  if (!kinds.length && !onOpenRecent) return null;
+  const view = !kinds.length ? 'recent' : picked === 'recent' && !onOpenRecent ? 'diagram' : picked;
   return (
-    <div className="mentions-help" role="region" aria-label="What you can mention">
+    <div className={`mentions-help${view === 'recent' ? ' recent' : ''}`} role="region" aria-label={view === 'recent' ? 'Recent sessions' : 'What you can mention'}>
       <div className="mentions-help-head">
-        What you can mention
         <span className="mentions-help-views" role="group" aria-label="Shown as">
-          <button aria-pressed={view === 'diagram'} onClick={() => show('diagram')}>Diagram</button>
-          <button aria-pressed={view === 'list'} onClick={() => show('list')}>List</button>
+          {kinds.length > 0 && <button aria-pressed={view === 'diagram'} onClick={() => show('diagram')}>Diagram</button>}
+          {kinds.length > 0 && <button aria-pressed={view === 'list'} onClick={() => show('list')}>List</button>}
+          {onOpenRecent && <button aria-pressed={view === 'recent'} onClick={() => show('recent')}>Recent sessions</button>}
         </span>
       </div>
-      {view === 'diagram' ? <MentionTree kinds={kinds} agent={agent} model={model} onWrite={onInsert} /> : <MentionList kinds={kinds} onInsert={onInsert} />}
+      {view !== 'recent' && <div className="mentions-help-title">What you can mention</div>}
+      {view === 'recent' ? onOpenRecent && <RecentSessions currentId={currentId} onOpen={onOpenRecent} /> : view === 'diagram' ? <MentionTree kinds={kinds} agent={agent} model={model} onWrite={onInsert} /> : <MentionList kinds={kinds} onInsert={onInsert} />}
     </div>
   );
 }

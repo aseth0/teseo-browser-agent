@@ -8,9 +8,9 @@ export const REPLY_TEXTS = {
     group: 'replies',
     tool: SHARED_REPLIES,
     label: 'After every page action',
-    note: 'Every action (click, type, select, key, scroll, navigate) replies with this; {action_note} is the tool\'s own note. The page\'s title and elements are page content, so they go in an untrusted block.',
+    note: 'Every action (click, type, select, key, scroll, navigate) replies with this; {action_note} is the tool\'s own note, {tab_id} the tab the action ran on. The page\'s title and elements are page content, so they go in an untrusted block.',
     warning: TAG_WARNING,
-    text: '{action_note}.\nNow on: {url}\nVisible page (an element the page replaced has a new ref):\n<untrusted_page_content source="{url}">\n# {title}\n\n{visible_elements}\n</untrusted_page_content>',
+    text: '{action_note}.\nNow on: {url} (tab {tab_id})\nVisible page (an element the page replaced has a new ref):\n<untrusted_page_content source="{url}">\n# {title}\n\n{visible_elements}\n</untrusted_page_content>',
   },
   'result.page_read': {
     group: 'replies',
@@ -522,7 +522,7 @@ export const REPLY_TEXTS = {
     group: 'replies',
     tool: 'user.ask',
     label: 'No chat',
-    when: 'a user tool (user.ask, user.pick_element, user.plan) runs where there is no chat to ask in',
+    when: 'a user tool (user.ask, user.pick_element, user.notify) runs where there is no chat to ask in',
     text: 'There is no chat to ask the user in',
   },
   'result.pick_cancelled': { group: 'replies', tool: 'user.pick_element', label: 'Cancelled', when: 'the user cancels', text: 'The user cancelled picking an element.' },
@@ -534,6 +534,30 @@ export const REPLY_TEXTS = {
     text: 'The conversation is compacted before your next request.',
   },
   'result.plan_shown': { group: 'replies', tool: 'user.plan', label: 'Reply', text: 'Plan shown to the user: {done} of {total} steps done.' },
+  'user.notify_description': {
+    group: 'replies',
+    tool: 'user.notify',
+    label: 'Description',
+    text:
+      "What: Sends the user a notification they see outside this chat: a system notification, a line in the extension's popup, and this conversation marked unread. It does not wait for an answer and does not end your turn.\n" +
+      "When: Something happened that the user asked to be told about, or that they must know now and would miss because they are not looking at this chat: what a watch or a background task found, a result they are waiting for. Not for every step, not to say you are still working, and not for a question (use user__ask).\n" +
+      "How: title: a few words that say what happened. message: one sentence with what they need to know, readable by itself; the detail goes in your answer in the chat. At most one a minute reaches the user as it is: those that follow are grouped.",
+  },
+  'result.notified': { group: 'replies', tool: 'user.notify', label: 'Reply', text: 'The user was notified.' },
+  'result.notify_in_view': {
+    group: 'replies',
+    tool: 'user.notify',
+    label: 'Reply: the chat is in front of the user',
+    when: 'the chat is on screen, in the window that has the focus: no notification, no line in the popup, not unread',
+    text: 'Not shown apart: the user has this chat in front of them.',
+  },
+  'result.notify_grouped': {
+    group: 'replies',
+    tool: 'user.notify',
+    label: 'Reply: grouped',
+    when: 'another one of this conversation was sent less than a minute ago: the count on that one goes up',
+    text: 'Grouped with the notification sent {seconds} seconds ago: the user sees a count, not this text.',
+  },
   'result.history_results': {
     group: 'replies',
     tool: 'history.search',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSessions, byState, needingYou, rowState, sections, type ScriptEntry, type WatchEntry } from '../src/manager/sessions';
+import { buildSessions, byState, needingYou, rowState, sections, unreadCount, withUnread, type ScriptEntry, type WatchEntry } from '../src/manager/sessions';
 import type { ConversationMeta } from '../src/history/store';
 import type { Row } from '../src/manager/rows';
 import type { ManagerStatus } from '../src/manager/protocol';
@@ -38,7 +38,44 @@ describe('rowState', () => {
   });
 });
 
+describe('the tabs to go to', () => {
+  const task = (id: string, tool: string, tabId?: number): ScriptEntry => ({ id, conversationId: 'c', tool, asks: false, wake: '', ...(tabId !== undefined && { tabId }) });
+  const goTo = (rows: Row[], open: number[] | undefined, ...scripts: ScriptEntry[]) =>
+    buildSessions(rows, [conv('c', NOW)], new Map(), [], NOW, scripts, open && new Set(open)).find((s) => s.conversationId === 'c')!.goTo;
+  const live = row('r', { tabId: 1, status: status({}) });
+  it("is the row's, with no task on a tab", () => {
+    expect(goTo([live], [1])).toEqual([{ tabId: 1 }]);
+    expect(goTo([live], [1], task('t', 'jobs.run'))).toEqual([{ tabId: 1 }]);
+  });
+  it("is its background task's, not the row's, also for a saved session with no row or a stopped one", () => {
+    expect(goTo([live], [1, 5], task('t', 'jobs.run', 5))).toEqual([{ tabId: 5 }]);
+    expect(goTo([], [5], task('t', 'jobs.run', 5))).toEqual([{ tabId: 5 }]);
+    expect(goTo([row('r', { conversationId: 'c', stopped: true })], [1, 5], task('t', 'jobs.run', 5))).toEqual([{ tabId: 5 }]);
+  });
+  it('is one for each of several tasks, named, those of one name told apart', () => {
+    expect(goTo([live], [5, 6, 8], task('t', 'jobs.run', 5), task('u', 'orders.review', 6), task('v', 'jobs.run', 8))).toEqual([
+      { tabId: 5, of: 'jobs.run (1)' }, { tabId: 6, of: 'orders.review' }, { tabId: 8, of: 'jobs.run (2)' },
+    ]);
+  });
+  it('leaves out a tab that is gone, and is none with none left', () => {
+    expect(goTo([live], [1], task('t', 'jobs.run', 5))).toEqual([{ tabId: 1 }]);
+    expect(goTo([live], [], task('t', 'jobs.run', 5))).toBeUndefined();
+    expect(goTo([row('r', { conversationId: 'c', stopped: true })], [1])).toBeUndefined(); // its id may be another's by now
+  });
+  it('has them all while the tabs open are not known yet', () => {
+    expect(goTo([live], undefined)).toEqual([{ tabId: 1 }]);
+  });
+});
+
 describe('buildSessions', () => {
+  it("shows a row by its saved title once the user or the model gave it one, else by its chat's", () => {
+    const r = [row('r', { status: status({ conversationId: 'c1', title: 'The cut message' }) })];
+    const titled = (more: Partial<ConversationMeta>) => buildSessions(r, [conv('c1', NOW, { title: 'Saved', ...more })], new Map(), [], NOW)[0]!.title;
+    expect([titled({}), titled({ titleByModel: true }), titled({ titleSetByUser: true })]).toEqual(['The cut message', 'Saved', 'Saved']);
+    const task = [row('t', { task: 1, title: 'Task title', status: status({ conversationId: 'c1' }) })];
+    expect(buildSessions(task, [conv('c1', NOW, { title: 'Mine', titleSetByUser: true })], new Map(), [], NOW)[0]!.title).toBe('Mine');
+  });
+
   it('lists each conversation once: as its row when a row has it', () => {
     const list = buildSessions([row('r', { status: status({ conversationId: 'c1', title: 'Shown' }) })], [conv('c1', NOW), conv('c2', NOW - HOUR)], new Map(), [], NOW);
     expect(list.map((s) => [s.id, s.title, s.state])).toEqual([['r', 'Shown', 'done'], ['c2', 'c2', 'saved']]);
@@ -101,5 +138,28 @@ describe('sections', () => {
   it("a room task's row is titled with its task, not the brief its chat begins with", () => {
     const [task] = buildSessions([row('t', { task: 2, roomId: 'r', title: 'Read the deals', status: status({ title: 'Read the deals ## Done when One line' }) })], [], new Map(), [], NOW);
     expect(task!.title).toBe('Read the deals');
+  });
+});
+
+describe('the unread sessions', () => {
+  const news = (at: number) => ({ last: { at, kind: 'answer' as const, text: 'Two are late.' } });
+  const rows = [
+    row('done', { status: status({ conversationId: 'cd' }) }), row('late', { status: status({ conversationId: 'cl' }) }), row('w', { status: status({ state: 'waiting', conversationId: 'cw' }) }),
+    row('run', { status: status({ state: 'working', conversationId: 'cr' }) }), row('boss', { status: status({ conversationId: 'cb' }) }), row('kid', { parent: 'boss', status: status({ conversationId: 'ck' }) }),
+  ];
+  const saved = ['cd', 'cl', 'cw', 'cr', 'cb', 'ck', 'old'].map((id, i) => conv(id, NOW - i * HOUR));
+  const list = withUnread(buildSessions(rows, saved, new Map(), [], NOW), { cl: news(5), cw: news(5), ck: news(5), old: { unread: true }, cd: { ...news(5), readAt: 6 } });
+
+  it('say what happened in them, and are counted with those under another', () => {
+    expect(list.find((s) => s.id === 'late')!.unread).toEqual({ text: 'Two are late.', failed: false });
+    expect(list.find((s) => s.id === 'done')!.unread).toBeUndefined();
+    expect(list.find((s) => s.id === 'old')!.unread).toEqual({ failed: false });
+    expect(unreadCount(list.filter((s) => s.row))).toBe(3); // late, w and boss's kid
+  });
+
+  it('go first after those that need you, one whose agent has an unread one too; the history keeps its order', () => {
+    const by = byState(list, '', NOW);
+    expect([by.needsYou, by.unread, by.working, by.done].map((l) => l.map((s) => s.id))).toEqual([['w'], ['late', 'boss'], ['run'], ['done']]);
+    expect(by.history.flatMap(([, l]) => l.map((s) => s.id))).toEqual(['old']);
   });
 });

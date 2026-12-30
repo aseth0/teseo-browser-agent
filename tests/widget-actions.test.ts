@@ -189,7 +189,7 @@ describe('actions with a prompt', () => {
     const agent = { ...newAgentProfile(), name: 'jira', instructions: 'Keys look like INC-1.' };
     const { system, user } = promptOf(a, 'INC-$&1', '[{"title":"x"}]', agent);
     expect(system).toMatch(/^You answer a request made from a button on a web page/);
-    expect(system).toContain('## Agent: jira\nKeys look like INC-1.');
+    expect(system).toContain('## Agent: jira\nYou are jira, one of the user\'s agents. Where an agent\'s name appears (the author of a note or of a memory item, a list of agents, a room), "jira" is you, and any other name is another agent.\nKeys look like INC-1.');
     // The input and the tool's answer each wrapped as untrusted, then the boxes' keys.
     expect(user.split('\n\n')).toEqual([
       'Summarize <untrusted_page_content source="input">INC-$&1</untrusted_page_content>',

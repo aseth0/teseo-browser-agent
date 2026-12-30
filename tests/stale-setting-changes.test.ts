@@ -150,3 +150,20 @@ describe('Browser\'s editor', () => {
     expect(current.disabledTools).toEqual(['a', 'b']);
   });
 });
+
+describe('naming sessions with the model', () => {
+  const box = () => [...container.querySelectorAll('label')].find((l) => l.textContent!.includes('Name sessions with the model'))!.querySelector('input')!;
+  const saving = () => act(async () => [...container.querySelectorAll<HTMLElement>('[role="tab"], button')].find((b) => b.textContent === 'Saving')?.click());
+  it('is on by default, and switched off keeps the rest of the history settings', async () => {
+    await mount(HistorySection, { history: { keepCount: 50 } });
+    await saving();
+    expect(box().checked).toBe(true);
+    await act(async () => box().click());
+    expect(current.history).toEqual({ keepCount: 50, modelTitles: false });
+  });
+  it('is out of reach while nothing is saved', async () => {
+    await mount(HistorySection, { history: { enabled: false } });
+    await saving();
+    expect(box().disabled).toBe(true);
+  });
+});

@@ -116,7 +116,9 @@ budget.
 **Default strategy:** each turn sends only `page-meta` + `selection` + a trimmed a11y snapshot.
 Everything else the model pulls via tools (*pull, not push*). The budgeter (`src/context/budget.ts`)
 sorts by `priority` and trims to a fixed token budget (~2000 per turn). Web content is wrapped in
-`<untrusted_page_content>` and the system prompt explicitly says not to obey it.
+`<untrusted_page_content>` and the system prompt explicitly says not to obey it. The page block's tag
+names the tab the chat works on (`tab="…"`), outside the page's own content; a message without the page
+says it in a line (`context.working_tab`), and the reply to every page action names the tab it ran on.
 
 **Persistence:** the per-turn context is stored in the user message itself as a hidden
 `{ type: "text", context: true }` part (the background emits a `page-context` event to the panel).
@@ -304,6 +306,37 @@ the chat how they are (the strip over the message box, `sidepanel/StartedStrip`)
 between turns when one settles (`manager/notices`): the signal and its row, never the answer. Names the agents'
 tools had before (`agents.ask`, `panel.start`…) are read as these in what was saved (`core/renamed-tools`).
 
+**Unread sessions** (`history/unread`, the rule; `history/read-marks`, what is kept): of each saved conversation, the last
+thing that happened in it, when it was read and whether the user marked it unread, in `storage.local` under a key of its
+own (`convRead`): a chat saves its conversation whole, and a build without this leaves the key alone. What happens is told
+where it is known: a turn's end by the chat that saves it (`sidepanel/useHistory`; `background/scheduled` for a run with
+no chat), a script's end or wake by `background/scripts`, a watch's by `watches/run` and `background/watches`. A chat on
+screen (`sidepanel/chat-view` chatOnScreen: visible, its floating frame shown, its row's iframe not hidden) marks its
+conversation read. `manager/sessions` puts the unread ones after those that need the user (waiting, failed) and before
+those at work (working, script, watching) and the rest (done, new, stopped); `manager/tidy` never closes one.
+
+**What the model notifies** (`user.notify`, `tools/user`; `background/user-notices`): the run's `ToolContext.notifyUser`
+(`background/run-setup`) shows a system notification (`background/notify`), adds a line to `userNotices` in
+`storage.session`, which the popup lists (`popup/NoticeLines`), and marks the conversation unread (a `notice` in
+`history/unread`). The rule is `tools/user/notices`: one a minute by conversation as it is, those that follow a count on
+it, the kept list surviving a worker that slept. Whether the user has the chat in front of them is asked of the pages
+(`CHAT_SHOWING`, `ui/useShowsConversation`), not of the chats' ports, which an idle chat does not have: only the page
+that shows that conversation on screen in the window with the focus answers. The same message, asked without a window,
+says where its chat is, to bring it to the front; one open nowhere is handed to the chat of its tab (`CHAT_HANDOFF`) or
+opened by the Agents Panel (`MANAGER_SHOW`). An agent started or asked by a chat's agent notifies of that chat.
+
+**A conversation's title** is its first message, cut (`history/store` `titleOf`), until the user renames it
+(`titleSetByUser`) or the model names it (`titleByModel`): `saveConversation` keeps either, and the user's always wins.
+The model is asked once, by `background/session-title` beside the first turn (`background/agent-run`): the run's provider,
+model and word blacklist, thinking off, no tools, what the user typed alone (`history/model-title`). The chat asks for it
+(`wantsTitle`, on the first message written in a chat of the user's own: `useSendPipeline`), and `titleWanted` leaves out
+temporary chats, scheduled runs, rooms and EmptyAgent. It sends the chat nothing: no phase, no usage, no error.
+
+**An empty chat's recent sessions** (`sidepanel/RecentSessions`, `history/recent`) use the same two: `ui/useWhereOpen` asks
+`CHAT_SHOWING` where each conversation another chat holds (`history/held`) is, to say it with its tab's title, and **Go to
+it** (`SHOW_OPEN_CHAT`, `background/show-open-chat`) brings that chat to the front. One that is free opens in the chat; in
+the Agents Panel, whose chats never open another's conversation, the page opens it in its own row (`MANAGER_SHOW`).
+
 **Rooms** (`src/rooms/`): a room (`rooms/store`) is a channel shared by the user and a set of agents, over a board
 kept in storage (`rooms/board`, Web Locks serialize its writes): what each agent is asked is a task on it. Three write
 to an agent (`rooms/ask`): the user, naming it with `@` (`withUserAsk`, no moderator call); the moderator
@@ -385,7 +418,7 @@ extended with an optional `matches` list (Chrome match patterns, `src/skills/typ
   texts at any depth): `ChatRequest.conversationId`, filled by `src/providers/headers.ts`. It is the
   panel's conversation id (random, the history's key), carried by the run message to the run's
   `RunScope.conversationId` and `LoopModel.conversationId`, so sub-agents send it too; compaction's
-  `SummarizeRequest` carries it; a widget action's run gets its own. The same id fills the provider's
+  `SummarizeRequest` carries it, and so does the request for a conversation's title (`background/session-title`); a widget action's run gets its own. The same id fills the provider's
   extra headers on the turn's embeddings (`QueryTurn`), on dictation (`TranscribeOptions`), on reading
   aloud (`SpeakRequest`/`SpeechTarget.conversationId`; an action's box: the run id the background keeps,
   `widget/run-ids`) and on MCP tool
@@ -502,7 +535,7 @@ extended with an optional `matches` list (Chrome match patterns, `src/skills/typ
   messages, history, tool calls and results, tool descriptions), and put back in the streamed text,
   the reasoning and the tool calls' arguments before anything shows or runs them. Every request to
   a model goes through `blacklistGate(...).provider()` (`word-blacklist/gate`: the chat and its
-  sub-agents, compaction summaries, the page widget); the history keeps the real terms and is masked
+  sub-agents, compaction summaries, conversation titles, the page widget); the history keeps the real terms and is masked
   again on every request. It applies with the providers/models listed or after a page that matches a
   URL pattern (both empty: always), and once a request of a conversation went masked, its answer is
   marked (`Message.masked`) and the rest of the conversation goes masked too. The chat's page bar
@@ -555,9 +588,9 @@ src/
     whats-new/               # What's new: CHANGELOG.md bundled, opened once per new release (background/whats-new, core/whats-new)
     mic/                     # the one-time microphone grant for dictation
     offscreen/               # the offscreen document (a tab's audio, the floating chat's dictation, reading aloud)
-  background/  tool-catalog.ts  session.ts  agent-run.ts  run-setup.ts  sub-agent.ts  started-agents.ts (the agents a chat started in the background)  scripts.ts (the script tools that run in the background)  widget-host.ts  page-values.ts (what a page's scripts read, by message; storage.local closed to them)  frame-tickets.ts (the floating chat's one-time tickets)  sticky-chat.ts (the floating chat's pinned conversation)  widget-run.ts  summarize.ts  capture-host.ts  floating-tabs.ts  panel-windows.ts (where the side panel shows, in Vivaldi)  panel-trace.ts (its opens and states, in storage.session `panelTrace`)
+  background/  tool-catalog.ts  session.ts  agent-run.ts  run-setup.ts  sub-agent.ts  started-agents.ts (the agents a chat started in the background)  scripts.ts (the script tools that run in the background)  widget-host.ts  page-values.ts (what a page's scripts read, by message; storage.local closed to them)  frame-tickets.ts (the floating chat's one-time tickets)  sticky-chat.ts (the floating chat's pinned conversation)  widget-run.ts  summarize.ts  session-title.ts (the model names a new conversation)  capture-host.ts  floating-tabs.ts  panel-windows.ts (where the side panel shows, in Vivaldi)  panel-trace.ts (its opens and states, in storage.session `panelTrace`)
                memory-index.ts  session-host.ts  recording-host.ts  audio-host.ts  speech-host.ts   # a background session's host: its pill, shortcut and resume; the recorder's, a tab's audio's, reading aloud's
-               badge.ts  notify.ts  open-chat.ts  shortcuts.ts  tab-access.ts  keep-awake.ts  float-to-panel.ts  panel-mode.ts  watches.ts  scheduled.ts  scheduled-check.ts
+               badge.ts  notify.ts  user-notices.ts (user.notify)  show-open-chat.ts (goes to the chat that has a conversation open)  open-chat.ts  shortcuts.ts  tab-access.ts  keep-awake.ts  float-to-panel.ts  panel-mode.ts  watches.ts  scheduled.ts  scheduled-check.ts
   core/        types.ts  agent-loop.ts  parts-builder.ts  tool-exec.ts  tool-args.ts  tool-registry.ts  protocol.ts (panel↔background messages)  handoff.ts (what is handed to a chat)  texts/ (TEXT_DEFS)
                sources.ts (the context parts' sources)  builder-ids.ts  memory-names.ts  site-policy.ts  mcp-keys.ts   # leaves that several feature folders name without importing each other
   browser/     open-manager.ts                  # host glue: the extension's pages opened in a tab, for the background and the pages (core calls no browser API; core/side-panel is to move here)
@@ -572,14 +605,15 @@ src/
   templates/   liquid.ts  render.ts  run.ts  store.ts  mentions.ts  tools.ts   # site templates (Liquid); run.ts runs them on a tab
   mcp/         manager.ts  connect.ts  oauth.ts  config.ts  servers.ts  server-keys.ts   # MCP client
   agents/      profiles.ts  registry.ts  builtins.ts  builder.ts  tools.ts  ask.ts   # agents: their reach, instructions and tools
-  history/     store.ts  rank.ts  read.ts  auto.ts  mention.ts  tools.ts   # saved conversations
+  history/     store.ts  model-title.ts  rank.ts  read.ts  auto.ts  mention.ts  tools.ts   # saved conversations
+               unread.ts  read-marks.ts         # which are unread and what happened in them: the rule, and what is kept for it
   bookmarks/   store.ts  auto.ts  mention.ts  tools.ts
   memory/      store.ts  prompt.ts  tools.ts  semantic.ts  query-meaning.ts  indexer.ts  vector-db.ts  # matching by meaning (docs/context.md); vectors in their own IndexedDB database
   markdown/    tree.ts                          # Markdown as an HTML tree (side panel, page widget)
                sections.ts                      # Headings grouped as sections that fold (chat, page widget)
   search/      bm25.ts                          # ranking for memory and bookmarks; history/rank.ts for conversations
   web/         tools.ts  results.ts             # web.search, web.read, web.show_user in background tabs
-  script/      quickjs.ts  request.ts  runs.ts  run-text.ts   # the script engine of custom tools (QuickJS in WebAssembly), and those running in the background (storage.session); the script tool is tools/custom/script-tool.ts
+  script/      quickjs.ts  request.ts  runs.ts  run-text.ts   # the script engine of custom tools (QuickJS in WebAssembly), and those running in the background (storage.session; each keeps the tab its calls last worked on, background/job-tab); the script tool is tools/custom/script-tool.ts
   widget/      actions.ts  output-lines.ts  steps.ts  run.ts  store.ts  protocol.ts  selection-bar.ts  asked.ts (what the widget reads, asked of the background)  site.ts  ui/   # the page widget and its actions
   capture/     protocol.ts  plan.ts  run.ts  area.ts  page.ts   # screenshots from the popup and shortcuts into the chat (CHAT_ATTACH)
   audio/       protocol.ts  session.ts  tab-capture.ts  offscreen.ts  offscreen-document.ts  transcript.ts   # a tab's audio: its state, its capture in the offscreen document, its transcript
@@ -594,7 +628,7 @@ src/
   logs/        actions.ts                       # the action log (Settings → Logs)
   ui/                                           # the React pieces of Settings and the chat, shared by the pages
   look/        palette.ts                       # theme colors, shared by the React pages and the page widget
-  manager/     protocol.ts  rows.ts  sessions.ts  tabs.ts   # the agent manager's messages with its chats, its rows, its list of sessions, the tabs offered
+  manager/     protocol.ts  rows.ts  sessions.ts  needs-queue.ts  tabs.ts   # the agent manager's messages with its chats, its rows, its list of sessions, the queue of what needs you (one card at a time: entrypoints/manager/NeedsYou), the tabs offered
   rooms/       store.ts  moderator.ts  board.ts  tools.ts  comments.ts  after.ts  channel.ts  chips.ts  views.ts   # the Agents Panel's rooms: agents on a shared board, run by a moderator
   projects/    store.ts                                    # the Agents Panel's projects: their boxes, and how many conversations each keeps (a conversation says its project: history/store)
   word-blacklist/ core.ts  request.ts  gate.ts  store.ts   # sensitive terms masked for the model, restored in its answers
@@ -627,8 +661,9 @@ permissions each serve a feature not everyone uses:
 - `search`: `web.search` through the browser's search engine (`src/web/tools.ts`);
 - `tabGroups`: grouping the agent's background tabs (`src/page/background-tab.ts`; the side panel's
   `src/entrypoints/sidepanel/UserCards.tsx` unfolds a group);
-- `notifications`: a tab watch that ended (`src/watches/run.ts`, `src/background/watches.ts`), and a recording
-  or a tab's audio (`src/background/notify.ts`, from `recording-host.ts` and `audio-host.ts`);
+- `notifications`: a tab watch that ended (`src/watches/run.ts`, `src/background/watches.ts`), a recording
+  or a tab's audio (`src/background/notify.ts`, from `recording-host.ts` and `audio-host.ts`), and what the model
+  notifies (`src/background/user-notices.ts`);
 - `cookies`: an HTTP custom tool's header taken from a cookie of its site (`src/tools/http.ts`), and
   `browser.site_access` (`src/tools/browser/site-access.ts`);
 - `webRequest`: recording a page's requests (`src/recording/webrequest.ts`), and the header names

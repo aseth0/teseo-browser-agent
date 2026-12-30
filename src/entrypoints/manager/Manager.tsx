@@ -4,8 +4,8 @@
 // The list (manager/sessions) holds the page's rows and every other conversation of the history: a row
 // goes on in its chat; a saved conversation opens in a new row, on a tab open on its site (else the one
 // used last: its tab picker chooses another); one open in another chat now shows to read only (HeldPane).
-// New session opens a row on such a tab, its chat empty: the agent is chosen there, and it starts with
-// the first message. With none shown, the overview (Overview). The chats not shown stay loaded, hidden:
+// New session leads to Home's box (StartBox): what is written there starts a row with it sent, with no page. An agent
+// picked in the search opens one with its chat empty instead. With none shown, the overview (Overview). The chats not shown stay loaded, hidden:
 // removing a chat's iframe would stop or detach its run.
 // A sidebar at the page's edge (Sidebar): New (a session, a project, a room), its menu (Projects, MCP, the
 // History), Current (the sessions open here), a section of projects (projects/store) and one of rooms (rooms/store). A project picked shows only its
@@ -18,12 +18,12 @@
 // may start others under it (agents/panel, usePanelRequests).
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
-import { MANAGER_ANSWER, MANAGER_CHILD_ANSWER, MANAGER_CHILD_RUN, MANAGER_HIDDEN, MANAGER_IN_PROJECT, MANAGER_NEW_ROOM_CONVERSATION, MANAGER_RUN, MANAGER_STATUS, MANAGER_STOP, MANAGER_STOPPED, MANAGER_TAKEN, chatUrl, type CardAnswer, type ChatToManager, type ManagerToChat } from '../../manager/protocol';
+import { MANAGER_ANSWER, MANAGER_CHILD_ANSWER, MANAGER_CHILD_RUN, MANAGER_HIDDEN, MANAGER_IN_PROJECT, MANAGER_NEW_ROOM_CONVERSATION, MANAGER_RUN, MANAGER_SHOW, MANAGER_STATUS, MANAGER_STOP, MANAGER_STOPPED, MANAGER_TAKEN, chatUrl, type CardAnswer, type ChatToManager, type ManagerToChat, type ChosenModel } from '../../manager/protocol';
 import { cardsOf } from '../sidepanel/started-under';
 import type { Confirmation } from '../sidepanel/agent-state';
-import { agentNameOf, isBusy, mustWarn, rowOfConversation, rowOfSource, rowsReducer, runIdOf, startedRow, takenTabs, type Row } from '../../manager/rows';
+import { agentNameOf, isBusy, mustWarn, newSessionRow, rowOfConversation, rowOfSource, rowsReducer, runIdOf, startedRow, takenTabs, type Row } from '../../manager/rows';
 import { canResumeOn } from '../../manager/saved';
-import { buildSessions, canMoveToProject, inProject, isOpenSession, needingYou, type ScriptEntry, type Session, type WatchEntry } from '../../manager/sessions';
+import { buildSessions, canMoveToProject, inProject, isOpenSession, needingYou, unreadCount, withUnread, type ScriptEntry, type Session, type WatchEntry } from '../../manager/sessions';
 import { deleteConversations, setProject } from '../../history/store';
 import { canDelete, conversationOfRow, roomPartOf, settleDeletes } from '../../manager/deleting';
 import { projectOf, setProjectActive } from '../../projects/store';
@@ -75,9 +75,12 @@ import type { Votes } from '../../core/types';
 import { polledMessage } from '../../rooms/poll';
 import { ROOM_POLL } from '../../core/protocol';
 import { askRuntime } from '../../core/runtime';
+import { SettingsContext } from '../../ui/settings-context';
 import { useSettings } from '../../ui/useSettings';
 import { ChatViewContext } from '../../ui/ChatMessages';
 import { useConversations } from '../../ui/useConversations';
+import { useKeepRead, usePageVisible, useReadMarks } from '../../ui/useReadMarks';
+import { useShowsConversation } from '../../ui/useShowsConversation';
 import { useHeldConversations } from '../../ui/useHeld';
 import { watchCondition } from '../../watches/store';
 import { useScriptRuns } from '../sidepanel/ScriptsMenu';
@@ -86,6 +89,8 @@ import { useWatches } from '../sidepanel/WatchesMenu';
 import { isGoing, stepAt, stepsDone } from '../../script/runs';
 import { SessionList } from './SessionList';
 import { Overview } from './Overview';
+import { useOpenTabs } from './useOpenTabs';
+import type { StartTo } from './StartBox';
 import { HeldPane } from './HeldPane';
 import { useListShown, useSplit } from './useSplit';
 import { useSavedRows } from './useSavedRows';
@@ -99,14 +104,16 @@ const NO_CHAT_VIEW: ChatView = {};
 const TICK_MS = 1000; // a working row's time, and a watch's, goes on by this
 const STOP_WAIT_MS = 3000; // a chat that does not answer MANAGER_STOP (its turn saved first) is removed anyway
 const SETTLE_MS = 250; // a chat ready is shown after this: its first frames lay out its bars
+const SHOW_WAIT_MS = 5000; // a conversation asked for from outside that is not in the lists by then is let go
 const READY_WAIT_MS = 2000; // a chat loaded that has not said it is ready is shown anyway after this
 
-// A row whose chat is still empty: New session shows it again instead of adding another.
+// A row whose chat is still empty: its project's New session shows it again instead of adding another.
 const emptyRow = (r: Row) => !r.stopped && !r.removing && !r.parent && !r.conversationId && !r.status?.said;
 const toChat = (frame: HTMLIFrameElement | undefined, message: ManagerToChat) => frame?.contentWindow?.postMessage(message, location.origin);
 
 export function Manager() {
-  const [settings, , settingsError] = useSettings();
+  const [settings, update, settingsError, save] = useSettings();
+  const settingsValue = useMemo(() => (settings ? { settings, update, save } : null), [settings, update, save]); // for the start box's pickers
   useAppearance(settings?.appearance);
   const [{ rows, selected }, dispatch] = useReducer(rowsReducer, { rows: [] });
   const [heldShown, setHeldShown] = useState<string>(); // a conversation open in another chat, shown to read
@@ -145,7 +152,7 @@ export function Manager() {
   const srcs = useRef(new Map<string, string>());
   const srcOf = (row: Row) => {
     let src = srcs.current.get(row.key);
-    if (!src) srcs.current.set(row.key, (src = chatUrl(row.tabId, row.agentId, row.conversationId, { key: row.key, parent: row.parent, project: row.projectId, room: row.task === undefined ? row.roomId : undefined, task: row.task })));
+    if (!src) srcs.current.set(row.key, (src = chatUrl(row.tabId, row.agentId, row.conversationId, { key: row.key, parent: row.parent, project: row.projectId, room: row.task === undefined ? row.roomId : undefined, task: row.task, model: row.model })));
     return src;
   };
   const [listShown, setListShown] = useListShown();
@@ -155,6 +162,7 @@ export function Manager() {
   const split = useSplit(foldList);
   const conversations = useConversations();
   const held = useHeldConversations();
+  const marks = useReadMarks(); // which are unread
   const { running } = useWatches();
   const watches = useMemo<WatchEntry[]>(
     () => running.flatMap((w) => (w.conversationId ? [{ id: w.id, conversationId: w.conversationId, title: w.title, condition: watchCondition(w.spec), expiresAt: w.expiresAt }] : [])),
@@ -164,12 +172,13 @@ export function Manager() {
   const scripts = useMemo<ScriptEntry[]>(
     () => scriptRuns.filter(isGoing).map((r) => {
       const at = stepAt(r);
-      return { id: r.id, conversationId: r.conversationId, tool: r.tool, asks: !!r.asks?.length, wake: wakeSaid(r), ...(r.steps && { at: `${stepsDone(r)}/${r.steps.length}${at === undefined ? '' : ` · ${r.steps[at - 1]!.title}`}` }) };
+      return { id: r.id, conversationId: r.conversationId, tool: r.tool, asks: !!r.asks?.length, wake: wakeSaid(r), ...(r.tabId !== undefined && { tabId: r.tabId }), ...(r.steps && { at: `${stepsDone(r)}/${r.steps.length}${at === undefined ? '' : ` · ${r.steps[at - 1]!.title}`}` }) };
     }),
     [scriptRuns],
   );
   const now = useNow(rows.some((r) => r.status?.state === 'working') || watches.length > 0 || page === 'scheduled');
-  const sessions = useMemo(() => buildSessions(rows, conversations, held, watches, now, scripts), [rows, conversations, held, watches, now, scripts]);
+  const openTabs = useOpenTabs();
+  const sessions = useMemo(() => withUnread(buildSessions(rows, conversations, held, watches, now, scripts, openTabs), marks), [rows, conversations, held, watches, now, scripts, openTabs, marks]);
   const listed = useMemo(() => inProject(sessions, scope?.id ?? room?.id), [sessions, scope?.id, room?.id]);
   // In the sidebar, over the projects: Current, the sessions open in the page (those of no project or room, and
   // a project's). The History has its page (the menu's More): what its filter lists (as left: that of no project
@@ -325,7 +334,7 @@ export function Manager() {
     return () => window.removeEventListener('beforeunload', onUnload);
   }, []);
 
-  useSavedRows(rows, dispatch);
+  const rowsRestored = useSavedRows(rows, dispatch);
   usePanelRequests(rows, dispatch, frames);
   // The rooms open here: their boards, and each task's agent in a row under the moderator's.
   const boards = useBoards(rows);
@@ -455,16 +464,15 @@ export function Manager() {
     void attempt.catch((e: unknown) => setNote(`Could not open it: ${errorText(e)}`));
   };
 
-  // A session in the project picked, with no page: as an agent started by another, it opens a tab of its own
-  // only when a page tool needs one. `first`: its first message (from the project's page), sent once its chat
-  // is there (as one an agent of the panel gives: MANAGER_SAY), with the agent chosen there.
-  const startInProject = (projectId: string, agentId: string | undefined, first?: string) => {
+  // A session in the project picked, with no page (rows newSessionRow). `first`: its first message, from the
+  // project's page, with the agent chosen there.
+  const startInProject = (projectId: string, agentId: string | undefined, first?: string, model?: ChosenModel) => {
     setNote('');
     setHeldShown(undefined);
     setEditing(undefined);
-    dispatch({ type: 'add', row: { key: crypto.randomUUID(), projectId, ...(agentId && agentId !== DEFAULT_AGENT_ID && { agentId }), ...(first && { pending: [{ text: first, shown: first }] }) } });
+    dispatch({ type: 'add', row: newSessionRow(crypto.randomUUID(), { projectId, agentId, first, model }) });
   };
-  const startIn = (text: string, agentId: string) => scope && startInProject(scope.id, agentId, text);
+  const startIn = (text: string, { agentId, model }: StartTo) => scope && startInProject(scope.id, agentId, text, model);
   // The project's New session: its row whose chat is still empty, if there is one; else a new one of it,
   // starting with its agent while that one can still be picked.
   const newInProject = () => {
@@ -473,19 +481,58 @@ export function Manager() {
     if (empty) return show(empty.key);
     startInProject(scope.id, scope.agentId && choices.some((a) => a.id === scope.agentId) ? scope.agentId : undefined);
   };
-  // The sidebar's New session: one of no project and no room, whichever is picked, and with no page (a tab of
-  // its own only when a page tool needs one, or a page is given in its chat).
-  // `agentId`: it starts with that agent (picked in the search), in a row of its own.
-  const newSession = (agentId?: string) => {
+  // A session of no project and no room, whichever is picked, and with no page (a tab of its own only when a page
+  // tool needs one, or a page is given in its chat), with the agent picked in the search or in Home's box.
+  // `first`: its first message, from Home's box, with the model picked there (`model`); none: its chat is empty.
+  const newSession = (agentId: string, first?: string, model?: ChosenModel) => {
     setNote('');
     setHeldShown(undefined);
     setEditing(undefined);
     setEditingRoom(undefined);
     setScopeId(undefined);
-    const empty = agentId === undefined && rows.find((r) => emptyRow(r) && !r.projectId && !r.roomId);
-    if (empty) return show(empty.key);
-    dispatch({ type: 'add', row: { key: crypto.randomUUID(), ...(agentId && agentId !== DEFAULT_AGENT_ID && { agentId }) } });
+    dispatch({ type: 'add', row: newSessionRow(crypto.randomUUID(), { agentId, first, model }) });
   };
+
+  // Home's box: a plain session, one of the project chosen (picked, as its page's box does), or the room chosen
+  // opened on its channel, which says it (RoomChannel `first`).
+  const [roomFirst, setRoomFirst] = useState<{ roomId: string; text: string }>();
+  const startFromHome = (text: string, { agentId, model, projectId, roomId }: StartTo) => {
+    const r = rooms.find((o) => o.id === roomId);
+    if (!r && !projectId) return newSession(agentId, text, model);
+    setEditingRoom(undefined);
+    setScopeId(r ? r.id : projectId);
+    if (!r) return startInProject(projectId!, agentId, text, model);
+    setRoomFirst({ roomId: r.id, text });
+    openRoom(r);
+    setRoomView((v) => (v === 'both' ? v : 'channel')); // not its Panel or its board, where it would not show
+  };
+
+  // A conversation asked for from outside (a click on what the model notified of it: background/user-notices), as
+  // this page opens or then: opened once the rows kept and the history are read. One not there is let go.
+  const [toShow, setToShow] = useState<string>();
+  useEffect(() => {
+    const take = (v: unknown) => {
+      const id = (v as { conversationId?: unknown } | undefined)?.conversationId;
+      if (typeof id !== 'string') return;
+      void browser.storage.session.remove(MANAGER_SHOW).catch(() => undefined);
+      setToShow(id);
+    };
+    void browser.storage.session.get(MANAGER_SHOW).then((got) => take(got[MANAGER_SHOW]), () => undefined);
+    return watchKey('session', MANAGER_SHOW, ({ newValue }) => take(newValue));
+  }, []);
+  const openAsked = useStableCallback(open);
+  useEffect(() => {
+    if (!toShow || !rowsRestored) return;
+    const asked = sessions.flatMap((s) => [s, ...s.children]).find((s) => s.conversationId === toShow);
+    if (!asked) return;
+    setToShow(undefined);
+    openAsked(asked);
+  }, [toShow, rowsRestored, sessions, openAsked]);
+  useEffect(() => {
+    if (!toShow || !rowsRestored) return;
+    const t = setTimeout(() => setToShow(undefined), SHOW_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [toShow, rowsRestored]);
 
   const overview = () => {
     setHeldShown(undefined);
@@ -513,7 +560,10 @@ export function Manager() {
         const conversationId = r.conversationId && list.some((c) => c.id === r.conversationId) ? r.conversationId : undefined;
         dispatch({ type: 'add', row: { key, agentId: MODERATOR_ID, agentName: MODERATOR_NAME, projectId: r.id, roomId: r.id, title: r.name, ...(conversationId && { conversationId }) } });
       },
-      (e: unknown) => setNote(`Could not open the room: ${errorText(e)}`),
+      (e: unknown) => {
+        setRoomFirst(undefined);
+        setNote(`Could not open the room: ${errorText(e)}`);
+      },
     );
   };
 
@@ -653,6 +703,11 @@ export function Manager() {
   const roomRowShown = !!shownRoom && !formShown; // its bar shows at once, its chat once ready
   const boardShown = roomRowShown && boardOpen && shownRow?.task === undefined;
   const channelShown = roomRowShown && (roomView === 'channel' || roomView === 'both') && shownRow?.task === undefined;
+  // A room's channel shows its moderator's conversation in its chat's place (hidden meanwhile): read there.
+  const pageVisible = usePageVisible();
+  const inChannel = channelShown && shownRow ? conversationOfRow(shownRow) : undefined;
+  useKeepRead(inChannel, pageVisible);
+  useShowsConversation(inChannel, pageVisible);
   const roomPanelShown = roomRowShown && roomView === 'panel' && shownRow?.task === undefined;
   // Home, Projects or MCP: with nothing else in their place (a room shows its own while its moderator's chat loads).
   const pageShown = !formShown && !onScreen && !heldShown && !channelShown && !roomPanelShown && !boardShown;
@@ -691,6 +746,10 @@ export function Manager() {
     : !onScreen && !heldShown ? { kind: page } : undefined;
   // Home, or a project: Home's page, not Projects or MCP.
   const homeView = () => setPage('home');
+  const goHome = () => { pick(undefined); overview(); homeView(); };
+  // The sidebar's New session: Home, the caret in its box, also when Home was shown already.
+  const [boxAsked, setBoxAsked] = useState(false);
+  const toStartBox = () => { goHome(); setBoxAsked(true); };
   const placePage = (to: 'projects' | 'mcp' | 'history' | 'scheduled') => { pick(undefined); overview(); setPage(to); };
   const showScheduled = (v: ScheduledView = { kind: 'list' }) => { setScheduledView(v); placePage('scheduled'); };
   latestShowScheduled.current = showScheduled;
@@ -709,17 +768,17 @@ export function Manager() {
         rooms={rooms} boards={boards} rows={rows} open={scope?.id ?? room?.id}
         searching={searching} query={query} onSearching={(on) => { setSearching(on); if (!on) setQuery(''); }} onQuery={setQuery}
         note={<>{settingsError && <div className="msg error" role="alert">{settingsError}</div>}{note && <div className="msg" role="status">{note}</div>}</>}
-        onHome={() => { pick(undefined); overview(); homeView(); }} onProjects={() => placePage('projects')} onMcp={() => placePage('mcp')} onHistory={() => placePage('history')}
+        onHome={goHome} onProjects={() => placePage('projects')} onMcp={() => placePage('mcp')} onHistory={() => placePage('history')}
         onProject={(id) => { pick(id); overview(); homeView(); }} onRoom={(r) => { setScopeId(r.id); openRoom(r); }}
         onEditProject={(id) => { setEditingRoom(undefined); setEditing(id); }} onEditRoom={(id) => { setEditing(undefined); setEditingRoom(id); }}
         current={<SessionList only="open" sessions={sideCurrent} marked query={query} selected={chatShown || heldShown ? shownId : undefined} now={now} projects={projects} onOpen={open} onRemove={remove} onMove={move} onDelete={deleteSession} roomPart={partOf} rooms={roomIds} side />}
-        currentCount={sideCurrent.filter(isOpenSession).length}
+        currentCount={sideCurrent.filter(isOpenSession).length} currentUnread={unreadCount(sideCurrent.filter(isOpenSession))}
         onSearch={() => setFinding(true)}
-        onNewSession={() => newSession()} onNewProject={() => { setEditingRoom(undefined); setEditing('new'); }} onNewRoom={() => { setEditing(undefined); setEditingRoom('new'); }}>
+        onNewSession={toStartBox} onNewProject={() => { setEditingRoom(undefined); setEditing('new'); }} onNewRoom={() => { setEditing(undefined); setEditingRoom('new'); }}>
         {(scope || room) && <SessionList sessions={room ? (viewOf(roomViews, room.id).sidebar ? roomListed : roomListed.map((s) => ({ ...s, children: [] }))) : listed} plain={room ? { empty: 'No conversation yet: write to the room.' } : undefined} marked={false} query={query} selected={chatShown || heldShown ? shownId : undefined} now={now} projects={projects} onOpen={open} onRemove={remove} onMove={move} onDelete={deleteSession} roomPart={partOf} rooms={roomIds} side />}
       </Sidebar>
       {finding && (
-        <SearchPalette sessions={sessions} projects={projects} rooms={rooms} agents={choices} onAgent={newSession} now={now} onClose={() => setFinding(false)} onSession={open}
+        <SearchPalette sessions={sessions} projects={projects} rooms={rooms} agents={choices} onAgent={(id) => newSession(id)} now={now} onClose={() => setFinding(false)} onSession={open}
           onProject={(id) => { pick(id); overview(); homeView(); }}
           onRoom={(id) => { const r = rooms.find((o) => o.id === id); if (r) { setScopeId(r.id); openRoom(r); } }} />
       )}
@@ -748,7 +807,7 @@ export function Manager() {
         {channelShown && shownRoom && (
           <ChatViewContext.Provider value={settings?.chatView ?? NO_CHAT_VIEW}><RoomChannel key={shownRoom.id} room={shownRoom} board={boards[shownRoom.id]} rows={rows} agents={agents} runs={runs} moderatorRow={moderatorKey(shownRoom.id)} polling={polls[shownRoom.id] ?? 0}
             cards={rowCards} onAnswer={answerRow} onOpenRow={show} onStopRow={stopRow}
-            onSay={(text, voted) => sayInRoom(shownRoom, text, voted)} threads={threadsOpen} onThreads={setThreadsOpen}
+            onSay={(text, voted) => sayInRoom(shownRoom, text, voted)} first={roomFirst?.roomId === shownRoom.id ? roomFirst.text : undefined} onFirst={() => setRoomFirst(undefined)} threads={threadsOpen} onThreads={setThreadsOpen}
             onModeratorChat={() => pickRoomView(shownRoom.id, 'conversation')} onNewConversation={() => setStartingOver(shownRoom.id)} /></ChatViewContext.Provider>
         )}
         {boardShown && <BoardPane room={shownRoom} board={boards[shownRoom.id]} rows={rows} agents={agents} cards={rowCards} view={viewOf(roomViews, shownRoom.id)} onAnswer={answerRow} onClose={() => pickRoomView(shownRoom.id, 'channel')} onOpenRow={show} onStopRow={stopRow} />}
@@ -791,15 +850,15 @@ export function Manager() {
             agents={choices} projects={projects} disabledTools={settings?.disabledTools ?? []} onOpenSession={openConversation} />
         )}
         {pageShown && page === 'home' && (
-          <>
+          <SettingsContext.Provider value={settingsValue}>
           {scope && (
-            <ProjectPage project={scope} sessions={listed} now={now} agents={choices} agentId={scope.agentId && choices.some((a) => a.id === scope.agentId) ? scope.agentId : DEFAULT_AGENT_ID}
+            <ProjectPage key={scope.id} project={scope} sessions={listed} now={now} agents={choices} profiles={agents} agentId={scope.agentId && choices.some((a) => a.id === scope.agentId) ? scope.agentId : DEFAULT_AGENT_ID}
               memory={memoryOf(memoryItems, scope.id)} cards={rowCards} onAnswer={answerRow} onStart={startIn} onOpen={open}
               onEdit={() => setEditing(scope.id)} projects={projects} />
           )}
-          {!scope && <Overview sessions={listed} now={now} onOpen={open}
+          {!scope && <Overview sessions={listed} now={now} onOpen={open} agents={choices} profiles={agents} projects={projects} onStart={startFromHome} focusBox={boxAsked} onBoxFocused={() => setBoxAsked(false)}
             cards={rowCards} onAnswer={answerRow} rooms={rooms} boards={boards} onRoom={(r) => { setScopeId(r.id); openRoom(r); }} />}
-          </>
+          </SettingsContext.Provider>
         )}
         {!formShown && heldShown && <HeldPane conversationId={heldShown} holder={heldBy ?? 'chat'} />}
         {rows.filter((row) => !row.stopped).map((row) => (

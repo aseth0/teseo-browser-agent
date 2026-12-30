@@ -28,7 +28,7 @@ import { PANEL_TAB, type PageTarget } from './usePageTarget';
 import { useWatchContinuation } from './WatchesMenu';
 import { useScriptContinuation } from './ScriptsMenu';
 import { useGivenPageReady, useManagerSays, userSpoke } from './manager-chat';
-import { MANAGER, MANAGER_AGENT, MANAGER_PANEL_ROW, MANAGER_TASK } from '../../ui/floating-frame';
+import { MANAGER, MANAGER_AGENT, MANAGER_CHILD, MANAGER_PANEL_ROW, MANAGER_ROOM, MANAGER_TASK } from '../../ui/floating-frame';
 import { chatProject } from './chat-project';
 
 // The chat floating on a page, showing the pinned conversation (sidepanel/floating): every run of it
@@ -91,6 +91,10 @@ export function useSendPipeline({ agent, page, queued, runGate, provider, model,
     // on it from then on (background/agent-run).
     ...(noPage() && { ownTab: true }),
   });
+  // The first message the user writes in a chat of their own: the model names the conversation. Not in a room's or its
+  // tasks' chats, nor in one an agent started; what else begins one (a page widget's action) does not ask for it.
+  const ownChat = !aside && !temporary && !MANAGER_CHILD && !MANAGER_ROOM && MANAGER_TASK === undefined;
+  const titled = (before: Message[]) => (ownChat && !before.length ? { wantsTitle: true } : {});
   const noPage = () => page.tabId === undefined && (MANAGER || !!page.unassigned);
   // Why the page does not go with a message, if it does not.
   const pageSkipped = () => (page.unassigned && page.tabId === undefined ? 'none' as const : noPage() ? undefined : !includePage ? 'off' : page.access !== 'ok' ? 'unreadable' : undefined);
@@ -110,7 +114,8 @@ export function useSendPipeline({ agent, page, queued, runGate, provider, model,
   }, [aside, queued, busy, compaction.compacting, history.length, provider, model, profile?.id, page.tabId, sendQueued]);
   // A message that goes once idle: a tab watch set from this conversation was met; in the Agents Panel,
   // what the agent that started this chat gives it (agents/panel), in order.
-  const sendIdle = useStableCallback((message: string | SentText) => provider && sendToAgent(message, runOptions(provider), pageSkipped()));
+  // The first one a row the user started is given is theirs: written in the box that started it.
+  const sendIdle = useStableCallback((message: SentText) => provider && sendToAgent(message, { ...runOptions(provider), ...(message.from === undefined && titled(history)) }, pageSkipped()));
   const sendWatched = useStableCallback((message: SentText) => (provider ? claimed(() => sendToAgent(message, runOptions(provider), pageSkipped())) : false));
   const idle = !!provider && !!model && !busy && !compaction.compacting;
   const goesOn = idle && !aside && agent.conversationId !== PREVIEW_ID && !runGate?.autoOff;
@@ -160,7 +165,7 @@ export function useSendPipeline({ agent, page, queued, runGate, provider, model,
     }
     // Compacted just now: the turn's first phase (core/phases), measured here.
     const lead = sending !== before && !base ? compactionPhase(sending, compactStart) : undefined;
-    if (!sendToAgent(text, lead ? { ...options, lead: [lead] } : options, pageSkipped(), sending, images, attached)) {
+    if (!sendToAgent(text, { ...options, ...titled(sending), ...(lead && { lead: [lead] }) }, pageSkipped(), sending, images, attached)) {
       runGate?.unclaim();
       return 'refused';
     }

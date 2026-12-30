@@ -9,6 +9,8 @@ import type { AttachDefaults, AutoAttach, MatchAttach, Mentions, OnDemandMode, P
 
 // Switches that are on by default (no value yet).
 export const historyOn = (s: Settings) => s.history?.enabled ?? true;
+// Settings → History → Saving: the model names new conversations, while they are saved.
+export const modelTitlesOn = (s: Settings) => historyOn(s) && (s.history?.modelTitles ?? true);
 export const memoryOn = (s: Settings) => s.memory?.enabled ?? true;
 // Settings → Tools: the tools that create things offered once the model loads them (tools/load).
 // createOnDemand off wins: an older build that switched it off left onDemand as it was.

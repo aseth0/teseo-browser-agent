@@ -29,6 +29,9 @@ for (;;) {
 }
 ```
 
+When the model, once woken, finds something you should know, it can notify you outside the chat
+([`user.notify`](user-tools.md#telling-you-something-usernotify)).
+
 ## When the chat goes on by itself (wake)
 
 | Wake | The chat goes on |

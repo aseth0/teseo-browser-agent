@@ -21,7 +21,9 @@ import { useTemporary, type Temporary } from './useTemporary';
 import { floatOnPage, movePanel, NOT_SENT_ELSEWHERE, useFloatingConversation, useFloatingState, useMoveToPanel } from './floating';
 import type { RunGate } from './useSendPipeline';
 import { ANSWERING_ELSEWHERE, NO_TAB } from '../../widget/protocol';
-import { FLOATING, FULL, MANAGER, PREVIEW } from '../../ui/floating-frame';
+import { browser } from 'wxt/browser';
+import { MANAGER_SHOW } from '../../manager/protocol';
+import { FLOATING, FULL, MANAGER, MANAGER_ROOM, PREVIEW } from '../../ui/floating-frame';
 import { WINDOW_PANEL, useChatPage, type PageTarget } from './usePageTarget';
 import { useSettings } from '../../ui/useSettings';
 import { SettingsContext, useSettingsContext } from '../../ui/settings-context';
@@ -109,12 +111,15 @@ function LiveChat(props: { overlay: Overlay; onCloseOverlay: () => void; onOpenM
     noteRevision(conv); // as loaded: a later save checked against it goes over it only (history/store `checked`)
     openWithAgent(agent, conv, settings, update);
   };
-  const openSaved = (id: string) =>
-    void heldConversations().then(async (held) => {
-      if (heldElsewhere(held, id, agent.conversationId)) return; // open in another chat: it goes on there
-      const conv = await loadConversation(id);
-      if (conv) openConversation(conv);
-    });
+  const openHere = async (id: string): Promise<void> => {
+    if (heldElsewhere(await heldConversations(), id, agent.conversationId)) return; // open in another chat: it goes on there
+    const conv = await loadConversation(id);
+    if (conv) openConversation(conv);
+  };
+  const openSaved = (id: string) => void openHere(id);
+  // From the empty chat's recent sessions. In the Agents Panel each session has its own row, whose agent and tab
+  // are not this chat's: the page opens it, as one asked for from outside (manager/protocol MANAGER_SHOW).
+  const openRecent = (id: string) => (MANAGER ? browser.storage.session.set({ [MANAGER_SHOW]: { conversationId: id, at: Date.now() } }) : openHere(id));
   // In the Agents Panel, the saved conversation its row goes on with, with the row's agent.
   useManagerConversation((conv) => {
     temporary.off();
@@ -142,7 +147,7 @@ function LiveChat(props: { overlay: Overlay; onCloseOverlay: () => void; onOpenM
       )}
       {moveFailed && <div className="temporary-note error-text" role="alert">{moveFailed}</div>}
       {unsaved && <div className="temporary-note error-text" role="alert">{unsaved}</div>}
-      <Chat agent={agent} page={page} queued={queued} toWrite={toWrite} runGate={FLOATING ? runGate : undefined} onOpenMemory={props.onOpenMemory} temporary={temporary.on || !saving} topbar={props.topbar.record} autoInjectTo={props.topbar.autoInject} startedTo={props.topbar.started} voice={CHROME.voice} />
+      <Chat agent={agent} page={page} queued={queued} toWrite={toWrite} runGate={FLOATING ? runGate : undefined} onOpenMemory={props.onOpenMemory} temporary={temporary.on || !saving} topbar={props.topbar.record} autoInjectTo={props.topbar.autoInject} startedTo={props.topbar.started} voice={CHROME.voice} onOpenRecent={MANAGER_ROOM ? undefined : openRecent} />
       {props.overlay === 'bookmarks' && <BookmarksPanel page={page} onClose={props.onCloseOverlay} />}
       {props.overlay === 'memory' && <MemoryPanel agentId={settings.activeAgentId} url={page.url} onClose={props.onCloseOverlay} />}
       {props.overlay === 'history' && (

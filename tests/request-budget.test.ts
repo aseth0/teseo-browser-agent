@@ -31,7 +31,7 @@ const { estimateRequest } = await import('../src/context/usage');
 const { DEFAULT_SYSTEM_PROMPT } = await import('../src/storage/settings-types');
 type ToolInfo = import('../src/core/protocol').ToolInfo;
 
-const MAX_TOOLS = 7300; // estimated tokens; ~6.1k on 0.72, ~6.63k with chat.compact_turn, ~6.75k with user.plan's goal and detail, ~6.94k with browser.type's edits and browser.read_page on a field, ~7.14k with browser.navigate and the web tools saying what each does to the user's tabs and when to use it, ~7.22k with browser.navigate opening new tabs and browser.switch_to_tab moving the agent
+const MAX_TOOLS = 7600; // estimated tokens; ~6.1k on 0.72, ~6.63k with chat.compact_turn, ~6.75k with user.plan's goal and detail, ~6.94k with browser.type's edits and browser.read_page on a field, ~7.14k with browser.navigate and the web tools saying what each does to the user's tabs and when to use it, ~7.22k with browser.navigate opening new tabs and browser.switch_to_tab moving the agent, ~7.42k with user.notify
 const MAX_SYSTEM = 1350; // ~1.2k (system.page says what a ref names, for how long), ~1.28k with the open page being the user's, ~1.32k with browser.navigate opening new tabs and browser.switch_to_tab
 
 it('keeps the first request of a new profile small', async () => {

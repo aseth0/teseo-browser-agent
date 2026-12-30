@@ -2,12 +2,14 @@
 // of the last time the page was open come back stopped (manager/saved): no chat until one is resumed.
 // A row the agent of another started (agents/panel) goes under that one, and is given its task and
 // messages: handed to its chat once that chat is there, and counted, to know when it has read them all.
-import type { ManagerStatus, PanelMessage, PanelRow } from './protocol';
+import { DEFAULT_AGENT_ID } from '../agents/builtins';
+import type { ChosenModel, ManagerStatus, PanelMessage, PanelRow } from './protocol';
 
 export interface Row {
   key: string;
   tabId?: number; // the tab its agent works on (none: no page yet, an agent started with none, until it opens a tab of its own)
   agentId?: string; // chosen when it was made (none: Default)
+  model?: ChosenModel; // chosen when it was made (none: its agent's, or the settings')
   conversationId?: string; // the saved conversation it went on with (none: a new one)
   status?: ManagerStatus; // the latest its chat told
   removing?: boolean; // asked to stop, to go once it has
@@ -31,7 +33,7 @@ export interface Rows {
 }
 
 export type RowsAction =
-  | { type: 'add'; row: Pick<Row, 'key' | 'tabId' | 'agentId' | 'conversationId' | 'agentName' | 'title' | 'parent' | 'parentName' | 'callId' | 'pending' | 'projectId' | 'roomId' | 'task'> }
+  | { type: 'add'; row: Pick<Row, 'key' | 'tabId' | 'agentId' | 'model' | 'conversationId' | 'agentName' | 'title' | 'parent' | 'parentName' | 'callId' | 'pending' | 'projectId' | 'roomId' | 'task'> }
   | { type: 'give'; key: string; message: PanelMessage } // a message for its chat
   | { type: 'handed'; key: string; count: number } // that many of those given went to its chat
   | { type: 'select'; key: string }
@@ -154,6 +156,17 @@ export function panelRowOf(row: Row): PanelRow {
 // A row started by another that goes on by itself no further: it answered, failed, or waits for the user.
 // What a notice tells (manager/notices), and with a stopped one what agent.wait stops waiting for.
 export const isSettled = (r: PanelRow) => r.state === 'done' || r.state === 'failed' || r.state === 'waiting';
+
+// The row of a session the user starts, with no page: as an agent started by another, it opens a tab of its own
+// only when a page tool needs one. `projectId`: in that project (none: plain). `first`: its first message,
+// sent once its chat is there (as one an agent of the panel gives: MANAGER_SAY).
+export const newSessionRow = (key: string, { agentId, projectId, first, model }: { agentId?: string; projectId?: string; first?: string; model?: ChosenModel }): Row => ({
+  key,
+  ...(projectId && { projectId }),
+  ...(agentId && agentId !== DEFAULT_AGENT_ID && { agentId }),
+  ...(model && { model }),
+  ...(first && { pending: [{ text: first, shown: first }] }),
+});
 
 // The tabs live rows work on: a new or resumed one takes another.
 // Started by an agent, by a room for one of its tasks, or in a project or a room (its sessions and its

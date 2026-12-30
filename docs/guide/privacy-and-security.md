@@ -33,8 +33,8 @@ that confirmation, and never from another conversation.
 
 ## What the model sees
 
-- With each message: the page block (URL, title, selection, visible elements), and what **Settings →
-  Auto-inject** adds. Turn the page off with the **Page** button, or leave things out with the ✨ menu.
+- With each message: the page block (URL, the tab's id, title, selection, visible elements), and what
+  **Settings → Auto-inject** adds. Turn the page off with the **Page** button, or leave things out with the ✨ menu.
 - When you send from the side panel while on another tab than the chat's: that tab's id, title and URL.
 - At the end of each message: when you wrote it, with your time zone (**Settings → About you → Date & time**,
   each part can be switched off; [Date & time](prompt.md#date--time)).
@@ -76,7 +76,7 @@ The extension asks the browser for what its features need (`wxt.config.ts` says 
 | `offscreen` | The document that holds a tab's audio while it is captured, and plays what is [read aloud](speak.md) |
 | `tts` | The system's voice [reads aloud](speak.md) when you have no voice profile: the voices the operating system and the browser offer, with no provider of yours |
 | `tabCapture` | [A tab's audio](tab-audio.md), only the tab you ask for, after you click the extension's icon or use its shortcut |
-| `alarms`, `notifications` | A [tab watch](tab-watches.md) ends on time while the extension sleeps, and tells you; [what waits for you](chat.md#when-the-agent-waits-for-you) while the chat is not in view tells you (Settings → Alerts) |
+| `alarms`, `notifications` | A [tab watch](tab-watches.md) ends on time while the extension sleeps, and tells you; [what waits for you](chat.md#when-the-agent-waits-for-you) while the chat is not in view tells you (Settings → Alerts); the model [notifies you](user-tools.md#telling-you-something-usernotify) |
 | `debugger` | The [DevTools engine](devtools-engine.md) and recording through DevTools, only while **Settings → Chromium DevTools** is on. Required, since the browser does not allow it to be optional |
 | `favicon` | The tabs' icons in the tab picker, from the browser's own cache: the site is not asked for them |
 | Hosts `api.openai.com`, `api.groq.com`, `openrouter.ai` | The cloud providers of the presets, granted at install |

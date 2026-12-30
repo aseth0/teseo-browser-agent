@@ -1,5 +1,6 @@
 // Site policies, turns, actions answered in their card, agents and sub-agents.
 import { HOST, setSecret, stored, storedSecret, T, waitFor } from '../lib.mjs';
+import { mock } from '../mock/state.mjs';
 import { chooseAgent, chosenAgent, editedSkillSaved, editSkillOnCard, toolCount } from './helpers.mjs';
 import { ACTIONS, AFTER, AGENT_PROFILES, BEFORE, CARD, EXPECT, MESSAGES, MODEL_OF, REJECT, RUN, SITE_POLICIES, TEMPLATES, TURNS, WORD_BLACKLIST } from './tables.mjs';
 
@@ -247,10 +248,10 @@ AFTER.agent = async (page) => {
   // Folded blocks render their content once opened: open them, again for the nested ones.
   await waitFor(async () => {
     await page.evaluate(() => document.querySelectorAll('details').forEach((d) => (d.open = true)));
-    return /Agent: jira\s+Keys look like INC-1\./.test(await page.locator('#root').innerText());
+    return /Agent: jira\s+You are jira, one of the user's agents\.[^\n]*\s+Keys look like INC-1\./.test(await page.locator('#root').innerText());
   }, T.medium);
   const layers = await page.locator('#root').innerText();
-  const agentShown = /Agent: jira\s+Keys look like INC-1\./.test(layers); // the heading is drawn, without its ##
+  const agentShown = /Agent: jira\s+You are jira, one of the user's agents\.[^\n]*\s+Keys look like INC-1\./.test(layers); // the heading is drawn, without its ##
   if (!agentShown || layers.includes('create-custom-tool')) throw new Error(`Layers: agent ${agentShown}, Browser's skills ${layers.includes('create-custom-tool')}`);
   // Settings → Agents: listed, and a new one made with a tool and a site.
   const options = await page.context().newPage();
@@ -289,6 +290,9 @@ MESSAGES['word-blacklist'] = 'Search the shop for Acme Labs';
 REJECT['word-blacklist'] = /CLIENT_A/;
 // The tool typed the real term into the page; the page bar says it is on.
 AFTER['word-blacklist'] = async (page) => {
+  // The request for the conversation's title goes masked too.
+  const asked = JSON.stringify(mock.titles);
+  if (mock.titles.length !== 1 || asked.includes('Acme') || !asked.includes('CLIENT_A')) throw new Error(`title request: ${asked.slice(0, 400)}`);
   if (!(await page.locator('.pagebar').getByText('Word blacklist', { exact: true }).count())) throw new Error('no word blacklist chip');
   // Your message's shield pill says what was replaced, and where.
   const pill = page.locator('.msg-actions.user .msg-auto-pill').filter({ has: page.locator('.chat-icon') }).last();

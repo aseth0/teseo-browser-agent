@@ -47,7 +47,7 @@ export function agentActions(store: ReturnType<typeof createAgentStore>, { post,
     const at = history.indexOf(from);
     if (at < 0) return false;
     // Its chapter stays: the message is the same one, sent again.
-    return run([...history.slice(0, at), { role: 'user', parts: from.parts.filter((p) => !(p.type === 'text' && p.context && !attachedByYou(p.source))), ...(chapterOf(from) && { chapter: chapterOf(from) }) }], opts);
+    return run([...history.slice(0, at), { role: 'user', parts: from.parts.filter((p) => !(p.type === 'text' && p.context && !attachedByYou(p.source))), ...(chapterOf(from) && { chapter: chapterOf(from) }), ...(opts.agentId && { agent: opts.agentId }) }], opts);
   };
   // A chapter started at one of the messages, its title changed, or taken away (`title` undefined):
   // the chat's only (ui/chat/chapters). Also while a turn runs: the messages already in the history

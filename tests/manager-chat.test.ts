@@ -9,7 +9,7 @@ import { fakeBrowser, fakeStorage } from './fakes/browser';
 // The chat in the agent manager's page (sidepanel.html?tab=…&manager): what it leaves out, and what
 // it keeps to itself. The mode is read when used, so a test can be the side panel instead.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const mode: { manager: boolean; child: boolean; room?: string } = { manager: true, child: false };
+const mode: { manager: boolean; child: boolean; room?: string; model?: { providerId: string; model: string } } = { manager: true, child: false };
 vi.mock('../src/ui/floating-frame', () => ({
   FLOATING: false,
   get MANAGER() {
@@ -23,6 +23,9 @@ vi.mock('../src/ui/floating-frame', () => ({
     return mode.room;
   },
   MANAGER_AGENT: 'a1',
+  get MANAGER_MODEL() {
+    return mode.model;
+  },
   MANAGER_PANEL_ROW: undefined,
   FULL: false,
   PREVIEW: false,
@@ -32,6 +35,7 @@ vi.mock('../src/ui/floating-frame', () => ({
 const storage = fakeStorage();
 vi.mock('wxt/browser', () => ({ browser: fakeBrowser(storage) }));
 const listConversations = vi.fn(async () => [{ id: 'c1', updatedAt: Date.now(), history: [], agentId: 'a1' }]);
+vi.mock('../src/ui/useShowsConversation', () => ({ useShowsConversation: () => undefined })); // tests/shows-conversation
 vi.mock('../src/history/store', async (real) => ({
   ...(await real<typeof import('../src/history/store')>()),
   listConversations,
@@ -166,6 +170,30 @@ describe('a manager chat keeps its agent and model', async () => {
     await act(async () => seen.update!({ includePage: false }));
     expect(applied().at(-1)).toEqual({ ...base, includePage: false });
     act(() => root.unmount());
+  });
+});
+
+describe('a manager chat made with a model', async () => {
+  const { ManagerScope, OwnModelContext } = await import('../src/entrypoints/sidepanel/manager-chat');
+  const { SettingsContext, useSettingsContext } = await import('../src/ui/settings-context');
+  const { useContext } = await import('react');
+  it('starts with it, until another agent is chosen', async () => {
+    mode.model = { providerId: 'p', model: 'large' };
+    let model: unknown;
+    let update!: (c: Partial<Settings>) => void;
+    const Probe = () => {
+      update = useSettingsContext().update;
+      model = useContext(OwnModelContext)?.model;
+      return null;
+    };
+    const value = { settings: { providers: [] } as unknown as Settings, update: () => undefined, save: async () => undefined };
+    const root = createRoot(document.createElement('div'));
+    await act(async () => root.render(createElement(SettingsContext.Provider, { value }, createElement(ManagerScope, null, createElement(Probe)))));
+    expect(model).toEqual({ providerId: 'p', model: 'large' });
+    await act(async () => update({ activeAgentId: 'b2' }));
+    expect(model).toBeUndefined();
+    act(() => root.unmount());
+    mode.model = undefined;
   });
 });
 

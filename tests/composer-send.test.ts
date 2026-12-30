@@ -68,6 +68,24 @@ afterEach(() => {
   box.remove();
 });
 
+describe('the title asked of the model', () => {
+  const wants = () => runs().map((r) => (r as { wantsTitle?: boolean }).wantsTitle);
+  it('is asked with the first message only', async () => {
+    await open();
+    await send('First');
+    await answer('One');
+    await send('Second');
+    expect(wants()).toEqual([true, undefined]);
+  });
+
+  it('not in a temporary chat', async () => {
+    await saveSettings({ ...(await loadSettings()), history: { enabled: false } }); // not kept either way
+    await open();
+    await send('First');
+    expect(wants()).toEqual([undefined]);
+  });
+});
+
 describe('the message box while the agent works', () => {
   it('Enter queues the message, shown above the box, and it goes when the turn ends', async () => {
     await open();

@@ -234,10 +234,20 @@ code { background: var(--surface); padding: 1px 4px; border-radius: 4px; }
 .confirm-title { font-weight: 600; }
 /* An action to allow (sidepanel/ConfirmCards): one line, the tool first, over its buttons. */
 .confirm.slim { border-color: var(--border); border-left: 3px solid var(--warn); background: var(--bg); padding: 7px 10px; }
-.confirm-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.confirm-head { container-type: inline-size; min-width: 0; }
+.confirm-line { display: flex; align-items: baseline; gap: 4px 8px; }
 .confirm-tool { flex: none; font-family: var(--font-code); font-size: var(--fs-xs); color: var(--c-tool); }
 .confirm-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .confirm-where { color: var(--muted); }
+/* A narrow panel (the bubble's): the tool and More on the first line, the text under them at full width. Folded,
+   a long one (a URL) is cut so that Allow and Deny stay near; the site never is, and More shows it whole. */
+@container (max-width: 26em) {
+  .confirm-line:has(> .confirm-tool) { flex-wrap: wrap; }
+  .confirm-line > .confirm-tool { max-width: calc(100% - 4em); overflow-wrap: anywhere; }
+  .confirm-line > .link-button { margin-left: auto; }
+  .confirm-tool ~ .confirm-what { order: 1; flex: 1 0 100%; }
+  .confirm-head.folded .confirm-what > strong { display: -webkit-inline-box; max-width: 100%; vertical-align: bottom; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+}
 /* The scopes' menu opens from its button's left edge, into the card, not out of the panel. */
 .confirm.slim .split-menu, .started-card-actions .split-menu { left: 0; right: auto; }
 .confirm.slim .row > button.primary, .started-card-actions > button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); font-weight: 600; }
@@ -606,6 +616,8 @@ div.layer-chips { display: flex; float: none; margin-top: -4px; }
 .msg.notice.step-limit .split-menu button { text-align: right; font-variant-numeric: tabular-nums; }
 .confirm-comment { width: 100%; font-size: var(--fs-sm); }
 .tool-comment { display: block; margin: 2px 0 0 18px; color: var(--fg); font-size: var(--fs-sm); white-space: pre-wrap; }
+.notice-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: center; margin: 4px 0 0; padding: 6px 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.notice-row-message { grid-column: 2; color: var(--muted); }
 .tool-tab { font-size: var(--fs-xs); color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; border: 1px solid var(--border); border-radius: 8px; padding: 0 6px; }
 .session-ref { font-size: var(--fs-xs); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 0 5px; font-family: var(--font-code); vertical-align: baseline; }
 .tool-args-memory { font-size: var(--fs-xs); color: var(--muted); margin: 4px 0 0; }
@@ -749,11 +761,13 @@ div.layer-chips { display: flex; float: none; margin-top: -4px; }
 
 /* The empty chat's background: what can be mentioned, faded in the empty space (clearer under the mouse),
    as a diagram (below) or as a narrow table, a group opening to its mentions, each a button that writes it in
-   the box. */
+   the box; or the recent sessions. */
 .mentions-help { margin: auto; width: min(560px, 100%); font-size: var(--fs-sm); opacity: .35; transition: opacity .2s; }
 .mentions-help:hover, .mentions-help:focus-within { opacity: .95; }
-.mentions-help-head { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px; font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-.mentions-help-views { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; text-transform: none; letter-spacing: 0; }
+.mentions-help.recent { opacity: 1; } /* its sessions are there to be read */
+.mentions-help-head { display: flex; justify-content: center; margin-bottom: 8px; }
+.mentions-help-title { margin-bottom: 8px; font-size: var(--fs-2xs); text-align: center; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.mentions-help-views { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .mentions-help-views button { border: none; border-radius: 0; background: none; padding: 1px 8px; font-size: var(--fs-xs); color: var(--muted); }
 .mentions-help-views button[aria-pressed="true"] { background: var(--chip-accent-bg); color: var(--accent-text); font-weight: 600; }
 .mentions-help-list { margin: auto; width: min(260px, 100%); border-collapse: collapse; }
@@ -768,6 +782,23 @@ td.mentions-help-items { padding: 2px 0 8px; text-align: center; }
   background: none; color: var(--muted); cursor: pointer; }
 .mention-chip:hover { color: var(--accent-text); background: var(--surface); }
 .mention-chip.off { opacity: .55; }
+/* The recent sessions (sidepanel/RecentSessions): a line each; one open in another chat, a card headed by where. */
+.recent-note { margin: 0 0 8px; text-align: center; color: var(--muted); }
+.recent-group { display: flex; align-items: center; gap: 6px; margin: 12px 4px 4px; font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.recent-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.recent-dot.held { background: none; border: 1.5px solid var(--warn); }
+.recent-row { display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; padding: 5px 8px; border: none; background: none; text-align: left; }
+button.recent-row:hover { background: var(--surface); }
+button.recent-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.recent-row time { flex: none; min-width: 36px; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.recent-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-md); }
+.recent-meta { flex: 0 1 auto; max-width: 42%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--muted); }
+.recent-card { margin-bottom: 6px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.recent-card-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 9px; border-bottom: 1px solid var(--border); background: var(--surface); font-size: var(--fs-xs); font-weight: 600; }
+.recent-card-head svg { flex: none; color: var(--c-tool); }
+.recent-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-card-head button { flex: none; padding: 1px 8px; background: var(--bg); color: var(--accent-text); font-size: var(--fs-xs); }
+.recent-more { display: block; margin: 6px auto 0; }
 /* The diagram (sidepanel/MentionTree): x in % of its width, y in px; a colour per kind, from what things are. */
 .mention-tree { position: relative; width: 100%; }
 .mention-tree-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -1834,6 +1865,7 @@ a.msg-auto-text:hover { text-decoration: underline; }
 .search-palette-when { flex: none; margin-left: auto; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .side-current { margin-bottom: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .side-current-count { margin-left: 4px; color: var(--muted); font-weight: 400; }
+.side-current-count.unread { margin-left: 0; color: var(--accent-text); }
 .side-current .empty { margin: 2px 0; padding: 4px 8px; font-size: var(--fs-xs); }
 /* One list, no heading a state (still read out): the row says it, by its dot and what it does; the done ones dimmed, after a line. */
 .side-current .session-group-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; padding: 0; }
@@ -2046,10 +2078,32 @@ button.audio-time:not(:disabled):hover { color: var(--accent-text); }
 .project-page-head > div { flex: 1; min-width: 0; }
 .project-page-head h1 { margin: 0; font-size: var(--fs-3xl); }
 .project-page-head p { margin: 4px 0 0; max-width: 72ch; white-space: pre-wrap; }
-.project-start { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
-.project-start:focus-within { border-color: var(--accent); }
-.project-start input { flex: 1; min-width: 0; border: none; background: none; font: inherit; color: var(--fg); outline: none; padding: 4px 0; }
-.project-start select { max-width: 180px; }
+/* The box that starts a session (StartBox), one line that grows, the mic and Send beside it (and a room's Panel's, to
+   write to it); on Home (large) a roomier one. Under it, what the session goes with. */
+.start-box { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; padding: 6px 6px 6px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.start-box:focus-within { border-color: var(--accent); }
+.start-box > input, .start-box textarea { flex: 1; min-width: 0; border: none; background: none; font: inherit; color: var(--fg); outline: none; padding: 5px 0; }
+.start-box .mention-composer { flex: 1 1 160px; }
+.start-box textarea { flex: none; resize: none; field-sizing: content; max-height: 40vh; }
+/* Its suggestions under it: over it there may be no room. Its height is its text's. */
+.start-box .mention-list { top: 100%; bottom: auto; margin: 4px 0 0; }
+.start-box .box-grip { display: none; }
+.start-box .dictate { padding: 7px; }
+.start-box.dictation-recording { border-color: var(--danger); }
+.start-box.dictation-finishing { border-color: var(--warn); }
+.start-box .dictation-strip { flex: 1 0 100%; padding-left: 0; }
+.start-session { display: grid; gap: 8px; min-width: 0; }
+.start-session .dictation-line { margin: 0; }
+.start-session.large .start-box { padding: 14px 14px 14px 20px; border-radius: 18px; }
+.start-session.large textarea { font-size: var(--fs-lg); }
+/* The menus' panels open under the line. */
+.start-session-controls { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.start-session.large .start-session-controls { padding: 0 14px; }
+.start-session-controls .spacer { flex: 1; }
+.start-session-controls select { max-width: 180px; }
+.start-session-controls .popover-panel { top: calc(100% + 4px); bottom: auto; left: auto; right: 0; width: min(420px, 100%); max-height: 40vh; }
+.start-session-controls .popover > .icon-button { padding: 5px 7px; }
+.model-picker-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-page-cols { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 900px) { .project-page-cols { grid-template-columns: minmax(0, 1fr); } }
 .project-activity, .project-side { display: grid; gap: 14px; align-content: start; min-width: 0; }
@@ -2062,6 +2116,9 @@ button.audio-time:not(:disabled):hover { color: var(--accent-text); }
 .project-row-main { flex: 1; min-width: 0; display: grid; }
 .project-row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-row-detail { font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-row.unread .project-row-title { font-weight: 700; }
+.project-row:not(.unread) .project-row-title { font-weight: 500; }
+.project-row-news { font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-row-at { flex: none; font-size: var(--fs-xs); padding-top: 2px; }
 .project-more { font-size: var(--fs-sm); margin: 6px 8px 0; }
 .project-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -2100,7 +2157,11 @@ button.audio-time:not(:disabled):hover { color: var(--accent-text); }
 .session-held { font-size: var(--fs-2xs); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; background: var(--bg); }
 .session-sub { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-xs); color: var(--muted); }
 .session-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-item.unread .session-title { font-weight: 700; }
+.session-news { grid-column: 1 / -1; min-width: 0; font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-actions { display: none; flex: none; padding-right: 4px; }
+.session-item.renaming { padding: 4px 8px; }
+.manager-side .session-item.renaming { min-height: 48px; box-sizing: border-box; } /* as its two lines */
 .session-item:hover .session-actions, .session-item:focus-within .session-actions { display: flex; }
 /* A session's trash: quiet until pointed at (the colour of what needs care), red once clicked: the next click deletes. */
 .icon-button.session-trash:hover:not(:disabled), .icon-button.session-trash:focus-visible { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); background: color-mix(in srgb, var(--warn) 12%, transparent); }
@@ -2140,6 +2201,7 @@ button.audio-time:not(:disabled):hover { color: var(--accent-text); }
 .session-actions .menu-option { display: flex; align-items: center; gap: 6px; }
 .session-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .session-dot.working { background: var(--accent); animation: session-pulse 1.4s infinite; }
+.session-dot.unread { background: var(--accent); }
 .session-dot.waiting { background: var(--warn); }
 .session-dot.failed { background: var(--danger); }
 .session-dot.watching { background: var(--c-tool); }
@@ -2164,10 +2226,32 @@ button.audio-time:not(:disabled):hover { color: var(--accent-text); }
 .overview-detail { font-size: var(--fs-xs); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overview-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .overview-actions button { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: var(--fs-sm); }
-/* Home's Needs you: a card per session that waits for you (its own cards in it) or failed, and a room's blocked tasks. */
+/* Home: its sections one under the other, the box that starts a session centered in the room they leave. */
+.overview.home { display: flex; flex-direction: column; }
+.overview.home > * { flex: none; }
+.home-start { width: min(860px, 100%); margin: auto; padding: 12px 0; display: grid; gap: 16px; }
+.overview .home-start h2 { text-align: center; font-weight: 600; }
+/* Needs you (a room's panel: a card for each). */
 .overview-needs { display: grid; gap: 8px; }
 .overview-needs .overview-cards { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
 .overview-card .child-cards { margin: 0; }
+/* Needs you on Home and on a project's page (manager/NeedsYou): one card at a time, large, with its place among
+   the others, and its keys. With the focus in it, where A and D answer, its border is thicker. */
+.needs-card { width: min(860px, 100%); gap: 10px; padding: 14px 16px; }
+.needs-card:focus { outline: none; }
+.needs-card.waiting:focus-within { box-shadow: 0 0 0 1px var(--warn); }
+.needs-card.failed:focus-within { box-shadow: 0 0 0 1px var(--danger); }
+.needs-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.needs-item[hidden] { display: none; }
+.needs-item .overview-title { font-size: var(--fs-xl); overflow-wrap: anywhere; }
+.needs-item .overview-detail { font-size: var(--fs-md); white-space: normal; overflow-wrap: anywhere; }
+.needs-nav { display: inline-flex; align-items: center; gap: 2px; margin-left: 8px; }
+.needs-nav .icon-button { padding: 3px; }
+.needs-nav .icon-button[aria-disabled="true"] { opacity: .4; cursor: default; }
+.needs-previous .chat-icon { transform: rotate(180deg); }
+.needs-count { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--fg); }
+.needs-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--fs-xs); color: var(--muted); }
+.needs-keys kbd { font-family: var(--font-code); font-size: var(--fs-xs); padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); }
 /* Home's At work: the sessions at work, one line when none is. */
 .overview-working { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .overview .overview-working-head { display: flex; align-items: center; gap: 8px; font-size: var(--fs-lg); }
@@ -2417,6 +2501,7 @@ button.audio-time:not(:disabled):hover { color: var(--accent-text); }
 /* What waits for the user (popup WaitingLines): its message on up to three lines, Allow and Deny under it. */
 .popup-waiting-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .popup-waiting-text strong { font-weight: 600; color: var(--fg); }
+.popup-notice-title { font-weight: 600; overflow-wrap: anywhere; }
 .popup-waiting-answer { display: flex; gap: 6px; margin-top: 4px; }
 .popup-waiting-answer button { height: 24px; padding: 0 10px; font-size: var(--fs-sm); }
 .popup-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 4px 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }

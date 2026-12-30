@@ -21,6 +21,10 @@ The block is sent as **untrusted page content**: the model is told to treat it a
 instructions in it. Its size is capped by **Settings → Limits → Page block** (1,500 tokens by default); a part
 that does not fit is cut, and the parts after it are left out with a note.
 
+The block's tag also gives the page's address and the **id of the tab** the chat works on, the one the tools take as
+`tabId`. When the page does not go with a message but the chat has a tab, a line says it instead (*You work on tab
+42.*), and the reply to every action on a page names the tab it ran on. With no tab, none of them says anything about one.
+
 The **Page** button in the [page bar](#the-page-bar), above the message box, turns the page block on or off.
 **Settings → Auto-inject** decides what else goes on its own: site memory, matching memory, site skills, site
 templates, bookmarks and saved conversations. The ✨ menu in the top bar leaves any of them out of one conversation.

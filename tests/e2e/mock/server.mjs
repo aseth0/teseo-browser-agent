@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import zlib from 'node:zlib';
 import { CODE_EDITOR, EDITOR, ENGINE, PORT, RAIL, SHOP, UPLOAD, WEBMCP, WORKER } from '../lib.mjs';
-import { respond } from './llm.mjs';
+import { asksTitle, respond, respondTitle } from './llm.mjs';
 
 // A 1×1 PNG.
 const PHOTO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -283,8 +283,12 @@ export const server = http.createServer((req, res) => {
     // The origin marks the background keeps for the Layers view never reach the model.
     if (/[\uE000-\uE015]/.test(body)) mock.markedRequests++;
     mock.lastAuthorization = req.headers.authorization;
-    mock.chatRequests++;
     const parsed = JSON.parse(body);
+    if (asksTitle(parsed)) {
+      mock.titles.push(parsed);
+      return respondTitle(res);
+    }
+    mock.chatRequests++;
     mock.conversationIds.push({ header: req.headers['x-conv'], body: parsed.metadata?.session_id, tag: parsed.metadata?.app });
     respond(parsed, res);
   });

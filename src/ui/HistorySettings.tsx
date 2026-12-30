@@ -71,6 +71,11 @@ export function HistorySection({ settings, onChange }: Props) {
           </select>
         </label>
         <Retention history={history} set={set} />
+        <label className="check">
+          <input type="checkbox" checked={history.modelTitles ?? true} disabled={!historyOn(settings)} onChange={(e) => set({ modelTitles: e.target.checked })} />
+          Name sessions with the model
+        </label>
+        <p className="hint">Sends one short extra request per conversation, with its first message, to the chat's model. Off, a session is named after its first message.</p>
       </div>
       <div className="row">
         <button onClick={() => void exportFile()} disabled={!count}>Export all (JSON)</button>

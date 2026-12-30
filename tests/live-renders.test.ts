@@ -13,12 +13,14 @@ let deliver!: (m: unknown) => void;
 const port = () => ({ postMessage: () => undefined, disconnect: () => undefined, onMessage: { addListener: (f: (m: unknown) => void) => (deliver = f) }, onDisconnect: { addListener: () => undefined } });
 const saved: { id: string; history: Message[] }[] = [];
 vi.mock('wxt/browser', () => ({ browser: { runtime: { connect: port } } }));
+vi.mock('../src/ui/useShowsConversation', () => ({ useShowsConversation: () => undefined })); // tests/shows-conversation
 vi.mock('../src/history/store', () => ({
   listConversations: async () => [],
   loadConversation: async () => undefined,
   saveConversation: async (c: { id: string; history: Message[] }) => void saved.push(c),
   onConversationsDeleted: () => () => undefined,
 }));
+vi.mock('../src/history/read-marks', () => ({ noteHappening: async () => undefined, markRead: async () => undefined, onReadMarksChanged: () => () => undefined }));
 vi.mock('../src/entrypoints/sidepanel/AgentPicker', () => ({ useActiveAgent: () => ({ agents: [], agent: undefined }) }));
 const { useAgent } = await import('../src/entrypoints/sidepanel/useAgent');
 const { useLive } = await import('../src/entrypoints/sidepanel/agent-store');

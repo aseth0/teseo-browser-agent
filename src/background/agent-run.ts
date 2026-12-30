@@ -3,8 +3,9 @@
 // your message, then the agent loop, its events sent to the panel as they come. Sub-agents
 // (agent.ask) run in background/sub-agent.
 import { browser } from 'wxt/browser';
-import { agentAllows, agentById, agentStore } from '../agents/profiles';
-import { isEmptyAgent } from '../agents/builtins';
+import { agentAllows, agentById, agentNameById, agentStore } from '../agents/profiles';
+import { agentChangeItem } from '../context/agent-change';
+import { DEFAULT_AGENT_NAME, isEmptyAgent } from '../agents/builtins';
 import { ASK_TOOL } from '../agents/ask';
 import { forcedToolChoice } from '../context/inline-mentions';
 import { excludedTools } from '../context/request';
@@ -52,6 +53,9 @@ import { templateStore } from '../templates/store';
 import { blacklistGate, wentMasked } from '../word-blacklist/gate';
 import { loadBlacklist } from '../word-blacklist/store';
 import { reachOrAsk } from '../providers/provider-access';
+import { nameConversation, titleWanted } from './session-title';
+import { typedIn } from '../history/store';
+import { createProvider } from '../providers/registry';
 import { learnFrom, loopOptions, prepareAgent, targetFor, type RunMessage, type RunScope } from './run-setup';
 import { settingsNow } from './settings';
 import { ownTabOf, runSubAgent, tabForOwn } from './sub-agent';
@@ -59,6 +63,7 @@ import { tabUrl, urlOfTab } from './tabs';
 import { workingTab } from './agent-tab';
 import type { ToolsFor } from './tool-catalog';
 import type { StartedAgents } from './started-agents';
+import { notingTab } from './job-tab';
 import type { JobIo, ScriptHost } from './scripts';
 
 // What a run with no chat goes with (a scheduled task's: background/scheduled): where its model's view of the
@@ -167,6 +172,9 @@ export async function runAgent(msg: RunMessage, { toolsFor, signal, send, questi
     }),
   };
 
+  // Beside the turn, which does not wait for it: its title, asked of the same model under the same word blacklist.
+  if (titleWanted(msg, settings, { away, room, bare })) void nameConversation({ provider: run.blacklist.provider(createProvider(cfg), cfg.id), model: msg.model, conversationId: run.conversationId, message: typedIn(msg.history) });
+
   const target = await targetFor(settings, cfg, msg.model, { tokens: msg.contextWindow, source: msg.contextWindowSource });
   const main = prepareAgent(run, agent, 1, target, history);
   const { seen, skills, templates, memory, registry } = main;
@@ -221,7 +229,10 @@ export async function runAgent(msg: RunMessage, { toolsFor, signal, send, questi
     if (changes.length) phases.under(preparing.id).add({ kind: 'context', label: 'Memory changed since', detail: `${changes.length} attached`, ms: 0 });
     // Last, when you wrote it (Settings → About you → Date & time): when the panel sent it, written once.
     const stamp = hasMessageTime(last) ? undefined : messageTimeItem(typeof msg.sentAt === 'number' ? msg.sentAt : Date.now(), seen.dateTime);
-    const items = [...changes, ...turn.items, ...(tools.item ? [tools.item] : []), ...(stamp ? [stamp] : [])];
+    // The chat's agent, another one than at your last message: said, so it does not take the answers above for its own.
+    const changed = room || isModerator(agent) ? undefined
+      : agentChangeItem(history, { ...(agent && { id: agent.id }), name: agent?.name ?? DEFAULT_AGENT_NAME }, (id) => (id === undefined ? DEFAULT_AGENT_NAME : agentNameById(agents, id)));
+    const items = [...changes, ...turn.items, ...(tools.item ? [tools.item] : []), ...(changed ? [changed] : []), ...(stamp ? [stamp] : [])];
     preparing.note(items.length ? `${items.length} attached` : 'nothing attached');
     if (items.length) {
       history = appendContext(history, items);
@@ -240,7 +251,7 @@ export async function runAgent(msg: RunMessage, { toolsFor, signal, send, questi
   const { conversationId } = msg;
   // A script that goes on in the background calls the tools as this turn does (its agent, policy and tab),
   // with a signal and questions of its own: the turn's end with it.
-  const callsAside = (io: JobIo): NonNullable<ToolContext['callTool']> => {
+  const callsAside = (io: JobIo, onTab: (tabId: number) => void): NonNullable<ToolContext['callTool']> => {
     const scope: RunScope = {
       ...run, ...io,
       send: () => {},
@@ -249,7 +260,7 @@ export async function runAgent(msg: RunMessage, { toolsFor, signal, send, questi
       started: undefined,
       runSubAgent: (sub) => runSubAgent(scope, sub),
     };
-    const o = onOwn(loopOptions(scope, agent, prepareAgent(scope, agent, 1, target), target, excluded, 'chat', workPage));
+    const o = notingTab(onOwn(loopOptions(scope, agent, prepareAgent(scope, agent, 1, target), target, excluded, 'chat', workPage)), onTab);
     return (name, args) => execute(o, run.all, toWireName(name), args, { ...o.tools.context, signal: io.signal });
   };
   const startJob: ToolContext['startJob'] = scripts && conversationId !== undefined

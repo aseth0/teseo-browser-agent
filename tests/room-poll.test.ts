@@ -43,7 +43,7 @@ describe('who would answer in a room', () => {
     expect(await pollRoom(room.id, 'Hello, all')).toEqual({ yes: ['scout'], no: ['writer', 'broken'] });
     const [first, second] = chat.mock.calls.map(([r]) => r);
     expect([first!.model, second!.model]).toEqual(['own', 'base']);
-    expect(first!.system).toBe('## Agent: scout\nYou are the scout.');
+    expect(first!.system).toBe('## Agent: scout\nYou are scout, one of the user\'s agents. Where an agent\'s name appears (the author of a note or of a memory item, a list of agents, a room), "scout" is you, and any other name is another agent.\nYou are the scout.');
     expect(first!.tools).toBeUndefined();
     expect(asked(first!)).toContain('these agents:\n- writer: writer things\n- broken: broken things\n\nSaid in the channel before:\n- The user: Plan it.\n\nThe user wrote to everyone: Hello, all\n');
   });

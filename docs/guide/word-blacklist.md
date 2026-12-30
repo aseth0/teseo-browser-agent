@@ -2,7 +2,7 @@
 
 **Settings → Word blacklist** replaces terms with placeholders before anything is sent to the model (a client's
 name → `CLIENT_A`), and puts them back in its answers and tool calls. It covers the system prompt, your messages,
-the history, tool calls and results, sub-agents, summaries and the page widget.
+the history, tool calls and results, sub-agents, summaries, conversation titles and the page widget.
 
 - Matching is whole-word and ignores case and accents.
 - It can apply always, or only with some providers and models, or on some pages: then it turns on in a chat once

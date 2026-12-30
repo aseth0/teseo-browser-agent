@@ -13,6 +13,7 @@ vi.mock('../src/ui/floating-frame', () => ({
   FLOATING: false,
   MANAGER: false,
   MANAGER_AGENT: undefined,
+  MANAGER_MODEL: undefined,
   FULL: true,
   PREVIEW: false,
   floatingTab: async () => undefined,
@@ -21,6 +22,7 @@ vi.mock('../src/ui/floating-frame', () => ({
 const storage = fakeStorage();
 vi.mock('wxt/browser', () => ({ browser: fakeBrowser(storage) }));
 const listConversations = vi.fn(async () => [{ id: 'c1', updatedAt: Date.now(), history: [] }]);
+vi.mock('../src/ui/useShowsConversation', () => ({ useShowsConversation: () => undefined })); // tests/shows-conversation
 vi.mock('../src/history/store', async (real) => ({
   ...(await real<typeof import('../src/history/store')>()),
   listConversations,

@@ -4,11 +4,13 @@
 // ends. While a watch runs its tab is not discarded. Its end is kept for the panel (watches/store)
 // and, if asked, told by a system notification.
 import { browser } from 'wxt/browser';
-import { errorText } from '../core/errors';
+import { bestEffort, errorText } from '../core/errors';
 import { onRuntime } from '../core/runtime';
 import { WATCH_CHANGED, WATCH_FIRED } from '../page/protocol';
 import { WATCH_CANCEL, WATCH_START } from '../core/protocol';
 import { isExtensionPage } from '../core/sender';
+import { noteHappening } from '../history/read-marks';
+import { watchHappening } from '../history/unread';
 import { addLine, loadEndedWatches, loadWatches } from '../watches/store';
 import { addWatch, endWatch, startInPage, WATCH_ALARM } from '../watches/run';
 import { settingsNow } from './settings';
@@ -37,7 +39,10 @@ export function listenWatches() {
   onRuntime(WATCH_CHANGED, ({ id, text }, sender) => {
     void loadWatches().then((all) => {
       const w = all.find((x) => x.id === id);
-      if (w && sender.tab?.id === w.tabId && sender.frameId === 0) void addLine(id, text);
+      if (!w || sender.tab?.id !== w.tabId || sender.frameId !== 0) return;
+      void addLine(id, text);
+      // It wakes its chat: its conversation is unread too, open in a chat or not.
+      if (w.wake === 'change' && w.conversationId) void bestEffort(noteHappening(w.conversationId, watchHappening(text ?? 'it is not on the page', Date.now(), true)), 'read-marks');
     });
   });
 

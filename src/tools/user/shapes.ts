@@ -43,6 +43,8 @@ export function planGoalOf(args: unknown): string | undefined {
   return typeof goal === 'string' && goal.trim() ? goal.trim() : undefined;
 }
 
+export const NOTIFY_TOOL = toWireName('user.notify'); // as the model calls it, in the history
+
 // The last plan the model showed in the conversation (its last user.plan call that ran), with that call's
 // id and the index of its message: the panel pins it, the agent loop reminds the model of it.
 export const PLAN_TOOL = toWireName('user.plan'); // as the model calls it, in the history

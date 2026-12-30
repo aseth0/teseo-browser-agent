@@ -27,7 +27,7 @@ import { checkLearnedWindow, isContextOverflow, learnContextWindow, runWindow } 
 import type { LoopContext, LoopEvent, LoopOptions, LoopTools } from '../core/agent-loop';
 import type { PanelToBackground } from '../core/protocol';
 import { toWireName, type ToolRegistry } from '../core/tool-registry';
-import type { AccessRequest, CallSeen, Message, ToolCallLog, ToolResult, WindowSource } from '../core/types';
+import type { AccessRequest, CallSeen, Message, ToolCallLog, ToolContext, ToolResult, WindowSource } from '../core/types';
 import { logAction, logEntry, type ActionLogMode, type ActionSource } from '../logs/actions';
 import { keepMemory, keptMemory } from '../memory/prompt';
 import { memoryFor, type MemoryItem } from '../memory/store';
@@ -51,6 +51,7 @@ import type { BlacklistGate } from '../word-blacklist/gate';
 import type { SitePolicy } from '../core/site-policy';
 import type { RunContext } from './agent-run';
 import { seenTab, urlOfTab } from './tabs';
+import { notifyUser } from './user-notices';
 import { lackedBy } from '../tools/build-tools';
 import type { PhaseRecorder } from '../core/phases';
 import type { AutoInjectKind } from '../context/auto-inject';
@@ -237,6 +238,12 @@ const atEndOf = (settings: Settings, target: Target, tools: ToolRegistry): LoopC
   return (messages, input, rounds) => withUsageNotice(messages, endLines(usageNotice(cfg, input, target.window, target.windowSource, canCompact), toolRoundsLine(rounds.used, rounds.max)));
 };
 
+// user.notify's, for a run of a chat's conversation (an agent asked or started by its agent notifies of it too).
+const notifies = ({ msg }: RunScope): Pick<ToolContext, 'notifyUser'> => {
+  const { conversationId, tabId, history } = msg;
+  return conversationId === undefined ? {} : { notifyUser: (n) => notifyUser({ ...n, conversationId, history, ...(tabId !== undefined && { tabId }) }) };
+};
+
 // The agent loop's options any agent runs with: its model, prompt and tools (without `excluded`),
 // its policy and log, the tab (`page`; none: the panel's) and the conversation.
 export const loopOptions = (run: RunScope, who: AgentProfile | undefined, setup: AgentSetup, target: Target, excluded: string[], source: ActionSource, page = panelPage(run)): LoopOptions => ({
@@ -250,7 +257,7 @@ export const loopOptions = (run: RunScope, who: AgentProfile | undefined, setup:
   },
   tools: {
     registry: setup.registry.without(excluded),
-    context: { tabId: page.tabId, settings: run.settings, interact: run.interact, conversationId: run.msg.conversationId, idForRequests: run.conversationId, skills: who?.skills, templates: who?.templates, agentId: who?.id, project: run.project, resultMax: toolResultFor(target.windowSource === 'default' ? undefined : target.window) },
+    context: { tabId: page.tabId, settings: run.settings, interact: run.interact, ...notifies(run), conversationId: run.msg.conversationId, idForRequests: run.conversationId, skills: who?.skills, templates: who?.templates, agentId: who?.id, project: run.project, resultMax: toolResultFor(target.windowSource === 'default' ? undefined : target.window) },
     refresh: followPage(run, who, excluded, page),
     stepTools: run.all,
     authorize: setup.authorizing,

@@ -1,5 +1,6 @@
 // The cards that ask you in the chat: allow an action, allow reading a site, what a user tool asks, or
-// whether a sub-agent out of steps goes on.
+// whether a sub-agent out of steps goes on. The Allow and Deny of the first two are marked (data-decide):
+// the Agents Panel's keys press them (manager/NeedsYou).
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { AccessRequest, ActionDetail } from '../../core/types';
 import type { Decision } from '../../policy/engine';
@@ -84,10 +85,12 @@ export function ConfirmCard({ confirmation, onDecide, bare }: { confirmation: Ex
   return (
     <div className={`confirm slim${bare ? ' bare' : ''}`} role="alertdialog" aria-label="Confirm action">
       {!bare && (
-        <div className="confirm-head">
-          {tool && <code className="confirm-tool">{tool.replaceAll('__', '.')}</code>}
-          <span className="confirm-what">{agent && <span className="confirm-agent">{agent}: </span>}<strong>{summary}</strong>{host && <span className="confirm-where"> · {host}</span>}</span>
-          <button type="button" className="link-button" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Less' : 'More'}</button>
+        <div className={`confirm-head${more ? '' : ' folded'}`}>
+          <div className="confirm-line">
+            {tool && <code className="confirm-tool">{tool.replaceAll('__', '.')}</code>}
+            <span className="confirm-what">{agent && <span className="confirm-agent">{agent}: </span>}<strong>{summary}</strong>{host && <span className="confirm-where"> · {host}</span>}</span>
+            <button type="button" className="link-button" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Less' : 'More'}</button>
+          </div>
         </div>
       )}
       {/* One field per row; code (a text, a template) and long values in a block of their own. */}
@@ -125,7 +128,7 @@ export function ConfirmCard({ confirmation, onDecide, bare }: { confirmation: Ex
           onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => isEnter(e) && e.preventDefault()} />
       )}
       <div className="row">
-        <button className="primary" disabled={!seen || invalid} onClick={() => decide('allow')}>{allowLabel}</button>
+        <button className="primary" data-decide="allow" disabled={!seen || invalid} onClick={() => decide('allow')}>{allowLabel}</button>
         {/* A read on another tab, or a call confirmed every time (asksEachTime), is allowed for that call alone: no site policy to choose here. */}
         {host && !once && (
           <MenuButton label="On this site" title={`Allow on ${host}`} disabled={!seen || invalid} items={[
@@ -138,7 +141,7 @@ export function ConfirmCard({ confirmation, onDecide, bare }: { confirmation: Ex
           <button disabled={!seen || invalid} title={`Read ${host} without asking, in any tab; acting there still asks`} onClick={() => decide('reads')}>Always allow reading</button>
         )}
         {editable && (editing ? <button onClick={cancelEditing}>Cancel editing</button> : <button onClick={() => (setMore(true), setEditing(true))}>Edit</button>)}
-        <button className="danger confirm-deny" onClick={() => decide('deny')}>Deny</button>
+        <button className="danger confirm-deny" data-decide="deny" onClick={() => decide('deny')}>Deny</button>
       </div>
       {!seen && <NotSeen />}
     </div>
@@ -213,8 +216,8 @@ function AccessCard({ request, onDecide }: { request: AccessRequest; onDecide: (
       <div className="confirm-title">Allow reading {request.site}?</div>
       <div className="confirm-summary">{request.reason ?? `The agent wants to read the tab “${request.title}”.`}</div>
       <div className="row">
-        <button className="primary" disabled={!seen} onClick={allow}>Allow reading {request.site}</button>
-        <button className="danger" onClick={() => onDecide(false)}>Deny</button>
+        <button className="primary" data-decide="allow" disabled={!seen} onClick={allow}>Allow reading {request.site}</button>
+        <button className="danger" data-decide="deny" onClick={() => onDecide(false)}>Deny</button>
       </div>
       {!seen && <NotSeen />}
     </div>

@@ -111,7 +111,7 @@ export function answerWaiting(id: string, allow: boolean): boolean {
 }
 
 // The chat that waits, shown: its tab, its window focused, and its side panel where it is one.
-async function show(where: AlertWhere): Promise<void> {
+export async function showWhere(where: AlertWhere): Promise<void> {
   if (where.scheduledTask) return showScheduledTask(where.scheduledTask);
   let tab = where.tabId === undefined ? undefined : await browser.tabs.get(where.tabId).catch(() => undefined);
   if (!tab && where.windowId !== undefined) [tab] = await browser.tabs.query({ active: true, windowId: where.windowId }).catch(() => []);
@@ -136,13 +136,13 @@ export function listenAlerts(): void {
     if (!isExtensionPage(sender)) return { shown: false };
     const w = typeof id === 'string' ? waiting.get(id) : undefined;
     if (!w) return { shown: false };
-    await show(w.where);
+    await showWhere(w.where);
     return { shown: true };
   });
   browser.notifications.onClicked.addListener((nid) => {
     if (!nid.startsWith(PREFIX)) return;
     void browser.notifications.clear(nid).catch(() => undefined);
     const r = raised.get(nid.slice(PREFIX.length));
-    if (r) void show(r.where).catch((e: unknown) => console.error('[alerts]', e));
+    if (r) void showWhere(r.where).catch((e: unknown) => console.error('[alerts]', e));
   });
 }

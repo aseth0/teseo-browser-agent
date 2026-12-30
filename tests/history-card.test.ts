@@ -146,6 +146,9 @@ describe('saved conversation turns', () => {
     const t = savedTurns(history);
     expect(t.refs.map((r) => [r.id, r.what])).toEqual([['s1', 'web.read()'.replace('web.read', 'web__read')], ['p1', 'page content of https://shop.example.com/a']]);
     expect(stripMarks(turnsText(history, t, 4, 5))).toBe(`[t4 of 5]\nUser: Compare\n(attached: p1 · page content of https://shop.example.com/a · ${t.refs[1]!.own.length} characters)\nAssistant: Same.\n[t5 of 5]\nUser: And now`);
+    // With the tab it was read from (blocks of older builds, as above, name none).
+    const tabbed = { ...withPage, parts: withPage.parts.map((p) => (p.type === 'text' ? { ...p, text: p.text.replace('/a">', '/a" tab="7">') } : p)) };
+    expect(savedTurns([tabbed]).refs[0]!.what).toBe('page content of https://shop.example.com/a');
     expect(findRef(t, 'p1')).toBe(t.refs[1]);
     expect(findRef(t, '1')).toBe(t.refs[0]); // a bare number is an s<n>, as in the session
   });

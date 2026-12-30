@@ -21,7 +21,7 @@ import { useSettingsContext } from '../../ui/settings-context';
 import { InlineConfirm } from '../../ui/InlineConfirm';
 import { PanelHead } from './PanelHead';
 import { useAttempt } from '../../ui/useAttempt';
-import { isEnter } from '../../look/enter';
+import { RenameInput } from '../../ui/RenameInput';
 import { TitleLinks } from '../../ui/TitleLinks';
 import { plainTitle } from '../../history/title-links';
 import { openOffTitle, type OpenOff } from './WatchesMenu';
@@ -175,12 +175,7 @@ function HistoryItem({ c, project, query, current, selection, renaming, setRenam
     <div className={`history-item${current ? ' current' : ''}${picked ? ' selected' : ''}${under ? ' started-under' : ''}`}>
       {selecting && <input type="checkbox" checked={picked} aria-label={`Select ${plainTitle(c.title)}`} onChange={onPick} />}
       {renaming ? (
-        <input className="history-rename" defaultValue={c.title} aria-label="New title" autoFocus
-          onKeyDown={(e) => {
-            if (isEnter(e)) attempt(renameConversation(c.id, e.currentTarget.value), () => setRenaming(null));
-            if (e.key === 'Escape') setRenaming(null);
-          }}
-          onBlur={(e) => attempt(renameConversation(c.id, e.currentTarget.value), () => setRenaming(null))} />
+        <RenameInput title={c.title} onSave={(title) => attempt(renameConversation(c.id, title), () => setRenaming(null))} onCancel={() => setRenaming(null)} />
       ) : (
         <button className="history-open" onClick={click} disabled={!selecting && (heldBy ? heldBy === 'chat' : !!openOff)} title={title}>
           <span className="history-title"><TitleLinks title={c.title} /></span>

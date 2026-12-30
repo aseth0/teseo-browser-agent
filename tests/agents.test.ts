@@ -64,7 +64,7 @@ describe('agent profiles', () => {
     const plain = { systemPrompt: 'Be brief.' } as Settings;
     expect(buildSystemPrompt({ settings: plain, skills: [], templates: [] })).not.toContain('## Agent');
     const own = { ...plain, browserAgent: { instructions: 'Cite the page.' } } as Settings;
-    expect(stripMarks(buildSystemPrompt({ settings: own, skills: [], templates: [] }))).toContain('## Agent: Browser\nCite the page.');
+    expect(stripMarks(buildSystemPrompt({ settings: own, skills: [], templates: [] }))).toContain('## Agent: Browser\nYou are Browser, one of the user\'s agents. Where an agent\'s name appears (the author of a note or of a memory item, a list of agents, a room), "Browser" is you, and any other name is another agent.\nCite the page.');
     expect(browserAgentLabel({})).toBe('🌐 Browser');
     expect(browserAgentLabel({ browserAgent: { icon: '' } })).toBe('Browser');
   });
@@ -114,8 +114,8 @@ describe('agent profiles', () => {
   });
   it('adds its instructions after the system prompt', () => {
     const settings = { systemPrompt: 'Be brief.', providers: [] } as unknown as Settings;
-    expect(stripMarks(buildSystemPrompt({ settings, skills: [], templates: [], agent: jira })).startsWith('Be brief.\n\n## Agent: jira\nTicket keys look like INC-1.')).toBe(true);
-    expect(stripMarks(buildSystemPrompt({ settings, skills: [], templates: [], agent: { name: 'x', instructions: ' ' } }))).toContain('Be brief.\n\n## Agent: x\n\n'); // the heading alone
+    expect(stripMarks(buildSystemPrompt({ settings, skills: [], templates: [], agent: jira })).startsWith('Be brief.\n\n## Agent: jira\nYou are jira, one of the user\'s agents. Where an agent\'s name appears (the author of a note or of a memory item, a list of agents, a room), "jira" is you, and any other name is another agent.\nTicket keys look like INC-1.')).toBe(true);
+    expect(stripMarks(buildSystemPrompt({ settings, skills: [], templates: [], agent: { name: 'x', instructions: ' ' } }))).toContain('Be brief.\n\n## Agent: x\nYou are x, one of the user\'s agents. Where an agent\'s name appears (the author of a note or of a memory item, a list of agents, a room), "x" is you, and any other name is another agent.\n\n'); // the heading and who it is
   });
   it('gets only its site templates', () => {
     const templates = [{ name: 'jira-ticket', enabled: false }, { name: 'shop', enabled: true }] as PageTemplate[];

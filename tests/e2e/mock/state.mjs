@@ -16,6 +16,8 @@ const initialMock = () => ({
   firstUser: undefined, // date-time: the first user message as the first turn sent it
   transcriptions: [], // the chunks dictated (POST /audio/transcriptions): { model, prompt } each
   chatRequests: 0, // requests to /chat/completions
+  title: '', // what it answers when asked for a conversation's title (nothing: the title stays the first message)
+  titles: [], // the requests for a title, apart from the chat's: chatRequests and conversationIds do not count them
   speech: [], // the pieces asked to be read aloud (POST /audio/speech): its JSON body, and whether it was cut off (aborted)
   speechDelayMs: 300, // how long each piece takes, as a voice model on a CPU does
   embedded: [], // the texts sent to /embeddings, one array per request

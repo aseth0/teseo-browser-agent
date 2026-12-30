@@ -1,9 +1,8 @@
 // A project's own page in the Agents Panel ("Start here"): a cover in its colour with its box, its name and
-// what it is about; a box that starts a session in it at once (its first message, with the agent chosen);
-// then its activity, what needs you first (answered here, as on Home) and its sessions by day, with its
+// what it is about; a box that starts a session in it at once (StartBox, as Home's: its first message, with its mentions and the agent chosen);
+// then its activity, what needs you first (NeedsYou: one card at a time, answered here, as on Home) and its sessions by day, with its
 // memory and what it is set to beside; then its calendar (as Home's). Its sessions open from here; Edit opens its form.
-import { useState, type CSSProperties, type FormEvent } from 'react';
-import type { AgentProfile } from '../../agents/profiles';
+import type { CSSProperties } from 'react';
 import { agentLabel } from '../../agents/profiles';
 import { plainTitle } from '../../history/title-links';
 import type { MemoryItem } from '../../memory/store';
@@ -13,10 +12,11 @@ import type { Project } from '../../projects/store';
 import { Icon } from '../../ui/chat-icons';
 import type { Confirmation } from '../sidepanel/agent-state';
 import { Calendar } from './Calendar';
-import { OverviewCard } from './Overview';
+import { NeedsYou } from './NeedsYou';
 import { ProjectMark } from './ProjectParts';
 import { ProjectMemory } from './ScopeMemory';
-import { detailOf } from './SessionList';
+import { detailOf, unreadDetail, UnreadDot } from './SessionList';
+import { StartBox, type StartFrom, type StartTo } from './StartBox';
 
 const DAY = 86_400_000;
 const SHOWN = 30; // sessions listed by day; the rest are in its history (the sidebar)
@@ -35,33 +35,23 @@ const timeOf = (at: number, now: number) => {
   return dayOf(at, now) === 'Today' ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 };
 
-interface Props {
+interface Props extends StartFrom {
   project: Project;
   sessions: Session[]; // its own
   now: number;
-  agents: AgentProfile[]; // those a session can start with
   agentId: string; // the one it starts with
   memory: MemoryItem[]; // its own
   cards: Record<string, Confirmation[]>;
   onAnswer: (row: string, answer: CardAnswer) => void;
-  onStart: (text: string, agentId: string) => void;
+  onStart: (text: string, to: StartTo) => void;
   onOpen: (s: Session) => void;
   onEdit: () => void;
   projects: readonly Project[];
 }
 
-export function ProjectPage({ project, sessions, now, agents, agentId, memory, cards, onAnswer, onStart, onOpen, onEdit, projects }: Props) {
-  const [text, setText] = useState('');
-  const [agent, setAgent] = useState(agentId);
-  const picked = agents.some((a) => a.id === agent) ? agent : agentId;
+export function ProjectPage({ project, sessions, now, agents, profiles, agentId, memory, cards, onAnswer, onStart, onOpen, onEdit, projects }: Props) {
   const needs = sessions.filter((s) => s.state === 'waiting' || s.state === 'failed');
   const rest = sessions.filter((s) => !needs.includes(s));
-  const start = (e: FormEvent) => {
-    e.preventDefault();
-    if (!text.trim()) return;
-    onStart(text.trim(), picked);
-    setText('');
-  };
   return (
     <div className="overview project-page" style={{ '--project': project.color } as CSSProperties}>
       <div className="project-cover" aria-hidden="true"><ProjectMark project={project} /></div>
@@ -72,23 +62,10 @@ export function ProjectPage({ project, sessions, now, agents, agentId, memory, c
         </div>
         <button className="icon-button" onClick={onEdit} title="Edit the project" aria-label="Edit the project"><Icon name="settings" size={16} /></button>
       </div>
-      <form className="project-start" onSubmit={start} aria-label={`Start a session in ${project.name}`}>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Start a session in ${project.name}…`} aria-label="Its first message" />
-        <select value={picked} onChange={(e) => setAgent(e.target.value)} aria-label="Its agent" title="The agent it starts with">
-          {agents.map((a) => <option key={a.id} value={a.id}>{agentLabel(a)}</option>)}
-        </select>
-        <button className="primary" type="submit" disabled={!text.trim()}>Send</button>
-      </form>
+      <StartBox label={`Start a session in ${project.name}`} placeholder={`Start a session in ${project.name}…`} agents={agents} profiles={profiles} agentId={agentId} onStart={onStart} />
       <div className="project-page-cols">
         <div className="project-activity">
-          {needs.length > 0 && (
-            <section className="overview-needs" aria-label="Needs you">
-              <h2 className="overview-working-head"><span className="session-dot waiting" aria-hidden="true" />Needs you<span className="overview-working-count">{needs.length}</span></h2>
-              <div className="overview-cards">
-                {needs.map((s) => <OverviewCard key={s.id} s={s} now={now} cards={s.row ? (cards[s.row.key] ?? []) : []} onAnswer={(a) => s.row && onAnswer(s.row.key, a)} onOpen={() => onOpen(s)} />)}
-              </div>
-            </section>
-          )}
+          <NeedsYou sessions={needs} now={now} cards={cards} onAnswer={onAnswer} onOpen={onOpen} />
           <SessionsByDay sessions={rest} now={now} onOpen={onOpen} empty={needs.length ? 'Nothing else yet.' : 'No sessions yet: write above to start the first.'} />
         </div>
         <div className="project-side">
@@ -108,7 +85,8 @@ export function ProjectPage({ project, sessions, now, agents, agentId, memory, c
   );
 }
 
-// Its sessions by day (Today, Yesterday, This week, Earlier), latest first, SHOWN at most.
+// Its sessions by day (Today, Yesterday, This week, Earlier), latest first, SHOWN at most; an unread one marked,
+// with what happened in it.
 export function SessionsByDay({ sessions, now, onOpen, empty, title = 'Activity' }: { sessions: Session[]; now: number; onOpen: (s: Session) => void; empty: string; title?: string }) {
   const rest = [...sessions].sort((a, b) => b.at - a.at);
   const days = new Map<string, Session[]>();
@@ -122,11 +100,12 @@ export function SessionsByDay({ sessions, now, onOpen, empty, title = 'Activity'
           <h3>{day}</h3>
           <div role="list">
             {list.map((s) => (
-              <button key={s.id} role="listitem" className="project-row" onClick={() => onOpen(s)}>
-                <span className={`session-dot ${s.state}`} aria-hidden="true" />
+              <button key={s.id} role="listitem" className={`project-row${s.unread ? ' unread' : ''}`} onClick={() => onOpen(s)}>
+                {s.unread ? <UnreadDot /> : <span className={`session-dot ${s.state}`} aria-hidden="true" />}
                 <span className="project-row-main">
                   <span className="project-row-title">{plainTitle(s.title)}</span>
-                  <span className="muted project-row-detail">{[s.agent, STATE[s.state], detailOf(s, now)].filter(Boolean).join(' · ')}</span>
+                  <span className="muted project-row-detail">{(s.unread ? [s.agent, unreadDetail(s, now)] : [s.agent, STATE[s.state], detailOf(s, now)]).filter(Boolean).join(' · ')}</span>
+                  {s.unread?.text && <span className="project-row-news" title={s.unread.text}>{s.unread.text}</span>}
                 </span>
                 <span className="muted project-row-at">{timeOf(s.at, now)}</span>
               </button>

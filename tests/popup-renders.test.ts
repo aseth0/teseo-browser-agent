@@ -22,6 +22,7 @@ vi.mock('wxt/browser', () => ({
   browser: { runtime: { sendMessage, onMessage: fakeEvent() }, tabCapture: {}, offscreen: {}, permissions, commands: { getAll: async () => [{ name: 'capture-visible', shortcut: 'Alt+Shift+S' }, { name: 'capture-section', shortcut: '' }] } },
 }));
 let settings: unknown;
+vi.mock('../src/ui/useSessionValue', () => ({ useSessionValue: () => undefined })); // no notifications (tests/notice-lines)
 vi.mock('../src/ui/useSettings', () => ({ useSettings: () => [settings, vi.fn()] }));
 vi.mock('../src/ui/appearance', () => ({ useAppearance: () => undefined }));
 vi.mock('../src/ui/active-tab', () => ({ popupTab: async () => ({ id: 4, windowId: 2, url }) }));

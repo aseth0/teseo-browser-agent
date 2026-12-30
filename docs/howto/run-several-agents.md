@@ -19,23 +19,26 @@ Hand out a few tasks at the same time, each on its own tab, and follow them all 
 
 1. Open the **Agents Panel**: the toolbar icon → **Full screen** or **Agents Panel**, or its button in the side
    panel's top bar.
-2. Click **+ New session**. An empty chat opens beside the list: pick the agent on its cards, and the tab in its page
-   bar's tab picker (a new session starts with no page).
-3. Type the task there, as in the side panel.
+2. Click **Search** in the sidebar, then **Agents**, and pick the agent (**Browser**, or one of yours). An empty chat
+   opens beside the list: pick the tab in its page bar's tab picker (a new session starts with no page).
+3. Type the task there, as in the side panel. (For a task that needs no tab picked first, click **New session** instead:
+   it leads to the box on **Home**, which starts the session with the task sent.)
 4. Do the same for the next tab.
 
 ## What you see
 
 Each session in the list shows its conversation, its agent, what it is doing and for how long, then **Done**. Those
-**Waiting for you** are listed first. Click one to see its chat; with none shown, the
-**Overview** has a card for each at work. **Go to its tab** brings its tab to the front.
+**Waiting for you** are listed first, then those that ended while you were not looking: **Finished · unread**, with the
+beginning of the answer, until you open them. Click one to see its chat; with none shown,
+**Home** shows what needs you, one card at a time, and a card for each at work. **Go to its tab** brings its tab to the front.
 
 <p align="center"><img src="../images/agent-manager.png" alt="Agents Panel: the list of sessions on the left and the chat of the one shown beside it" width="820" /></p>
 
 ## What you approve
 
-Each agent asks as it would in the side panel: on a site set to **Ask before acting**, its cards wait in its chat. A
-session waiting for you does nothing until you click it and answer.
+Each agent asks as it would in the side panel: on a site set to **Ask before acting**, its cards wait in its chat, and
+on **Home**, under **Needs you**, one at a time: answer one there and the next shows. A session waiting for you does
+nothing until you answer.
 
 ## If it goes wrong
 

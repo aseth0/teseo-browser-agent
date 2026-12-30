@@ -51,4 +51,16 @@ describe('the done sessions that leave Current', () => {
     expect(doneToClose([parent(session('kid', old, 'working'))], never, NOW)).toEqual([]);
     expect(doneToClose([parent(session('kid', old))], never, NOW, 'kid')).toEqual([]);
   });
+
+  it('never closes an unread one, nor one whose agent has an unread one, however old or many', () => {
+    const unread = { unread: { failed: false } };
+    const old = NOW - 9 * DONE_FOR_MS;
+    const many = Array.from({ length: DONE_KEPT + 3 }, (_, i) => session(`s${i}`, old - i, 'done', unread));
+    expect(doneToClose([...many, session('parent', old, 'done', { children: [session('kid', old, 'done', unread)] })], never, NOW)).toEqual([]);
+  });
+
+  it('does not count the unread ones among the latest ten: they push none out', () => {
+    const list = [...Array.from({ length: DONE_KEPT }, (_, i) => session(`u${i}`, NOW - i, 'done', { unread: { failed: false } })), session('read', NOW - MINUTE)];
+    expect(doneToClose(list, never, NOW)).toEqual([]);
+  });
 });

@@ -1,22 +1,23 @@
-# Generates the extension's PNG icons (an orange rounded square with a white galley, Teseo's ship) with
-# no dependencies: shapes drawn on a 128-unit grid, each pixel sampled several times for smooth edges.
+# Generates the extension's PNG icons (an orange rounded square with a white pointer that trails a thread
+# in a loop: the cursor on a page, and the thread Teseo left behind him) with no dependencies: shapes drawn
+# on a 128-unit grid, each pixel sampled several times for smooth edges.
 #   python3 scripts/make-icons.py public/icon
 import os, struct, sys, zlib
 
 ORANGE = (194, 65, 12)
 WHITE = (255, 255, 255)
 
-def quad(p0, p1, p2, steps=24):
-    """A quadratic curve as points (p0 left out)."""
-    return [((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0],
-             (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]) for t in (i / steps for i in range(1, steps + 1))]
+def cubic(p0, p1, p2, p3, steps=32):
+    """A cubic curve as points (p0 left out)."""
+    return [tuple((1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d for a, b, c, d in zip(p0, p1, p2, p3))
+            for t in (i / steps for i in range(1, steps + 1))]
 
-# The hull: stern, the curved keel to the bow, the bow rising, back along the deck.
-HULL = [(18, 74), *quad((18, 74), (26, 86), (40, 88)), (94, 88), *quad((94, 88), (106, 84), (112, 70)), (104, 76)]
-SAIL = [(44, 32), (88, 32), (88, 70), (44, 70)]
-MAST = [((66, 24), (66, 76), 2.5)]
-# The bow's curl, from the deck up (a stroke): left out at 16 px, where it would only blur.
-CURL = [(104, 76), *quad((104, 76), (112, 66), (108, 58))]
+# The pointer: its tip up and to the left, its corners rounded by a stroke along its edges.
+POINTER = [(54, 20), (104, 54), (80, 61), (70, 84)]
+# The thread, from under the pointer: down, around in a loop, and out to the corner.
+THREAD = [(72, 76), *cubic((72, 76), (72, 122), (14, 112), (30, 86)), *cubic((30, 86), (42, 66), (66, 98), (20, 110))]
+# At 16 px the loop would close into a blot: one wave instead.
+THREAD_SMALL = [(72, 76), *cubic((72, 76), (66, 118), (44, 82), (20, 106))]
 
 def inside_polygon(x, y, poly):
     hit = False
@@ -38,8 +39,9 @@ def inside_rounded_square(x, y, lo=4, hi=124, r=28):
 def color_at(x, y, size):
     if not inside_rounded_square(x, y):
         return None
-    strokes = MAST + ([(a, b, 2.5) for a, b in zip(CURL, CURL[1:])] if size > 16 else [])
-    if inside_polygon(x, y, SAIL) or inside_polygon(x, y, HULL) or any(near_segment(x, y, a, b, r) for a, b, r in strokes):
+    thread, r = (THREAD_SMALL, 6) if size <= 16 else (THREAD, 4.5)
+    strokes = [(a, b, 3) for a, b in zip(POINTER, POINTER[1:] + POINTER[:1])] + [(a, b, r) for a, b in zip(thread, thread[1:])]
+    if inside_polygon(x, y, POINTER) or any(near_segment(x, y, a, b, r) for a, b, r in strokes):
         return WHITE
     return ORANGE
 

@@ -11,9 +11,6 @@ import { OverflowBar } from '../../ui/OverflowBar';
 import { openOptions } from '../../ui/open-options';
 import { agentLabel, agentOffers, agentStore, browserAgentLabel, callableAgents } from '../../agents/profiles';
 import { BUILDER_ID } from '../../core/builder-ids';
-import { onDemandGroups, onDemandNames } from '../../tools/load';
-import { groupsFor } from '../../tools/match';
-import { hasCreateGroup, isEmptyAgent } from '../../agents/builtins';
 import { AgentPicker } from './AgentPicker';
 import { AgentCards } from './AgentCards';
 import { MANAGER, MANAGER_PANEL_ROW, MANAGER_ROOM } from '../../ui/floating-frame';
@@ -39,7 +36,7 @@ import { DevtoolsChip } from './DevtoolsChip';
 import { ChatStatusLines } from './ChatStatusLines';
 import { ComposerArea } from './ComposerArea';
 import { DictateButton, DictationLines } from './Dictation';
-import { useDictation } from './useDictation';
+import { useDictation, useWhenDictated } from './useDictation';
 import { useStableCallback } from '../../ui/useStableCallback';
 import { QueuedStrip } from './QueuedStrip';
 import { ScriptAsks } from './ScriptsMenu';
@@ -48,7 +45,7 @@ import { StartedAsks, StartedButton, cardsBesideStarted } from './StartedAgents'
 import { StartedChat } from './StartedChat';
 import { useSendPipeline } from './useSendPipeline';
 import { renderOf, RenderSelector } from './RenderSelector';
-import { useAgentTools } from './useAgentTools';
+import { menuOnDemand, useAgentTools } from './useAgentTools';
 import { useCompaction } from './useCompaction';
 import { useAttachments } from './useAttachments';
 import { isAudioPayload, type AudioPayload } from '../../audio/protocol';
@@ -75,6 +72,7 @@ import type { PageTarget } from './usePageTarget';
 import { useSettingsContext } from '../../ui/settings-context';
 import { latestPlan, planShown } from '../../tools/user/shapes';
 import { useAutoInjectSkip } from './useAutoInjectSkip';
+import { whyNoAgents } from './composer/offers';
 import { useRecallState } from './composer/useRecallState';
 import { pageToggleOf, usePageSelection } from './usePageSelection';
 import { newRoomConversation, useChatTarget } from './manager-chat';
@@ -100,6 +98,7 @@ interface Props {
   // message again, chapters, compacting by hand. readOnly: nothing can be written to it. The button of the
   // agents started stays the chat's own, in the top bar, its row marked.
   sub?: { name: string; readOnly: boolean };
+  onOpenRecent?: (conversationId: string) => Promise<void>; // one of the empty chat's recent sessions, opened (none: not listed)
 }
 
 // A message the page widget sends (an action that opens the chat), in a new conversation.
@@ -114,7 +113,7 @@ export interface QueuedMessage {
 // that starts agents, as the page tells it; elsewhere, as the background does.
 const STARTED_UNDER = MANAGER ? (MANAGER_PANEL_ROW !== undefined ? PanelRunUnder : undefined) : StartedUnder;
 
-export function Chat({ agent, page, queued, toWrite, onOpenMemory, topbar, autoInjectTo, startedTo, voice, runGate, temporary, sub }: Props) {
+export function Chat({ agent, page, queued, toWrite, onOpenMemory, topbar, autoInjectTo, startedTo, voice, runGate, temporary, sub, onOpenRecent }: Props) {
   const { settings, update: onChange } = useSettingsContext();
   const { history, live, busy, usage, reset } = agent;
   const [input, setInput] = useState('');
@@ -175,18 +174,7 @@ export function Chat({ agent, page, queued, toWrite, onOpenMemory, topbar, autoI
   });
   // Sending while dictating stops it, and sends (or queues) once the last chunk's text is in the box.
   const dictation = useDictation({ composer, setInput, conversationId: agent.conversationId, chat: { providerId: provider?.id, model } });
-  const afterDictation = useRef<() => void>(undefined);
-  const whenDictated = (action: () => void) => {
-    if (dictation.state === 'idle') return action();
-    afterDictation.current = action;
-    dictation.stop();
-  };
-  useEffect(() => {
-    const action = afterDictation.current;
-    if (dictation.state !== 'idle' || !action) return;
-    afterDictation.current = undefined;
-    action();
-  }, [dictation.state]);
+  const whenDictated = useWhenDictated(dictation);
   const sendBoxNow = useStableCallback(() => whenDictated(sendNow));
   const sendBoxInstead = useStableCallback(() => whenDictated(() => sendInsteadNow()));
   const pickDiagram = useCallback((turnDiagram: TurnDiagramKind) => onChange((s) => ({ ...s, chatView: { ...s.chatView, turnDiagram } })), [onChange]);
@@ -220,23 +208,12 @@ export function Chat({ agent, page, queued, toWrite, onOpenMemory, topbar, autoI
 
   // The message box and the page bar are memoized (they re-render as you type, or with the page):
   // their props are the same while what they show is.
-  // The tools offered once the model loads them, until this conversation does (tools/load): Default's
-  // that create things (none while Builder has them: not in its menus), those of the servers set so, and
-  // the groups your last message did not match (Settings → Tools → Matching, tools/match).
-  const onDemand = useMemo(
-    () => {
-      const groups = onDemandGroups(settings, menuTools, { create: hasCreateGroup(profile) });
-      return onDemandNames(groupsFor(history, menuTools, groups, settings), history);
-    },
-    [settings, menuTools, profile, history],
-  );
+  const onDemand = useMemo(() => menuOnDemand(settings, menuTools, profile, history), [settings, menuTools, profile, history]);
   const composerTools = useMemo(() => agentOffers(profile, toolCatalog, agents), [profile, toolCatalog, agents]);
   // What @ offers: the agents the chat's agent may ask (agent.ask).
   const askable = useMemo(() => callableAgents(profile, agents, settings), [profile, agents, settings]);
   // And why it offers none (not for EmptyAgent, which gets no mentions).
-  const noAgents = askable.length || isEmptyAgent(profile) ? undefined
-    : !(profile ? profile.canAsk : settings.defaultCanAsk) ? `${profile ? agentLabel(profile) : browserAgentLabel(settings)} cannot ask other agents: switch on its Can ask in Settings → Agents.`
-    : 'No agent can be asked: switch on Can be asked on one in Settings → Agents.';
+  const noAgents = whyNoAgents(profile, askable, settings);
   const skillsOff = offWhy('siteSkills');
   const templatesWithheld = offWhy('templates') ?? pageWithheld;
   const pageBar = useMemo(() => (
@@ -311,7 +288,7 @@ export function Chat({ agent, page, queued, toWrite, onOpenMemory, topbar, autoI
           {MANAGER && !MANAGER_ROOM && !history.length && !busy && <AgentCards agents={agents} agent={profile} disabled={compaction.compacting} />}
           {!history.length && !busy && (
             <MentionsHelp tools={composerTools} disabledTools={(profile ? NO_TOOLS_OFF : settings.disabledTools) ?? []} agent={profile ? agentLabel(profile) : browserAgentLabel(settings)} model={model}
-              agents={askable} mentions={settings.mentions} onInsert={insertMention} />
+              agents={askable} mentions={settings.mentions} onInsert={insertMention} currentId={agent.conversationId} onOpenRecent={onOpenRecent} />
           )}
           </SessionRefsContext.Provider>
           </ReplacedContext.Provider>
