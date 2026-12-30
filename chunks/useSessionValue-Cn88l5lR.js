@@ -1,1 +1,0 @@
-import{At as e,Kt as t}from"./useSettings-DCgA8IZA.js";import{t as n}from"./useLive-JMauH2Rk.js";function r(r){return n(()=>e(`session`,r),e=>t(`session`,r,t=>e(t.newValue)),void 0,`[${r}]`,r)}export{r as t};
